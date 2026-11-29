@@ -1320,7 +1320,8 @@
     const tatInput = root.querySelector("#cs-test-tat");
     const methodInput = root.querySelector("#cs-test-method");
     const instrumentInput = root.querySelector("#cs-test-instrument");
-    const hideMethodCheck = root.querySelector("#cs-hide-method-inst");
+    const hideMethodCheck = root.querySelector("#cs-hide-method");
+    const hideInstrumentCheck = root.querySelector("#cs-hide-instrument");
     const hideInterpCheck = root.querySelector("#cs-hide-interp");
     const docModeToggle = root.querySelector("#cs-doc-mode-toggle");
 
@@ -1964,6 +1965,8 @@
             }))
           }));
 
+      const hideMethod = Boolean(hideMethodCheck?.checked);
+      const hideInstrument = Boolean(hideInstrumentCheck?.checked);
       const payload = {
         ...(isEdit ? { _id: testId } : {}),
         Name: testName,
@@ -1975,7 +1978,9 @@
         sampleType,
         method: String(methodInput?.value || "").trim(),
         instrument: String(instrumentInput?.value || "").trim(),
-        hideMethodInstrument: Boolean(hideMethodCheck?.checked),
+        hideMethod,
+        hideInstrument,
+        hideMethodInstrument: hideMethod && hideInstrument,
         hideInterpretation: Boolean(hideInterpCheck?.checked),
         interpretation: readRichEditorHtml(),
         isDocumentedTest: Boolean(isDocumentedTest),
@@ -2125,7 +2130,10 @@
           isEdit && testId ? apiJson(api.testOne(testId)) : Promise.resolve(null)
         ];
 
-        const [catRes, sampleRes, unitRes, testRes] = await Promise.all(requests);
+        const [catRes, sampleRes, unitRes, testRes, flagMod] = await Promise.all([
+          ...requests,
+          loadPanelMethodInstrumentMod()
+        ]);
         if (isDisposed) return cleanup;
 
         const cats = normalizeListResponse(catRes, ["data", "categories"]);
@@ -2163,7 +2171,20 @@
             if (tatInput) tatInput.value = test.tat || "";
             if (methodInput) methodInput.value = test.method || "";
             if (instrumentInput) instrumentInput.value = test.instrument || "";
-            if (hideMethodCheck) hideMethodCheck.checked = Boolean(test.hideMethodInstrument);
+            const testFlags = flagMod?.resolvePanelMethodInstrumentFlags
+              ? flagMod.resolvePanelMethodInstrumentFlags(test)
+              : {
+                  hideMethod:
+                    test.hideMethod !== undefined && test.hideMethod !== null
+                      ? Boolean(test.hideMethod)
+                      : Boolean(test.hideMethodInstrument),
+                  hideInstrument:
+                    test.hideInstrument !== undefined && test.hideInstrument !== null
+                      ? Boolean(test.hideInstrument)
+                      : Boolean(test.hideMethodInstrument),
+                };
+            if (hideMethodCheck) hideMethodCheck.checked = testFlags.hideMethod;
+            if (hideInstrumentCheck) hideInstrumentCheck.checked = testFlags.hideInstrument;
             if (hideInterpCheck) hideInterpCheck.checked = Boolean(test.hideInterpretation);
 
             isDocumentedTest = Boolean(test.isDocumentedTest);
@@ -2225,6 +2246,7 @@
     const mrpInput = root.querySelector("#cs-panel-mrp");
     const feeInput = root.querySelector("#cs-panel-fee");
     const hideMethodCheck = root.querySelector("#cs-panel-hide-method");
+    const hideInstrumentCheck = root.querySelector("#cs-panel-hide-instrument");
     const hideTestInterpCheck = root.querySelector("#cs-panel-hide-test-interp");
     const hidePanelInterpCheck = root.querySelector("#cs-panel-hide-panel-interp");
     const pickerHost = root.querySelector("[data-cs-panel-picker]");
@@ -2357,6 +2379,8 @@
       }
 
       const interpretationHtml = readRichEditorHtml();
+      const hideMethod = Boolean(hideMethodCheck?.checked);
+      const hideInstrument = Boolean(hideInstrumentCheck?.checked);
       const payload = {
         pannelname,
         Short_name: String(shortInput?.value || "").trim(),
@@ -2367,7 +2391,9 @@
         inputarray: currentSelectedTests.map((t) => t.Name),
         testsId: currentSelectedTests.map(idOf),
         sample_types: getEffectiveSamples(),
-        hideMethodInstrument: Boolean(hideMethodCheck?.checked),
+        hideMethod,
+        hideInstrument,
+        hideMethodInstrument: hideMethod && hideInstrument,
         hideInterpretation: Boolean(hideTestInterpCheck?.checked),
         hidePanelInterpretation: Boolean(hidePanelInterpCheck?.checked),
         interpretation: interpretationHtml,
@@ -2432,10 +2458,11 @@
 
     const initPromise = (async () => {
       try {
-        const [catRes, testRes, panelRes] = await Promise.all([
+        const [catRes, testRes, panelRes, flagMod] = await Promise.all([
           apiJson(api.categories).catch(() => []),
           apiJson(api.testsList, { method: "POST" }).catch(() => []),
-          isEdit && panelId ? apiJson(api.panelOne(panelId), { method: "POST" }) : Promise.resolve(null)
+          isEdit && panelId ? apiJson(api.panelOne(panelId), { method: "POST" }) : Promise.resolve(null),
+          import("/js/panelMethodInstrument.mjs?v=1").catch(() => null)
         ]);
         if (isDisposed) return cleanup;
 
@@ -2463,7 +2490,20 @@
           }
           if (mrpInput) mrpInput.value = panelRes.price ?? "";
           if (feeInput) feeInput.value = panelRes.final_price ?? "";
-          if (hideMethodCheck) hideMethodCheck.checked = Boolean(panelRes.hideMethodInstrument);
+          const resolvedFlags = flagMod?.resolvePanelMethodInstrumentFlags
+            ? flagMod.resolvePanelMethodInstrumentFlags(panelRes)
+            : {
+                hideMethod:
+                  panelRes.hideMethod !== undefined && panelRes.hideMethod !== null
+                    ? Boolean(panelRes.hideMethod)
+                    : Boolean(panelRes.hideMethodInstrument),
+                hideInstrument:
+                  panelRes.hideInstrument !== undefined && panelRes.hideInstrument !== null
+                    ? Boolean(panelRes.hideInstrument)
+                    : Boolean(panelRes.hideMethodInstrument),
+              };
+          if (hideMethodCheck) hideMethodCheck.checked = resolvedFlags.hideMethod;
+          if (hideInstrumentCheck) hideInstrumentCheck.checked = resolvedFlags.hideInstrument;
           if (hideTestInterpCheck) hideTestInterpCheck.checked = Boolean(panelRes.hideInterpretation);
           if (hidePanelInterpCheck) hidePanelInterpCheck.checked = Boolean(panelRes.hidePanelInterpretation ?? panelRes.hidepanelinterpretation);
 

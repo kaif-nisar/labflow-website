@@ -33,6 +33,7 @@ import {
     computeSignatureStageHeightPx,
     normalizeSignatureLayout,
 } from '../../public/js/signatureLayoutEngine.mjs';
+import { computeMethodInstrumentFontSizePx } from '../../public/js/panelMethodInstrument.mjs';
 
 // second try=====================================================================
 
@@ -281,6 +282,7 @@ const buildPdfBodyDocument = ({
         BoldRow: boldRowResolved,
     });
     const fontSize = parseNumericValue(selectedFontSize, 12);
+    const methodFontPx = computeMethodInstrumentFontSizePx(fontSize, 6);
     const rowSpacing = parseNumericValue(RowSpacing, 7) / 2;
     const fontStack = resolvePdfFontStack(selectedFontFamily);
     const categoryDisplay = hideCategories ? 'none' : 'block';
@@ -316,7 +318,7 @@ const buildPdfBodyDocument = ({
         '.deletion { display: none !important; }',
         'td.wrong { display: none !important; }',
         '.details-row, .details-row * { font-size: 10px !important; }',
-        '.methods, .methods * { font-size: 8px !important; color: #565656 !important; margin-top: 2px !important; }',
+        `.middle .methods, .middle .methods *, .middle .details-row .methods, .middle .details-row .methods *, .methods, .methods * { font-size: ${methodFontPx}px !important; color: #565656 !important; margin-top: 2px !important; line-height: 1.2 !important; }`,
         '</style>',
         '</head>',
         '<body>',

@@ -27,6 +27,7 @@ import {
 import { getPuppeteerLaunchOptions } from "../utils/puppeteerRuntime.js";
 import { evaluateClinicalReferenceFlag } from "../../public/js/clinicalRangeEvaluator.mjs";
 import { applySignatureLayoutToFooterHtml } from "../utils/pdfSignatureLayout.js";
+import { computeMethodInstrumentFontSizePx } from "../../public/js/panelMethodInstrument.mjs";
 
 const DEFAULT_BASE_SIDE_PX = 28;
 const CM_TO_PX = 37.7952755906;
@@ -923,7 +924,7 @@ export const buildFormat5BodyCss = ({
   const abnormalBadgeBg = HLinred ? "#fee2e2" : "#e2e8f0";
   const abnormalBadgeBorder = HLinred ? "#ef4444" : "#94a3b8";
   const abnormalRowWeight = BoldRow ? "700" : "400";
-  const subTextSize = Math.max(8, baseFontSizePx - 2).toFixed(1);
+  const subTextSize = computeMethodInstrumentFontSizePx(baseFontSizePx, 6).toFixed(1);
   const headerLabelSize = Math.max(8.5, baseFontSizePx - 1.5).toFixed(1);
   const categoryTitleSize = (baseFontSizePx + 1).toFixed(1);
   const profileHeadingSize = baseFontSizePx.toFixed(1);
@@ -1088,10 +1089,11 @@ export const buildFormat5BodyCss = ({
       color: #334155;
     }
     .methods,
+    .methods *,
     .oh5-method-note {
       display: block;
       margin-top: 0.5px;
-      font-size: ${subTextSize}px;
+      font-size: ${subTextSize}px !important;
       color: #64748b;
       font-style: italic;
       font-weight: 400;

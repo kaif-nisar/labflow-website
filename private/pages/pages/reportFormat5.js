@@ -694,24 +694,53 @@
       const rows = await response.json();
       state.barcodeMetaEntries = Array.isArray(rows) ? rows : [];
 
-      const recordItem = (item) => {
-        if (!item) return;
+      let panelMethodHelpers = null;
+      if (typeof window.ReportActionHelpers?.loadPanelMethodInstrumentHelpers === "function") {
+        panelMethodHelpers = await window.ReportActionHelpers.loadPanelMethodInstrumentHelpers().catch(() => null);
+      }
+
+      const resolveFlags = (obj = {}) => {
+        if (panelMethodHelpers?.resolvePanelMethodInstrumentFlags) {
+          return panelMethodHelpers.resolvePanelMethodInstrumentFlags(obj);
+        }
+        const legacy = Boolean(obj?.hideMethodInstrument);
+        return {
+          hideMethod: obj?.hideMethod !== undefined && obj?.hideMethod !== null ? Boolean(obj.hideMethod) : legacy,
+          hideInstrument: obj?.hideInstrument !== undefined && obj?.hideInstrument !== null ? Boolean(obj.hideInstrument) : legacy,
+        };
+      };
+
+      const recordItem = (item, parentPanelFlags = null) => {
+        if (!item || typeof item !== "object") return;
+        const itemFlags = resolveFlags(item);
+        const hideMethod = Boolean(parentPanelFlags?.hideMethod || itemFlags.hideMethod);
+        const hideInstrument = Boolean(parentPanelFlags?.hideInstrument || itemFlags.hideInstrument);
         const meta = {
           method: item.method || item.testMethod || "",
           instrument: item.instrument || item.analyzer || "",
-          hideMethodInstrument: Boolean(item.hideMethodInstrument),
+          hideMethod,
+          hideInstrument,
+          hideMethodInstrument: hideMethod && hideInstrument,
           Short_name: item.Short_name || item.shortName || "",
         };
-        [item._id, item.originalTestId, normalizeText(item.testName), normalizeText(item.name)]
+        [
+          item._id,
+          item.originalTestId,
+          normalizeText(item.Name),
+          normalizeText(item.testName),
+          normalizeText(item.name),
+        ]
           .filter(Boolean)
           .forEach((k) => state.testMethodMap.set(String(k), meta));
       };
 
       state.barcodeMetaEntries.forEach((entry) => {
-        (entry?.singleTests || []).forEach(recordItem);
+        (entry?.singleTests || []).forEach((t) => recordItem(t, null));
         (entry?.panels || []).forEach((panel) => {
-          recordItem(panel);
-          (panel?.tests || []).forEach(recordItem);
+          const panelFlags = resolveFlags(panel);
+          recordItem(panel, null);
+          (panel?.testsId || []).forEach((child) => recordItem(child, panelFlags));
+          (panel?.tests || []).forEach((child) => recordItem(child, panelFlags));
         });
       });
     } catch {
@@ -1180,12 +1209,22 @@
       state.testMethodMap.get(String(testObj?.originalTestId || "")) ||
       state.testMethodMap.get(normalizeText(cleanName)) ||
       {};
-    if (meta.hideMethodInstrument || testObj?.hideMethodInstrument) return "";
+    const metaLegacy = Boolean(meta.hideMethodInstrument);
+    const objLegacy = Boolean(testObj?.hideMethodInstrument);
+    const metaHideMethod = meta.hideMethod !== undefined && meta.hideMethod !== null ? Boolean(meta.hideMethod) : metaLegacy;
+    const metaHideInst = meta.hideInstrument !== undefined && meta.hideInstrument !== null ? Boolean(meta.hideInstrument) : metaLegacy;
+    const objHideMethod = testObj?.hideMethod !== undefined && testObj?.hideMethod !== null ? Boolean(testObj.hideMethod) : objLegacy;
+    const objHideInst = testObj?.hideInstrument !== undefined && testObj?.hideInstrument !== null ? Boolean(testObj.hideInstrument) : objLegacy;
+
+    const hideMethod = metaHideMethod || objHideMethod;
+    const hideInstrument = metaHideInst || objHideInst;
+    if (hideMethod && hideInstrument) return "";
+
     const parts = [];
     const m = stripHtmlTags(testObj?.method || meta.method || "");
     const inst = stripHtmlTags(testObj?.instrument || meta.instrument || "");
-    if (m) parts.push(`Method: ${m}`);
-    if (inst) parts.push(`Instrument: ${inst}`);
+    if (!hideMethod && m) parts.push(`Method: ${m}`);
+    if (!hideInstrument && inst) parts.push(`Instrument: ${inst}`);
     return parts.join(" | ");
   }
 
@@ -1607,7 +1646,7 @@
     const s = state.settings;
     const rowPadY = s.RowSpacing <= 0 ? "0" : (0.5 + (s.RowSpacing - 1) * 0.7).toFixed(2);
     const fontPx = s.selectedFontSize;
-    const subFontPx = Math.max(8, fontPx - 2).toFixed(1);
+    const subFontPx = Math.max(6, fontPx - 4).toFixed(1);
     const headerFontPx = Math.max(8.5, fontPx - 1.5).toFixed(1);
 
     dynStyle.textContent = `

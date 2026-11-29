@@ -112,11 +112,22 @@
             <div class="cs-toggle-list">
               <label class="cs-toggle-card">
                 <div>
-                  <div class="cs-toggle-title">Hide Method &amp; Instrument</div>
-                  <div class="cs-toggle-sub">Omit technical metadata below test rows</div>
+                  <div class="cs-toggle-title">Hide Method</div>
+                  <div class="cs-toggle-sub">Omit methodology line below test row</div>
                 </div>
                 <span class="cs-switch">
-                  <input type="checkbox" id="cs-hide-method-inst" />
+                  <input type="checkbox" id="cs-hide-method" />
+                  <span class="cs-switch-track"></span>
+                </span>
+              </label>
+
+              <label class="cs-toggle-card">
+                <div>
+                  <div class="cs-toggle-title">Hide Instrument</div>
+                  <div class="cs-toggle-sub">Omit analyzer / instrument line below test row</div>
+                </div>
+                <span class="cs-switch">
+                  <input type="checkbox" id="cs-hide-instrument" />
                   <span class="cs-switch-track"></span>
                 </span>
               </label>

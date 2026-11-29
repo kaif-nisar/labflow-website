@@ -671,7 +671,19 @@
           : `<span style="padding:4px 10px; background:#ecfdf5; color:#065f46; border:1px solid #a7f3d0; border-radius:6px; font-size:12px; font-weight:600;"><i class="fa-solid fa-eye"></i> Individual Test Interpretations & Comments: <strong>VISIBLE</strong></span>`
         );
       }
-      if (data.hideMethodInstrument !== undefined) {
+      if (data.hideMethod !== undefined) {
+        toggleBadges.push(data.hideMethod
+          ? `<span style="padding:4px 10px; background:#fef2f2; color:#991b1b; border:1px solid #fecaca; border-radius:6px; font-size:12px; font-weight:600;"><i class="fa-solid fa-eye-slash"></i> Sub-Test Method: <strong>HIDDEN</strong></span>`
+          : `<span style="padding:4px 10px; background:#ecfdf5; color:#065f46; border:1px solid #a7f3d0; border-radius:6px; font-size:12px; font-weight:600;"><i class="fa-solid fa-eye"></i> Sub-Test Method: <strong>VISIBLE</strong></span>`
+        );
+      }
+      if (data.hideInstrument !== undefined) {
+        toggleBadges.push(data.hideInstrument
+          ? `<span style="padding:4px 10px; background:#fef2f2; color:#991b1b; border:1px solid #fecaca; border-radius:6px; font-size:12px; font-weight:600;"><i class="fa-solid fa-eye-slash"></i> Sub-Test Instrument: <strong>HIDDEN</strong></span>`
+          : `<span style="padding:4px 10px; background:#ecfdf5; color:#065f46; border:1px solid #a7f3d0; border-radius:6px; font-size:12px; font-weight:600;"><i class="fa-solid fa-eye"></i> Sub-Test Instrument: <strong>VISIBLE</strong></span>`
+        );
+      }
+      if (data.hideMethodInstrument !== undefined && data.hideMethod === undefined && data.hideInstrument === undefined) {
         toggleBadges.push(data.hideMethodInstrument
           ? `<span style="padding:4px 10px; background:#fef2f2; color:#991b1b; border:1px solid #fecaca; border-radius:6px; font-size:12px; font-weight:600;"><i class="fa-solid fa-eye-slash"></i> Sub-Test Method & Instrument: <strong>HIDDEN</strong></span>`
           : `<span style="padding:4px 10px; background:#ecfdf5; color:#065f46; border:1px solid #a7f3d0; border-radius:6px; font-size:12px; font-weight:600;"><i class="fa-solid fa-eye"></i> Sub-Test Method & Instrument: <strong>VISIBLE</strong></span>`

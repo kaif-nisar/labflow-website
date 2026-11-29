@@ -1,4 +1,5 @@
 async function loadfunction() {
+    let panelMethodInstMod = null;
     function ensureStatusHost() {
         let host = document.getElementById("status-message-host");
         if (host) return host;
@@ -3247,6 +3248,7 @@ async function loadfunction() {
 
     //for creating tables
     async function createTable(title, category, data, isPanel = false, hideCategory = false, panelDetails = null) {
+        await loadPanelMethodInstSafe();
         const section = document.createElement("div");
         section.classList.add("section");
         const resolvedCategory = normalizeCategoryMeta(category);
@@ -3677,18 +3679,44 @@ async function loadfunction() {
 
             }
 
-            // Panel-level hide flags should hide details for all child tests,
-            // while unchecked panel flags should still respect each test's own hide setting.
-            const panelHideMethodInstrument = isPanel
-                ? Boolean(panelDetails?.hideMethodInstrument)
-                : false;
-            const testHideMethodInstrument = resolveStoredCheckboxFlag(
-                test.hideMethodInstrument,
-                test.hidemethodinstrument,
-                test.panelVariables?.hideMethodInstrument,
-                test.panelVariables?.hidemethodinstrument
-            );
-            const shouldHideMethodInstrument = panelHideMethodInstrument || testHideMethodInstrument;
+            // Panel-level hide flags control method and instrument visibility independently for all
+            // child tests, while unchecked panel flags still respect each test's own hide setting.
+            const panelMethodInstFlags = panelMethodInstMod?.resolvePanelMethodInstrumentFlags
+                ? panelMethodInstMod.resolvePanelMethodInstrumentFlags(isPanel ? panelDetails : null)
+                : {
+                    hideMethod: isPanel
+                        ? (panelDetails?.hideMethod !== undefined && panelDetails?.hideMethod !== null
+                            ? resolveStoredCheckboxFlag(panelDetails.hideMethod)
+                            : resolveStoredCheckboxFlag(panelDetails?.hideMethodInstrument))
+                        : false,
+                    hideInstrument: isPanel
+                        ? (panelDetails?.hideInstrument !== undefined && panelDetails?.hideInstrument !== null
+                            ? resolveStoredCheckboxFlag(panelDetails.hideInstrument)
+                            : resolveStoredCheckboxFlag(panelDetails?.hideMethodInstrument))
+                        : false,
+                };
+            const testHideFlags = panelMethodInstMod?.resolvePanelMethodInstrumentFlags
+                ? panelMethodInstMod.resolvePanelMethodInstrumentFlags({
+                    hideMethod: test.hideMethod ?? test.panelVariables?.hideMethod,
+                    hideInstrument: test.hideInstrument ?? test.panelVariables?.hideInstrument,
+                    hideMethodInstrument: resolveStoredCheckboxFlag(
+                        test.hideMethodInstrument,
+                        test.hidemethodinstrument,
+                        test.panelVariables?.hideMethodInstrument,
+                        test.panelVariables?.hidemethodinstrument
+                    ),
+                })
+                : (() => {
+                    const legacyTestHide = resolveStoredCheckboxFlag(
+                        test.hideMethodInstrument,
+                        test.hidemethodinstrument,
+                        test.panelVariables?.hideMethodInstrument,
+                        test.panelVariables?.hidemethodinstrument
+                    );
+                    return { hideMethod: legacyTestHide, hideInstrument: legacyTestHide };
+                })();
+            const shouldHideMethod = Boolean(panelMethodInstFlags.hideMethod || testHideFlags.hideMethod);
+            const shouldHideInstrument = Boolean(panelMethodInstFlags.hideInstrument || testHideFlags.hideInstrument);
 
             const panelHideInterpretation = isPanel
                 ? resolveStoredCheckboxFlag(
@@ -3715,13 +3743,11 @@ async function loadfunction() {
 
             const detailBlocks = [];
 
-            if (!shouldHideMethodInstrument) {
-                if (methodText) {
-                    detailBlocks.push(`<p class="methods">Method: ${methodText}</p>`);
-                }
-                if (instrumentText) {
-                    detailBlocks.push(`<p class="methods">Instrument: ${instrumentText}</p>`);
-                }
+            if (!shouldHideMethod && methodText) {
+                detailBlocks.push(`<p class="methods">Method: ${methodText}</p>`);
+            }
+            if (!shouldHideInstrument && instrumentText) {
+                detailBlocks.push(`<p class="methods">Instrument: ${instrumentText}</p>`);
             }
             if (!shouldHideInterpretation && interpretationText) {
                 detailBlocks.push(`<p>${interpretationText}</p>`);
@@ -4831,6 +4857,17 @@ async function loadfunction() {
         tablesContainer.addEventListener("dragend", () => {
             resetDragVisuals();
         });
+    }
+
+    async function loadPanelMethodInstSafe() {
+        if (panelMethodInstMod) return panelMethodInstMod;
+        try {
+            const origin = (typeof BASE_URL === "string" && BASE_URL) ? BASE_URL : window.location.origin;
+            panelMethodInstMod = await import(`${origin}/js/panelMethodInstrument.mjs?v=1`);
+        } catch {
+            // Fallback inline check handles flag resolution seamlessly
+        }
+        return panelMethodInstMod;
     }
 
     let selectiveReportMod = null;

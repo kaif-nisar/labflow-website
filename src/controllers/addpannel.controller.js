@@ -8,8 +8,36 @@ import { User } from "../models/user.model.js";
 import mongoose from "mongoose";
 import { getNextBookingCodeForScope } from "../utils/bookingCode.js";
 import { resolveCategoryForScope } from "../utils/categorySnapshot.js";
+import {
+  normalizePanelMethodInstrumentInput,
+  parseMethodInstrumentFlag,
+} from "../../public/js/panelMethodInstrument.mjs";
 
-const parseBooleanInput = (value) => value === true || value === "true" || value === 1 || value === "1";
+const parseBooleanInput = parseMethodInstrumentFlag;
+
+const extractPanelToggleFields = (body = {}, existingDoc = null) => {
+  const hideInterpretation = parseBooleanInput(body.hideInterpretation);
+  const hidePanelInterpretation = parseBooleanInput(
+    body.hidePanelInterpretation ?? body.hidepanelinterpretation
+  );
+  const { hideMethod, hideInstrument, hideMethodInstrument } =
+    normalizePanelMethodInstrumentInput(body, existingDoc);
+  return {
+    hideInterpretation,
+    hideMethod,
+    hideInstrument,
+    hideMethodInstrument,
+    hidePanelInterpretation,
+    hidepanelinterpretation: hidePanelInterpretation,
+  };
+};
+
+const shouldLoadExistingPanelForToggles = (body = {}) => {
+  const hasMethod = body.hideMethod !== undefined || body.hidemethod !== undefined;
+  const hasInstrument = body.hideInstrument !== undefined || body.hideinstrument !== undefined;
+  const hasLegacy = body.hideMethodInstrument !== undefined || body.hidemethodinstrument !== undefined;
+  return (hasMethod !== hasInstrument) && !hasLegacy;
+};
 
 const isBlankValue = (value) => value === undefined || value === null || String(value).trim() === "";
 
@@ -65,9 +93,7 @@ const addpannelcontroller = asyncHandler(async (req, res) => {
     short_name,
     shortName
   } = req.body;
-  const normalizedHideInterpretation = parseBooleanInput(req.body.hideInterpretation);
-  const normalizedHideMethodInstrument = parseBooleanInput(req.body.hideMethodInstrument);
-  const normalizedHidePanelInterpretation = parseBooleanInput(req.body.hidePanelInterpretation);
+  const toggleFields = extractPanelToggleFields(req.body);
   const resolvedShortName = String(Short_name ?? shortName ?? short_name ?? "").trim();
 
   const userId = req.user.role === "staff" ? req.user.parentUser : req.user._id;
@@ -116,10 +142,7 @@ const addpannelcontroller = asyncHandler(async (req, res) => {
     tests: inputarray,
     interpretation: interpretion ?? interpretation ?? "",
     sample_types,
-    hideInterpretation: normalizedHideInterpretation,
-    hideMethodInstrument: normalizedHideMethodInstrument,
-    hidePanelInterpretation: normalizedHidePanelInterpretation,
-    hidepanelinterpretation: normalizedHidePanelInterpretation,
+    ...toggleFields,
     final_price,
     originalPanelId: null,
     isBasePanel: true,
@@ -180,9 +203,7 @@ const addpannelcontrollerforadmin = asyncHandler(async (req, res) => {
     short_name,
     shortName
   } = req.body;
-  const normalizedHideInterpretation = parseBooleanInput(req.body.hideInterpretation);
-  const normalizedHideMethodInstrument = parseBooleanInput(req.body.hideMethodInstrument);
-  const normalizedHidePanelInterpretation = parseBooleanInput(req.body.hidePanelInterpretation);
+  const toggleFields = extractPanelToggleFields(req.body);
   const resolvedShortName = String(Short_name ?? shortName ?? short_name ?? "").trim();
 
   const tenantId = req.user.tenantId?._id || req.user.tenantId;
@@ -231,10 +252,7 @@ const addpannelcontrollerforadmin = asyncHandler(async (req, res) => {
     tests: inputarray,
     interpretation: interpretion ?? interpretation ?? "",
     sample_types,
-    hideInterpretation: normalizedHideInterpretation,
-    hideMethodInstrument: normalizedHideMethodInstrument,
-    hidePanelInterpretation: normalizedHidePanelInterpretation,
-    hidepanelinterpretation: normalizedHidePanelInterpretation,
+    ...toggleFields,
     final_price,
     originalPanelId: null,
     isBasePanel: true,
@@ -327,15 +345,19 @@ const editPannelController = asyncHandler(async (req, res) => {
     short_name,
     shortName
   } = req.body;
-  const normalizedHideInterpretation = parseBooleanInput(req.body.hideInterpretation);
-  const normalizedHideMethodInstrument = parseBooleanInput(req.body.hideMethodInstrument);
-  const normalizedHidePanelInterpretation = parseBooleanInput(req.body.hidePanelInterpretation);
 
   if (isBlankValue(final_price) || !pannelname || !category || isBlankValue(price)) {
     return res.status(400).json({ message: "Missing required fields", status: "error" });
   }
 
   const ownerId = req.user.role === "staff" ? req.user.parentUser : req.user._id;
+  const existingForToggles = shouldLoadExistingPanelForToggles(req.body)
+    ? await addPannel
+        .findOne({ _id: value1, createdBy: ownerId })
+        .select("hideMethod hideInstrument hideMethodInstrument")
+        .lean()
+    : null;
+  const toggleFields = extractPanelToggleFields(req.body, existingForToggles);
   const resolvedCategory = await resolveCategoryForScope({
     categoryInput: category,
     tenantId: null,
@@ -350,10 +372,7 @@ const editPannelController = asyncHandler(async (req, res) => {
       tests: inputarray,
       sample_types,
       interpretation: interpretation ?? interpretion ?? "",
-      hideInterpretation: normalizedHideInterpretation,
-      hideMethodInstrument: normalizedHideMethodInstrument,
-      hidePanelInterpretation: normalizedHidePanelInterpretation,
-      hidepanelinterpretation: normalizedHidePanelInterpretation,
+      ...toggleFields,
       final_price,
       testsId,
       ...(Short_name !== undefined || shortName !== undefined || short_name !== undefined
@@ -410,9 +429,6 @@ const adminEditPannelController = asyncHandler(async (req, res) => {
     short_name,
     shortName
   } = req.body;
-  const normalizedHideInterpretation = parseBooleanInput(req.body.hideInterpretation);
-  const normalizedHideMethodInstrument = parseBooleanInput(req.body.hideMethodInstrument);
-  const normalizedHidePanelInterpretation = parseBooleanInput(req.body.hidePanelInterpretation);
 
   if (isBlankValue(final_price) || !pannelname || !category || isBlankValue(price)) {
     return res.status(400).json({ message: "Missing required fields", status: "error" });
@@ -420,6 +436,13 @@ const adminEditPannelController = asyncHandler(async (req, res) => {
 
   const tenantId = req.user.tenantId?._id || req.user.tenantId;
   const filter = tenantId ? { _id: value1, tenantId } : { _id: value1 };
+  const existingForToggles = shouldLoadExistingPanelForToggles(req.body)
+    ? await addPannel
+        .findOne(filter)
+        .select("hideMethod hideInstrument hideMethodInstrument")
+        .lean()
+    : null;
+  const toggleFields = extractPanelToggleFields(req.body, existingForToggles);
   const resolvedCategory = await resolveCategoryForScope({
     categoryInput: category,
     tenantId,
@@ -435,10 +458,7 @@ const adminEditPannelController = asyncHandler(async (req, res) => {
       tests: inputarray,
       sample_types,
       interpretation: interpretation ?? interpretion ?? "",
-      hideInterpretation: normalizedHideInterpretation,
-      hideMethodInstrument: normalizedHideMethodInstrument,
-      hidePanelInterpretation: normalizedHidePanelInterpretation,
-      hidepanelinterpretation: normalizedHidePanelInterpretation,
+      ...toggleFields,
       final_price,
       testsId,
       ...(Short_name !== undefined || shortName !== undefined || short_name !== undefined

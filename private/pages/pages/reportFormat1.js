@@ -8,6 +8,7 @@
     const signOffEl = document.querySelector('.signed-off-div');
     const actionBarEl = document.querySelector('.download-pdf-div');
     let isBootPhase = true;
+    let cachedPanelMethodHelpers = null;
 
     function fetchWithTopLoaderControl(input, init = {}, { silent = false } = {}) {
         return fetch(input, silent ? { ...init, __topLoaderSilent: true } : init);
@@ -1389,7 +1390,35 @@
         return null;
     }
 
+    async function ensurePanelMethodHelpersLoaded() {
+        if (cachedPanelMethodHelpers) return cachedPanelMethodHelpers;
+        const helpers = window.ReportActionHelpers;
+        if (typeof helpers?.loadPanelMethodInstrumentHelpers === "function") {
+            cachedPanelMethodHelpers = await helpers.loadPanelMethodInstrumentHelpers();
+        }
+        return cachedPanelMethodHelpers;
+    }
+
+    function resolveVisibilityFlagsLocal(source = {}) {
+        if (cachedPanelMethodHelpers?.resolvePanelMethodInstrumentFlags) {
+            return cachedPanelMethodHelpers.resolvePanelMethodInstrumentFlags(source);
+        }
+        const legacyCombined = parseStoredCheckboxFlag(source?.hideMethodInstrument);
+        const hideMethod = source?.hideMethod !== undefined && source?.hideMethod !== null
+            ? parseStoredCheckboxFlag(source.hideMethod)
+            : legacyCombined;
+        const hideInstrument = source?.hideInstrument !== undefined && source?.hideInstrument !== null
+            ? parseStoredCheckboxFlag(source.hideInstrument)
+            : legacyCombined;
+        return {
+            hideMethod,
+            hideInstrument,
+            hideMethodInstrument: hideMethod && hideInstrument,
+        };
+    }
+
     async function fetchBookingTestMeta(bookingId) {
+        await ensurePanelMethodHelpersLoaded();
         if (!bookingId) {
             return new Map();
         }
@@ -1423,8 +1452,11 @@
             }
 
             const key = buildMethodInstrumentLookupKey(categoryName, titleName, testName);
+            const flags = resolveVisibilityFlagsLocal(meta);
             lookup.set(key, {
-                hideMethodInstrument: parseStoredCheckboxFlag(meta?.hideMethodInstrument),
+                hideMethod: flags.hideMethod,
+                hideInstrument: flags.hideInstrument,
+                hideMethodInstrument: flags.hideMethodInstrument,
                 method: meta?.method || "",
                 instrument: meta?.instrument || "",
             });
@@ -1433,8 +1465,9 @@
         const singleTests = Array.isArray(testPayload?.singleTests) ? testPayload.singleTests : [];
         singleTests.forEach((test) => {
             const categoryName = test?.category?.category || test?.category || "";
+            const testFlags = resolveVisibilityFlagsLocal(test);
             addMeta(categoryName, categoryName, test?.Name, {
-                hideMethodInstrument: test?.hideMethodInstrument,
+                ...testFlags,
                 method: test?.method,
                 instrument: test?.instrument,
             });
@@ -1444,12 +1477,17 @@
         panels.forEach((panel) => {
             const categoryName = panel?.category?.category || panel?.category || "";
             const titleName = panel?.name || categoryName;
-            const panelHideMethodInstrument = parseStoredCheckboxFlag(panel?.hideMethodInstrument);
+            const panelFlags = resolveVisibilityFlagsLocal(panel);
             const tests = Array.isArray(panel?.testsId) ? panel.testsId : [];
 
             tests.forEach((test) => {
+                const testFlags = resolveVisibilityFlagsLocal(test);
+                const hideMethod = panelFlags.hideMethod || testFlags.hideMethod;
+                const hideInstrument = panelFlags.hideInstrument || testFlags.hideInstrument;
                 addMeta(categoryName, titleName, test?.Name, {
-                    hideMethodInstrument: panelHideMethodInstrument,
+                    hideMethod,
+                    hideInstrument,
+                    hideMethodInstrument: hideMethod && hideInstrument,
                     method: test?.method,
                     instrument: test?.instrument,
                 });
@@ -1633,15 +1671,20 @@
     }
 
     function createMethodInstrumentDetailsRow(methodInstrumentMeta) {
-        if (!methodInstrumentMeta || methodInstrumentMeta.hideMethodInstrument) {
+        if (!methodInstrumentMeta) {
+            return null;
+        }
+
+        const { hideMethod, hideInstrument } = resolveVisibilityFlagsLocal(methodInstrumentMeta);
+        if (hideMethod && hideInstrument) {
             return null;
         }
 
         const detailBlocks = [];
-        if (methodInstrumentMeta.method) {
+        if (!hideMethod && methodInstrumentMeta.method) {
             detailBlocks.push(`<p class="methods">Method: ${methodInstrumentMeta.method}</p>`);
         }
-        if (methodInstrumentMeta.instrument) {
+        if (!hideInstrument && methodInstrumentMeta.instrument) {
             detailBlocks.push(`<p class="methods">Instrument: ${methodInstrumentMeta.instrument}</p>`);
         }
 
@@ -1654,6 +1697,23 @@
             <td class="wrong"></td>
             <td colspan="4" class="details-row"><div class="documented-content">${detailBlocks.join("")}</div></td>`;
         return detailsRow;
+    }
+
+    function filterSavedDetailsWithMeta(detailsHtml, methodInstrumentMeta) {
+        const raw = String(detailsHtml || "");
+        if (!raw.trim() || !methodInstrumentMeta) return raw;
+        if (cachedPanelMethodHelpers?.filterMethodInstrumentDetailsHtml) {
+            return cachedPanelMethodHelpers.filterMethodInstrumentDetailsHtml(raw, methodInstrumentMeta);
+        }
+        const { hideMethod, hideInstrument } = resolveVisibilityFlagsLocal(methodInstrumentMeta);
+        let filtered = raw;
+        if (hideMethod) {
+            filtered = filtered.replace(/<p\b[^>]*class=["'][^"']*\bmethods\b[^"']*["'][^>]*>\s*Method\s*:[\s\S]*?<\/p>/gi, "");
+        }
+        if (hideInstrument) {
+            filtered = filtered.replace(/<p\b[^>]*class=["'][^"']*\bmethods\b[^"']*["'][^>]*>\s*Instrument\s*:[\s\S]*?<\/p>/gi, "");
+        }
+        return filtered.trim();
     }
 
     function hasLegacyMethodInstrumentDetails(tests, startIndex) {
@@ -1748,6 +1808,7 @@
             const tbodyFrag = document.createDocumentFragment();
 
             const tests = Array.isArray(categoryData.tests) ? categoryData.tests : [];
+            let activeMethodInstrumentMeta = null;
 
             for (let testIndex = 0; testIndex < tests.length; testIndex++) {
                 const test = tests[testIndex];
@@ -1822,6 +1883,9 @@
                                 testNameMeta.text
                             )
                         );
+                        if (!isParameterRow) {
+                            activeMethodInstrumentMeta = methodInstrumentMeta || null;
+                        }
                         const shouldRenderMethodInstrumentFallback = !isParameterRow
                             && !hasLegacyMethodInstrumentDetails(tests, testIndex);
                         const methodInstrumentRow = shouldRenderMethodInstrumentFallback
@@ -1851,11 +1915,14 @@
                 }
 
                 if (test.details) {
-                    const detailsRow = document.createElement("tr");
-                    detailsRow.innerHTML = `
-                    <td class="wrong"></td>
-                    <td colspan="4" class="details-row"><div class="documented-content">${test.details}</div></td>`;
-                    tbodyFrag.appendChild(detailsRow);
+                    const effectiveDetails = filterSavedDetailsWithMeta(test.details, activeMethodInstrumentMeta);
+                    if (effectiveDetails) {
+                        const detailsRow = document.createElement("tr");
+                        detailsRow.innerHTML = `
+                        <td class="wrong"></td>
+                        <td colspan="4" class="details-row"><div class="documented-content">${effectiveDetails}</div></td>`;
+                        tbodyFrag.appendChild(detailsRow);
+                    }
                 }
 
                 const deleteIcon = testRow?.querySelector(".delete-row-icon");
@@ -2540,7 +2607,7 @@
 
                 .details-row .methods,
                 .details-row .methods * {
-                    font-size: ${Math.max(8, printBodyFontSize - 2).toFixed(1)}px !important;
+                    font-size: ${Math.max(6, printBodyFontSize - 4).toFixed(1)}px !important;
                     color: #64748b !important;
                     font-style: italic !important;
                     font-weight: 400 !important;

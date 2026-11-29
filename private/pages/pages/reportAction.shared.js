@@ -2101,6 +2101,35 @@
         return sigLayoutPromise;
     }
 
+    let cachedPanelMethodMod = null;
+    let panelMethodPromise = null;
+
+    async function loadPanelMethodInstrumentHelpers() {
+        if (cachedPanelMethodMod) return cachedPanelMethodMod;
+        if (!panelMethodPromise) {
+            panelMethodPromise = (async () => {
+                const candidateOrigins = [];
+                if (typeof BASE_URL === "string" && BASE_URL) candidateOrigins.push(BASE_URL);
+                if (typeof window !== "undefined" && window.location?.origin && !candidateOrigins.includes(window.location.origin)) {
+                    candidateOrigins.push(window.location.origin);
+                }
+                for (const origin of candidateOrigins) {
+                    try {
+                        const mod = await import(`${origin}/js/panelMethodInstrument.mjs?v=1`);
+                        if (typeof mod?.resolvePanelMethodInstrumentFlags === "function") {
+                            cachedPanelMethodMod = mod;
+                            return mod;
+                        }
+                    } catch (err) {
+                        console.warn("[ReportActionHelpers] Could not load panelMethodInstrument.mjs:", err?.message || err);
+                    }
+                }
+                return null;
+            })();
+        }
+        return panelMethodPromise;
+    }
+
     async function applySignatureLayoutToFooterContainer(containerEl, rawLayout, opts = {}) {
         if (!containerEl) return false;
         const mod = await loadSignatureLayoutEngine();
@@ -2139,5 +2168,6 @@
         resolveHeaderInvestigationsText,
         loadSignatureLayoutEngine,
         applySignatureLayoutToFooterContainer,
+        loadPanelMethodInstrumentHelpers,
     };
 })();

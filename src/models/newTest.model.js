@@ -77,6 +77,12 @@ const TestSchema = new Schema(
     method: String,
     instrument: String,
     interpretation: String,
+    hideMethod: {
+      type: Boolean,
+    },
+    hideInstrument: {
+      type: Boolean,
+    },
     hideMethodInstrument: {
       type: Boolean,
       default: false,

@@ -16,6 +16,10 @@ import {
   evaluateFormulaExpression,
   validateFormulaExpression
 } from "../utils/formulaEngine.js";
+import {
+  normalizePanelMethodInstrumentInput,
+  resolvePanelMethodInstrumentFlags,
+} from "../../public/js/panelMethodInstrument.mjs";
 
 /**
  * Helper to get clean tenant & user scope
@@ -906,10 +910,17 @@ export async function executeCreateTest({ testData, tenantId, userId, role }) {
     method,
     instrument,
     interpretation,
+    hideMethod,
+    hideInstrument,
     hideMethodInstrument = false,
     hideInterpretation = false,
     parameters = []
   } = testData;
+  const methodInstFlags = normalizePanelMethodInstrumentInput({
+    hideMethod,
+    hideInstrument,
+    hideMethodInstrument,
+  });
 
   if (!Name || !Name.trim()) {
     throw new Error("Test Name is required");
@@ -1047,7 +1058,9 @@ export async function executeCreateTest({ testData, tenantId, userId, role }) {
       method: method || "Fully Automated",
       instrument: instrument || "Automated Clinical Analyzer",
       interpretation: interpretation || `<p><strong>Clinical Significance for ${cleanName}:</strong> Essential diagnostic indicator evaluated in laboratory medicine.</p>`,
-      hideMethodInstrument: Boolean(hideMethodInstrument),
+      hideMethod: methodInstFlags.hideMethod,
+      hideInstrument: methodInstFlags.hideInstrument,
+      hideMethodInstrument: methodInstFlags.hideMethodInstrument,
       hideInterpretation: Boolean(hideInterpretation),
       parameters: normalizedParams,
       tenantId: targetTenantId,
@@ -1100,6 +1113,8 @@ export async function executeCreatePanel({ panelData, tenantId, userId, role }) 
     sampleType,
     interpretation,
     hideInterpretation = false,
+    hideMethod,
+    hideInstrument,
     hideMethodInstrument = false,
     hidePanelInterpretation = false
   } = panelData;
@@ -1259,6 +1274,12 @@ export async function executeCreatePanel({ panelData, tenantId, userId, role }) 
     Short_name ?? shortName ?? short_name ?? code ?? matchedPanelDef?.shortName ?? ""
   ).trim();
 
+  const methodInstFlags = normalizePanelMethodInstrumentInput({
+    hideMethod,
+    hideInstrument,
+    hideMethodInstrument,
+  });
+
   try {
     const createdPanel = await addPannel.create({
       order: nextOrder,
@@ -1278,7 +1299,7 @@ export async function executeCreatePanel({ panelData, tenantId, userId, role }) 
       sample_types: [resolvedSampleType],
       interpretation: interpretation || `<p><strong>Clinical Significance for ${cleanPanelName}:</strong> Comprehensive profile evaluation.</p>`,
       hideInterpretation: Boolean(hideInterpretation),
-      hideMethodInstrument: Boolean(hideMethodInstrument),
+      ...methodInstFlags,
       hidePanelInterpretation: Boolean(hidePanelInterpretation),
       hidepanelinterpretation: Boolean(hidePanelInterpretation),
       tenantId: targetTenantId,
@@ -2589,8 +2610,15 @@ export async function executeUpdateTest({ updateData, tenantId, userId, role }) 
   if (mergedUpdates.hideInterpretation !== undefined) {
     setFields.hideInterpretation = Boolean(mergedUpdates.hideInterpretation);
   }
-  if (mergedUpdates.hideMethodInstrument !== undefined) {
-    setFields.hideMethodInstrument = Boolean(mergedUpdates.hideMethodInstrument);
+  if (
+    mergedUpdates.hideMethod !== undefined ||
+    mergedUpdates.hideInstrument !== undefined ||
+    mergedUpdates.hideMethodInstrument !== undefined
+  ) {
+    const methodInstFlags = normalizePanelMethodInstrumentInput(mergedUpdates, existingTest);
+    setFields.hideMethod = methodInstFlags.hideMethod;
+    setFields.hideInstrument = methodInstFlags.hideInstrument;
+    setFields.hideMethodInstrument = methodInstFlags.hideMethodInstrument;
   }
 
   if (mergedUpdates.sampleType) {
@@ -2661,13 +2689,14 @@ export async function executeUpdateTest({ updateData, tenantId, userId, role }) 
 
   const isRenamed = updatedTest.Name !== existingTest.Name;
   const renameNote = isRenamed ? ` (Name changed: '${existingTest.Name}' ➔ '${updatedTest.Name}')` : '';
+  const updatedMethodInstFlags = resolvePanelMethodInstrumentFlags(updatedTest);
 
   return {
     success: true,
     createdItem: updatedTest,
     updatedItem: updatedTest,
     test: updatedTest,
-    message: `Test '${updatedTest.Name}' successfully update ho gaya hai!${renameNote} (Interpretation hidden: ${updatedTest.hideInterpretation ? "Yes" : "No"}, Method/Instrument hidden: ${updatedTest.hideMethodInstrument ? "Yes" : "No"})`
+    message: `Test '${updatedTest.Name}' successfully update ho gaya hai!${renameNote} (Interpretation hidden: ${updatedTest.hideInterpretation ? "Yes" : "No"}, Method hidden: ${updatedMethodInstFlags.hideMethod ? "Yes" : "No"}, Instrument hidden: ${updatedMethodInstFlags.hideInstrument ? "Yes" : "No"})`
   };
 }
 
@@ -2856,8 +2885,15 @@ export async function executeUpdatePanel({ updateData, tenantId, userId, role })
   if (mergedUpdates.hideInterpretation !== undefined) {
     setFields.hideInterpretation = Boolean(mergedUpdates.hideInterpretation);
   }
-  if (mergedUpdates.hideMethodInstrument !== undefined) {
-    setFields.hideMethodInstrument = Boolean(mergedUpdates.hideMethodInstrument);
+  if (
+    mergedUpdates.hideMethod !== undefined ||
+    mergedUpdates.hideInstrument !== undefined ||
+    mergedUpdates.hideMethodInstrument !== undefined
+  ) {
+    const methodInstFlags = normalizePanelMethodInstrumentInput(mergedUpdates, existingPanel);
+    setFields.hideMethod = methodInstFlags.hideMethod;
+    setFields.hideInstrument = methodInstFlags.hideInstrument;
+    setFields.hideMethodInstrument = methodInstFlags.hideMethodInstrument;
   }
   if (mergedUpdates.hidePanelInterpretation !== undefined) {
     setFields.hidePanelInterpretation = Boolean(mergedUpdates.hidePanelInterpretation);
@@ -2930,12 +2966,13 @@ export async function executeUpdatePanel({ updateData, tenantId, userId, role })
   const renameNote = isRenamed ? ` (Name changed: '${existingPanel.name}' ➔ '${updatedPanel.name}')` : '';
   const shortNameNote = updatedPanel.Short_name ? ` (Short Name: '${updatedPanel.Short_name}')` : '';
 
+  const updatedMethodInstFlags = normalizePanelMethodInstrumentInput(updatedPanel);
   return {
     success: true,
     updatedItem: updatedPanel,
     createdItem: updatedPanel,
     panel: updatedPanel,
-    message: `Panel '${updatedPanel.name}' successfully update ho gaya hai!${renameNote}${shortNameNote} (Individual Test Notes/Interpretations Hidden: ${updatedPanel.hideInterpretation ? "Yes" : "No"}, Method/Instrument Hidden: ${updatedPanel.hideMethodInstrument ? "Yes" : "No"}, Panel Interpretation Hidden: ${updatedPanel.hidePanelInterpretation ? "Yes" : "No"})`
+    message: `Panel '${updatedPanel.name}' successfully update ho gaya hai!${renameNote}${shortNameNote} (Individual Test Notes/Interpretations Hidden: ${updatedPanel.hideInterpretation ? "Yes" : "No"}, Method Hidden: ${updatedMethodInstFlags.hideMethod ? "Yes" : "No"}, Instrument Hidden: ${updatedMethodInstFlags.hideInstrument ? "Yes" : "No"}, Panel Interpretation Hidden: ${updatedPanel.hidePanelInterpretation ? "Yes" : "No"})`
   };
 }
 

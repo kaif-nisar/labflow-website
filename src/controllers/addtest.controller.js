@@ -15,9 +15,23 @@ import { SuperAdmin } from "../models/superAdmin.model.js";
 import { getNextBookingCodeForScope } from "../utils/bookingCode.js";
 import { Formula } from "../models/formula.model.js";
 import { resolveCategoryForScope } from "../utils/categorySnapshot.js";
+import {
+    normalizePanelMethodInstrumentInput,
+    parseMethodInstrumentFlag,
+} from "../../public/js/panelMethodInstrument.mjs";
 
 
-const parseBooleanInput = (value) => value === true || value === "true" || value === 1 || value === "1";
+const parseBooleanInput = parseMethodInstrumentFlag;
+const extractTestToggleFields = (body = {}, existingDoc = null) => {
+    const { hideMethod, hideInstrument, hideMethodInstrument } =
+        normalizePanelMethodInstrumentInput(body, existingDoc);
+    return {
+        hideMethod,
+        hideInstrument,
+        hideMethodInstrument,
+        hideInterpretation: parseBooleanInput(body.hideInterpretation),
+    };
+};
 const toIdString = (value) => {
     if (!value) return "";
     if (typeof value === "string") return value;
@@ -419,8 +433,7 @@ const addingTest = asyncHandler(async (req, res) => {
     }
 
     const userRole = req.user.role;
-    const normalizedHideMethodInstrument = parseBooleanInput(req.body.hideMethodInstrument);
-    const normalizedHideInterpretation = parseBooleanInput(req.body.hideInterpretation);
+    const toggleFields = extractTestToggleFields(req.body);
 
     const {
         Name,
@@ -434,8 +447,6 @@ const addingTest = asyncHandler(async (req, res) => {
         instrument,
         parameters,
         interpretation,
-        hideMethodInstrument,
-        hideInterpretation,
         isDocumentedTest,
         user
     } = req.body;
@@ -485,8 +496,7 @@ const addingTest = asyncHandler(async (req, res) => {
         method: method || "",
         instrument: instrument || "",
         interpretation: interpretation || "",
-        hideMethodInstrument: normalizedHideMethodInstrument,
-        hideInterpretation: normalizedHideInterpretation,
+        ...toggleFields,
         order: nextOrder,
         bookingCode: nextBookingCode,
         isDocumentedTest: isDocumentedTest,
@@ -553,8 +563,7 @@ const addingTesttenant = asyncHandler(async (req, res) => {
     }
 
     const tenantId = req.user.tenantId?._id; // safe optional chaining
-    const normalizedHideMethodInstrument = parseBooleanInput(req.body.hideMethodInstrument);
-    const normalizedHideInterpretation = parseBooleanInput(req.body.hideInterpretation);
+    const toggleFields = extractTestToggleFields(req.body);
 
     const {
         Name,
@@ -568,8 +577,6 @@ const addingTesttenant = asyncHandler(async (req, res) => {
         instrument,
         parameters,
         interpretation,
-        hideMethodInstrument,
-        hideInterpretation,
         isDocumentedTest,
         user
     } = req.body;
@@ -616,8 +623,7 @@ const addingTesttenant = asyncHandler(async (req, res) => {
         method: method || "",
         instrument: instrument || "",
         interpretation: interpretation || "",
-        hideMethodInstrument: normalizedHideMethodInstrument,
-        hideInterpretation: normalizedHideInterpretation,
+        ...toggleFields,
         order: nextOrder,
         bookingCode: nextBookingCode,
         isDocumentedTest: isDocumentedTest,
@@ -1297,8 +1303,6 @@ const editTest = asyncHandler(async (req, res) => {
         method,
         instrument,
         interpretation,
-        hideMethodInstrument,
-        hideInterpretation,
         parameters
     } = req.body;
 
@@ -1308,8 +1312,6 @@ const editTest = asyncHandler(async (req, res) => {
     } else {
         userId = req.user._id
     }
-    const normalizedHideMethodInstrument = parseBooleanInput(req.body.hideMethodInstrument);
-    const normalizedHideInterpretation = parseBooleanInput(req.body.hideInterpretation);
     const isBlankField = (v) => v === undefined || v === null || String(v).trim() === "";
     if (!Name || isBlankField(final_price) || !category || isBlankField(Price) || !sampleType) {
         return res.status(400).json({ message: "Missing required fields", status: "error" });
@@ -1322,6 +1324,7 @@ const editTest = asyncHandler(async (req, res) => {
     if (!currentTest) {
         return res.status(404).json({ message: "Test not found or access denied", status: "error" });
     }
+    const toggleFields = extractTestToggleFields(req.body, currentTest);
     const trimmedName = String(Name).trim();
     if (trimmedName && trimmedName !== currentTest.Name) {
         const duplicateName = await testSchema.findOne({
@@ -1356,8 +1359,7 @@ const editTest = asyncHandler(async (req, res) => {
             tat: tat || "",
             instrument: instrument || "",
             interpretation: interpretation || "",
-            hideMethodInstrument: normalizedHideMethodInstrument,
-            hideInterpretation: normalizedHideInterpretation,
+            ...toggleFields,
             ...(req.body.isDocumentedTest !== undefined ? { isDocumentedTest: parseBooleanInput(req.body.isDocumentedTest) } : {}),
             final_price
         },
@@ -1408,8 +1410,6 @@ const editTesttenant = asyncHandler(async (req, res) => {
         method,
         instrument,
         interpretation,
-        hideMethodInstrument,
-        hideInterpretation,
         parameters
     } = req.body;
 
@@ -1421,8 +1421,6 @@ const editTesttenant = asyncHandler(async (req, res) => {
     }
 
     const tid = req.user.tenantId._id;
-    const normalizedHideMethodInstrument = parseBooleanInput(req.body.hideMethodInstrument);
-    const normalizedHideInterpretation = parseBooleanInput(req.body.hideInterpretation);
 
     const isBlankField = (v) => v === undefined || v === null || String(v).trim() === "";
     if (isBlankField(final_price) || !category || isBlankField(Price) || !sampleType) {
@@ -1436,6 +1434,7 @@ const editTesttenant = asyncHandler(async (req, res) => {
     if (!currentTest) {
         return res.status(404).json({ message: "Test not found", status: "error" });
     }
+    const toggleFields = extractTestToggleFields(req.body, currentTest);
     const trimmedName = typeof Name === "string" ? Name.trim() : "";
     if (trimmedName && trimmedName !== currentTest.Name) {
         const duplicateName = await testSchema.findOne({
@@ -1470,8 +1469,7 @@ const editTesttenant = asyncHandler(async (req, res) => {
             tat: tat || "",
             instrument: instrument || "",
             interpretation: interpretation || "",
-            hideMethodInstrument: normalizedHideMethodInstrument,
-            hideInterpretation: normalizedHideInterpretation,
+            ...toggleFields,
             final_price,
         },
         { new: true }

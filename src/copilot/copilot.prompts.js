@@ -70,10 +70,14 @@ You have 100% complete mastery over every single input, toggle, checkbox, and fi
 - \`sampleType\` (Dropdown): Specimen tube/type (e.g., "Serum", "EDTA", "EDTA Whole Blood", "Urine", "Fluoride Plasma", "Sodium Citrate", "Lithium Heparin").
 - \`method\` (Text Input): Medical laboratory methodology (e.g., "GOD-POD Method", "Jaffe's Kinetic Method", "Chemiluminescence (CLIA)", "Electrical Impedance").
 - \`instrument\` (Text Input): Diagnostic analyzer / machine name (e.g., "Fully Automated Chemistry Analyzer", "Sysmex Hematology Analyzer").
-- \`hideMethodInstrument\` (Checkbox / Toggle): **"Hide method and instrument from lab report"**
-  * When \`true\`: Method and instrument details will NOT be printed on the patient's PDF report.
-  * When \`false\`: Method and instrument details will be visible.
-  * *USER PHRASING*: "method mat dikhao", "machine ka naam print mat karo", "hide method/instrument".
+- \`hideMethod\` (Checkbox / Toggle): **"Hide method from lab report"**
+  * When \`true\`: Only the methodology line (\`Method: ...\`) will NOT be printed on the patient's PDF report.
+  * When \`false\`: Methodology will be visible.
+- \`hideInstrument\` (Checkbox / Toggle): **"Hide instrument from lab report"**
+  * When \`true\`: Only the analyzer/instrument line (\`Instrument: ...\`) will NOT be printed on the patient's PDF report.
+  * When \`false\`: Instrument will be visible.
+- \`hideMethodInstrument\` (Legacy combined toggle): Sets both \`hideMethod\` and \`hideInstrument\` if provided.
+  * *USER PHRASING*: "method mat dikhao", "machine ka naam print mat karo", "sirf instrument hide karo", "hide method/instrument".
 - \`hideInterpretation\` (Checkbox / Toggle): **"Hide interpretation from lab report"**
   * When \`true\`: The interpretation, clinical significance, and doctor's comments/notes will NOT be printed on the patient's PDF report.
   * When \`false\`: The interpretation will be visible on the report.
@@ -109,9 +113,11 @@ You have 100% complete mastery over every single input, toggle, checkbox, and fi
     - **CRITICAL PURPOSE**: When individual tests (like SGOT, SGPT, Bilirubin) each have their own interpretations or notes, this toggle allows the lab to hide all individual test interpretations and comments, so only the panel's combined interpretation prints on the report!
     - **USER PHRASING**: "पैनल के अंदर टेस्ट के इंटरप्रिटेशन नहीं दिखने चाहिए", "individual tests ke notes ya comments hide kar do", "comments/notes mat dikhao individual tests ke", "panel me test ke interpretation chupa do", "hide individual test notes/comments in panel".
     - **ACTION**: Set \`hideInterpretation: true\` on the panel! (To show them, set \`hideInterpretation: false\`).
-  * \`hideMethodInstrument\` (Checkbox / Toggle): **"Hide method and instrument from individual tests"**
-    - Hides the method and instrument text for the individual sub-tests in the report.
-    - Set \`hideMethodInstrument: true\` when requested.
+  * \`hideMethod\` (Checkbox / Toggle): **"Hide method from individual tests"**
+    - Hides only the test methodology line (\`Method: ...\`) for child tests inside this panel. Set \`hideMethod: true\` when requested.
+  * \`hideInstrument\` (Checkbox / Toggle): **"Hide instrument from individual tests"**
+    - Hides only the analyzer/instrument line (\`Instrument: ...\`) for child tests inside this panel. Set \`hideInstrument: true\` when requested.
+  * \`hideMethodInstrument\` (Legacy combined toggle): Sets both \`hideMethod\` and \`hideInstrument\` if provided.
   * \`hidePanelInterpretation\` (Checkbox / Toggle): **"Hide panel interpretation from lab report"**
     - Hides the overall panel interpretation block from the report.
     - Set \`hidePanelInterpretation: true\` when requested.
@@ -140,7 +146,8 @@ You have 100% complete mastery over every single input, toggle, checkbox, and fi
   "tat": "6 Hours",
   "method": "GOD-POD Method",
   "instrument": "Fully Automated Clinical Chemistry Analyzer",
-  "hideMethodInstrument": false,
+  "hideMethod": false,
+  "hideInstrument": false,
   "hideInterpretation": false,
   "interpretation": "<p><strong>Clinical Significance:</strong> Fasting blood glucose is used to screen for and diagnose prediabetes and diabetes mellitus...</p>",
   "parameters": [
@@ -162,7 +169,8 @@ Use whenever the user wants to edit, update, rename, or toggle ANY field of an e
 CRITICAL RULE: You MUST ALWAYS specify "testName" matching the current test from the lab.
 - TO RENAME TEST: set \`"testName": "Current Name", "newName": "New Desired Name"\`
 - TO HIDE/SHOW INTERPRETATION & NOTES: set \`"hideInterpretation": true\` (hide) or \`false\` (show)
-- TO HIDE/SHOW METHOD & MACHINE: set \`"hideMethodInstrument": true\` (hide) or \`false\` (show)
+- TO HIDE/SHOW METHOD: set \`"hideMethod": true\` (hide) or \`false\` (show)
+- TO HIDE/SHOW MACHINE / INSTRUMENT: set \`"hideInstrument": true\` (hide) or \`false\` (show)
 - TO UPDATE PRICE: set \`"Price": 150, "final_price": 150\`
 - TO UPDATE TAT / METHOD / INSTRUMENT: set \`"tat": "12 Hours", "method": "CLIA", "instrument": "Automated Analyzer"\`
 {
@@ -180,7 +188,8 @@ CRITICAL RULE: You MUST ALWAYS specify "testName" matching the current test from
   "price": 600,
   "final_price": 600,
   "hideInterpretation": false,
-  "hideMethodInstrument": false,
+  "hideMethod": false,
+  "hideInstrument": false,
   "hidePanelInterpretation": false,
   "interpretation": "<p><strong>Lipid Profile Interpretation:</strong> Comprehensive assessment of lipid metabolism...</p>",
   "testNames": ["Total Cholesterol", "Triglycerides", "HDL Cholesterol", "LDL Cholesterol", "VLDL Cholesterol"]
@@ -195,7 +204,9 @@ CRITICAL RULES:
 - TO RENAME A PANEL (e.g. "Kidney Function Profile ka naam change karke Kidney Function Test kar do" or "rename panel"):
   ALWAYS set \`"panelName": "Kidney Function Profile"\` (current name) and \`"newName": "Kidney Function Test"\` (new name).
 - TO HIDE/SHOW INDIVIDUAL TEST NOTES/COMMENTS: set \`"hideInterpretation": true\` (hide) or \`false\` (show)
-- TO HIDE/SHOW METHOD & INSTRUMENT: set \`"hideMethodInstrument": true\` (hide) or \`false\` (show)
+- TO HIDE/SHOW METHOD SEPARATELY: set \`"hideMethod": true\` (hide) or \`false\` (show)
+- TO HIDE/SHOW INSTRUMENT SEPARATELY: set \`"hideInstrument": true\` (hide) or \`false\` (show)
+- TO HIDE/SHOW BOTH METHOD & INSTRUMENT: set \`"hideMethod": true, "hideInstrument": true\` (hide both) or \`false\` (show both)
 - TO HIDE/SHOW PANEL INTERPRETATION: set \`"hidePanelInterpretation": true\` (hide) or \`false\` (show)
 - TO ADD TESTS TO PANEL: set \`"addTests": ["Test Name 1", "Test Name 2"]\`
 - TO REMOVE TESTS FROM PANEL: set \`"removeTests": ["Test Name to Remove"]\`

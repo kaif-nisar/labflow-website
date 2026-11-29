@@ -11,6 +11,7 @@ import {
   normalizeLegacyPdfBodyHtml,
 } from "./pdfAbnormalHighlight.js";
 import { applySignatureLayoutToFooterHtml } from "./pdfSignatureLayout.js";
+import { computeMethodInstrumentFontSizePx } from "../../public/js/panelMethodInstrument.mjs";
 
 export const FORMAT1_HEADER_FONT_SIZE_PX = 10;
 const FORMAT1_SIDE_PAD_PX = 28;
@@ -440,7 +441,8 @@ export const buildFormat1PdfBodyDocument = ({
   const panelFontPx = (fontSize + 0.8).toFixed(1);
   const theadFontPx = Math.max(9.5, fontSize - 0.5).toFixed(1);
   const metaColFontPx = Math.max(9, fontSize - 0.4).toFixed(1);
-  const methodFontPx = Math.max(8, fontSize - 2).toFixed(1);
+  const methodFontPx = computeMethodInstrumentFontSizePx(fontSize, 6).toFixed(1);
+  const calloutLabelFontPx = Math.max(8, fontSize - 2).toFixed(1);
   const flagFontPx = Math.max(7.5, fontSize - 2.5).toFixed(1);
   const calloutFontPx = Math.max(9, fontSize - 0.5).toFixed(1);
 
@@ -494,16 +496,16 @@ export const buildFormat1PdfBodyDocument = ({
     ".details-row { padding: 2px 8px 4px 8px !important; }",
     ".details-row .documented-content { padding-left: 10px !important; background: transparent !important; }",
     `.details-row, .details-row * { font-size: ${metaColFontPx}px !important; }`,
-    `.methods, .methods * { font-size: ${methodFontPx}px !important; color: #64748b !important; font-style: italic !important; font-weight: 400 !important; line-height: 1.25 !important; }`,
+    `.details-row .methods, .details-row .methods *, .methods, .methods * { font-size: ${methodFontPx}px !important; color: #64748b !important; font-style: italic !important; font-weight: 400 !important; line-height: 1.22 !important; }`,
     `td.remark-row, td.notes, td.advice, td.remarks, td.interpretation-cell { padding: 5px 8px !important; font-size: ${calloutFontPx}px !important; }`,
     `.rf1-callout, .interpretation, .moreDetails { font-size: ${calloutFontPx}px !important; line-height: 1.38 !important; }`,
     `.rf1-callout { display: block; padding: 5px 9px; background: #f8fafc; border: 1px solid #e2e8f0; border-left: 3px solid #0f766e; border-radius: 3px; color: #334155; font-style: normal; font-weight: 400; }`,
-    `.rf1-callout-label { font-weight: 700; color: #0f766e; margin-right: 6px; text-transform: uppercase; font-size: ${methodFontPx}px !important; }`,
+    `.rf1-callout-label { font-weight: 700; color: #0f766e; margin-right: 6px; text-transform: uppercase; font-size: ${calloutLabelFontPx}px !important; }`,
     `.interpretation { padding: 6px 10px; background: #f8fafc; border: 1px solid #e2e8f0; border-left: 3px solid #1e3a5f; border-radius: 3px; color: #334155; }`,
     `.documented-content { font-size: ${fontSize}px !important; line-height: 1.4 !important; color: #0f172a; }`,
     `.documented-content table { width: 100% !important; border-collapse: collapse !important; margin: 4px 0 !important; }`,
     `.documented-content td, .documented-content th { border: 1px solid #cbd5e1 !important; padding: 4px 6px !important; font-size: ${metaColFontPx}px !important; }`,
-    `.rf1-end-report { margin: 10px 0 2px 0 !important; text-align: center !important; font-size: ${methodFontPx}px !important; font-weight: 700 !important; letter-spacing: 0.14em !important; color: #64748b !important; text-transform: uppercase !important; }`,
+    `.rf1-end-report { margin: 10px 0 2px 0 !important; text-align: center !important; font-size: ${calloutLabelFontPx}px !important; font-weight: 700 !important; letter-spacing: 0.14em !important; color: #64748b !important; text-transform: uppercase !important; }`,
     "</style>",
     "</head>",
     "<body>",

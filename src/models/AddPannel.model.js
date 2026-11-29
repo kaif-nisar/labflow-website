@@ -64,6 +64,12 @@ const pannelSchema = new Schema(
       type: Boolean,
       default: false,
     },
+    hideMethod: {
+      type: Boolean,
+    },
+    hideInstrument: {
+      type: Boolean,
+    },
     hideMethodInstrument: {
       type: Boolean,
       default: false,
