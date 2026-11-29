@@ -801,6 +801,12 @@
         await Promise.all(Array.from(imgs).map((img) => waitForImageReady(img)));
     }
 
+    const compactPdfSpacingCss = `
+        .report-details { margin-bottom: 8px !important; }
+        .section { margin-bottom: 12px !important; }
+        .headings { gap: 6px !important; margin-bottom: 6px !important; }
+    `;
+
     // ─── PDF data helper ─────────────────────────────────────────────────────
     // withBackground: true  → download PDF (background image include hogi)
     // withBackground: false → view/prewarm PDF (background hamesha null rahegi)
@@ -832,7 +838,7 @@
             showInvest:          activePrintPrefs?.showInvestExplicit ? (activePrintPrefs.showInvest !== false) : true,
             showInvestExplicit:  Boolean(activePrintPrefs?.showInvestExplicit),
             htmlContent:         document.querySelector('.container2').outerHTML,
-            cssContent:          document.getElementById('stying').innerHTML,
+            cssContent:          `${document.getElementById('stying').innerHTML}\n${compactPdfSpacingCss}`,
             header:              document.querySelector('.report-details').outerHTML,
             footer:              document.querySelector('.signed-off-div').outerHTML,
             reportId:            value1,
@@ -957,6 +963,7 @@
         const scopedStyle = document.createElement('style');
         scopedStyle.textContent = `
             ${cssContent}
+            ${compactPdfSpacingCss}
             @page { size: A4 portrait; margin: 0; }
             #viewPdfRoot * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
             #viewPdfRoot .download-pdf-div,
@@ -977,6 +984,9 @@
                 margin-left: auto !important;
                 margin-right: auto !important;
             }
+            #viewPdfRoot .report-details { margin-bottom: 8px !important; }
+            #viewPdfRoot .section { margin-bottom: 12px !important; }
+            #viewPdfRoot .headings { gap: 6px !important; margin-bottom: 6px !important; }
             #viewPdfRoot .container22 { min-width: 0 !important; }
             #viewPdfRoot .signed-off-div {
                 margin: 20px 0 0 0 !important;
@@ -2201,7 +2211,7 @@
                 /* Format 1 Header Card: strictly locked to 10px */
                 .report-details {
                     width: 100% !important;
-                    margin: 0 0 28px 0 !important;
+                    margin: 0 0 8px 0 !important;
                 }
 
                 .report-details-innerDiv2,
@@ -2379,14 +2389,14 @@
 
                 /* Headings */
                 .section {
-                    margin-bottom: 24px !important;
+                    margin-bottom: 12px !important;
                 }
 
                 .headings {
                     display: flex !important;
                     flex-direction: column !important;
-                    gap: 12px !important;
-                    margin: 0 0 12px 0 !important;
+                    gap: 6px !important;
+                    margin: 0 0 6px 0 !important;
                     text-align: center !important;
                 }
 
@@ -2399,7 +2409,7 @@
                     border-top: 1.5px solid #1e3a5f !important;
                     border-bottom: 1px solid #cbd5e1 !important;
                     border-radius: 3px !important;
-                    padding: 6px 14px !important;
+                    padding: 5px 14px !important;
                     text-align: center !important;
                     margin: 0 !important;
                     letter-spacing: 0.08em !important;
@@ -2415,7 +2425,7 @@
                     border: 1px solid #e2e8f0 !important;
                     border-bottom: 1.5px solid #0f766e !important;
                     border-radius: 3px !important;
-                    padding: 5px 14px !important;
+                    padding: 4px 14px !important;
                     text-align: center !important;
                     margin: 0 !important;
                     text-transform: uppercase !important;

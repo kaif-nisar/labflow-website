@@ -459,10 +459,10 @@ export const buildFormat1PdfBodyDocument = ({
     `.middle { width: 100% !important; padding: 0 ${FORMAT1_SIDE_PAD_PX}px !important; font-size: ${fontSize}px !important; }`,
     ".middle .container-format1, .middle .container22, .middle .container2 { width: 100% !important; max-width: 100% !important; margin: 0 !important; padding: 0 !important; border: none !important; border-radius: 0 !important; box-shadow: none !important; min-width: 0 !important; overflow: visible !important; }",
     ".middle > .container2 > .header, .middle .report-details, .wrong, .wrong i, .delete-btn, .delete-btn i, .deletion { display: none !important; }",
-    ".section { margin-bottom: 24px !important; }",
-    ".headings { display: flex !important; flex-direction: column !important; gap: 12px !important; margin: 0 0 12px 0 !important; width: 100% !important; text-align: center !important; }",
-    `.headings > h3, .headings > .category-heading, .headings h3, .category-heading { display: ${categoryDisplay} !important; width: 100% !important; margin: 0 !important; padding: 6px 14px !important; background: #eff4fa !important; border-top: 1.5px solid #1e3a5f !important; border-bottom: 1px solid #cbd5e1 !important; border-radius: 3px !important; color: #1e3a5f !important; font-size: ${catFontPx}px !important; font-weight: 700 !important; text-transform: uppercase !important; letter-spacing: 0.08em !important; text-align: center !important; break-after: avoid !important; page-break-after: avoid !important; }`,
-    `.headings > h4, .headings > .table-heading, .headings h4, .table-heading { display: ${hideTableHeadings ? "none" : "block"} !important; width: 100% !important; margin: 0 !important; padding: 5px 14px !important; background: #f8fafc !important; border: 1px solid #e2e8f0 !important; border-bottom: 1.5px solid #0f766e !important; border-radius: 3px !important; color: #0f766e !important; font-size: ${panelFontPx}px !important; font-weight: 700 !important; text-transform: uppercase !important; letter-spacing: 0.05em !important; text-align: center !important; break-after: avoid !important; page-break-after: avoid !important; }`,
+    ".section { margin-bottom: 12px !important; }",
+    ".headings { display: flex !important; flex-direction: column !important; gap: 6px !important; margin: 0 0 6px 0 !important; width: 100% !important; text-align: center !important; }",
+    `.headings > h3, .headings > .category-heading, .headings h3, .category-heading { display: ${categoryDisplay} !important; width: 100% !important; margin: 0 !important; padding: 5px 14px !important; background: #eff4fa !important; border-top: 1.5px solid #1e3a5f !important; border-bottom: 1px solid #cbd5e1 !important; border-radius: 3px !important; color: #1e3a5f !important; font-size: ${catFontPx}px !important; font-weight: 700 !important; text-transform: uppercase !important; letter-spacing: 0.08em !important; text-align: center !important; break-after: avoid !important; page-break-after: avoid !important; }`,
+    `.headings > h4, .headings > .table-heading, .headings h4, .table-heading { display: ${hideTableHeadings ? "none" : "block"} !important; width: 100% !important; margin: 0 !important; padding: 4px 14px !important; background: #f8fafc !important; border: 1px solid #e2e8f0 !important; border-bottom: 1.5px solid #0f766e !important; border-radius: 3px !important; color: #0f766e !important; font-size: ${panelFontPx}px !important; font-weight: 700 !important; text-transform: uppercase !important; letter-spacing: 0.05em !important; text-align: center !important; break-after: avoid !important; page-break-after: avoid !important; }`,
     "table.test-table { width: 100% !important; table-layout: fixed !important; border-collapse: collapse !important; margin: 0 !important; font-variant-numeric: tabular-nums !important; page-break-inside: auto !important; }",
     `table.test-table thead { display: ${theadDisplay} !important; background-color: #eef2f7 !important; break-inside: avoid !important; page-break-inside: avoid !important; }`,
     `table.test-table thead th { background-color: #eef2f7 !important; color: #1e3a5f !important; font-size: ${theadFontPx}px !important; font-weight: 700 !important; text-transform: uppercase !important; letter-spacing: 0.04em !important; padding: 6px 8px !important; border-top: 1.5px solid #334155 !important; border-bottom: 1.5px solid #334155 !important; text-align: left !important; vertical-align: middle !important; }`,
@@ -503,7 +503,7 @@ export const buildFormat1PdfBodyDocument = ({
     `.documented-content { font-size: ${fontSize}px !important; line-height: 1.4 !important; color: #0f172a; }`,
     `.documented-content table { width: 100% !important; border-collapse: collapse !important; margin: 4px 0 !important; }`,
     `.documented-content td, .documented-content th { border: 1px solid #cbd5e1 !important; padding: 4px 6px !important; font-size: ${metaColFontPx}px !important; }`,
-    `.rf1-end-report { margin: 14px 0 4px 0 !important; text-align: center !important; font-size: ${methodFontPx}px !important; font-weight: 700 !important; letter-spacing: 0.14em !important; color: #64748b !important; text-transform: uppercase !important; }`,
+    `.rf1-end-report { margin: 10px 0 2px 0 !important; text-align: center !important; font-size: ${methodFontPx}px !important; font-weight: 700 !important; letter-spacing: 0.14em !important; color: #64748b !important; text-transform: uppercase !important; }`,
     "</style>",
     "</head>",
     "<body>",
@@ -615,9 +615,9 @@ export const generateFormat1PagePdf = async ({
   await cleanupMeasure().catch(() => {});
 
   const headerMarginPx = Math.round(parseNumericPref(headermargin, 2.8) * 37.7952755906);
-  // Chromium places headerTemplate ~20-22px below top margin origin; +52px ensures ~30px crisp whitespace
-  // between the Header Card bottom border and the first Main Category banner.
-  const safeTopPx = Math.min(560, Math.max(headerMarginPx + 75, measured.headerHeight || headerMarginPx + 115)) + 52;
+  // Chromium places headerTemplate ~18-20px below top margin origin; +26px keeps a crisp ~6-8px gap
+  // between the Header Card bottom border and the first Main Category banner, freeing space for main content.
+  const safeTopPx = Math.min(560, Math.max(headerMarginPx + 75, measured.headerHeight || headerMarginPx + 115)) + 26;
   const safeBottomPx = Math.min(480, Math.max(footermarginPx + 36, measured.footerHeight || footermarginPx + 65)) + 14;
 
   const bodyDoc = buildFormat1PdfBodyDocument({

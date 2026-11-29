@@ -253,19 +253,19 @@ await check("Headless Chromium verifies Format 1 header fixed at 10px while body
     assert.ok(body16Metrics.maxColAlignDiff <= 1.5, `Header/body column alignment diff too large: ${body16Metrics.maxColAlignDiff}`);
     assert.ok(body16Metrics.resultValueLeftDiff <= 1.5, `Normal vs abnormal result values misaligned horizontally: ${body16Metrics.resultValueLeftDiff}`);
     assert.ok(
-      body16Metrics.gapCatToSub >= 11 && body16Metrics.gapCatToSub <= 13,
-      `Expected even 11..13px gap between Category and Subcategory, got ${body16Metrics.gapCatToSub}`
+      body16Metrics.gapCatToSub >= 5 && body16Metrics.gapCatToSub <= 7,
+      `Expected even 5..7px gap between Category and Subcategory, got ${body16Metrics.gapCatToSub}`
     );
     assert.ok(
-      body16Metrics.gapSubToTable >= 11 && body16Metrics.gapSubToTable <= 13,
-      `Expected even 11..13px gap between Subcategory and Table, got ${body16Metrics.gapSubToTable}`
+      body16Metrics.gapSubToTable >= 5 && body16Metrics.gapSubToTable <= 7,
+      `Expected even 5..7px gap between Subcategory and Table, got ${body16Metrics.gapSubToTable}`
     );
     assert.ok(
       Math.abs(body16Metrics.gapCatToSub - body16Metrics.gapSubToTable) <= 1,
       `Expected even vertical spacing Cat->Sub (${body16Metrics.gapCatToSub}) vs Sub->Table (${body16Metrics.gapSubToTable})`
     );
 
-    // 3. Verify End-to-End Format 1 PDF generation returns valid PDF buffer
+    // 3. Verify End-to-End Format 1 PDF generation returns valid PDF buffer with compact header-to-category spacing
     const pdfBytes = await generateFormat1PagePdf({
       page,
       htmlContent: sampleBodyHtml,
@@ -286,11 +286,59 @@ await check("Headless Chromium verifies Format 1 header fixed at 10px while body
     assert.equal(pdfPrefix, "%PDF-", "Output must be a valid PDF binary");
     assert.ok(pdfBytes.length > 5000, "Generated PDF size unexpectedly tiny");
 
-    // 4. Verify live Format 1 HTML stylesheet syntax + no Print Settings lock regressions
+    const pdfCheckPage = await browser.newPage();
+    await pdfCheckPage.addScriptTag({ path: path.join(repoRoot, "public/vendor/pdfjs/pdf.min.js") });
+    const workerCode = fs.readFileSync(path.join(repoRoot, "public/vendor/pdfjs/pdf.worker.min.js"), "utf8");
+    const renderedBands = await pdfCheckPage.evaluate(async (b64, workerSrcCode) => {
+      const lib = window.pdfjsLib || window["pdfjs-dist/build/pdf"];
+      const blob = new Blob([workerSrcCode], { type: "application/javascript" });
+      lib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(blob);
+      const bin = atob(b64);
+      const arr = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      const doc = await lib.getDocument({ data: arr }).promise;
+      const pg = await doc.getPage(1);
+      const vp = pg.getViewport({ scale: 96 / 72 });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(vp.width);
+      canvas.height = Math.round(vp.height);
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await pg.render({ canvasContext: ctx, viewport: vp }).promise;
+      const d = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      const bands = [];
+      let start = null;
+      for (let y = 0; y < canvas.height; y++) {
+        let ink = 0;
+        for (let x = 20; x < canvas.width - 20; x++) {
+          const idx = (y * canvas.width + x) * 4;
+          if (d[idx] < 252 || d[idx + 1] < 252 || d[idx + 2] < 252) ink++;
+        }
+        if (ink > 5 && start === null) start = y;
+        else if (ink <= 5 && start !== null) {
+          bands.push([start, y - 1]);
+          start = null;
+        }
+      }
+      if (start !== null) bands.push([start, canvas.height - 1]);
+      return bands.slice(0, 3);
+    }, Buffer.from(pdfBytes).toString("base64"), workerCode);
+
+    assert.ok(renderedBands.length >= 2, `Expected header & category bands in rendered PDF, got ${JSON.stringify(renderedBands)}`);
+    const headerToCategoryGapPx = renderedBands[1][0] - renderedBands[0][1];
+    assert.ok(
+      headerToCategoryGapPx >= 4 && headerToCategoryGapPx <= 14,
+      `Expected compact non-overlapping 4..14px gap between Header and Category heading, got ${headerToCategoryGapPx}px`
+    );
+
+    // 4. Verify live Format 1 HTML/JS stylesheet syntax + no Print Settings lock or overlap regressions
     const f1Html = fs.readFileSync(path.join(repoRoot, "private/pages/pages/reportFormat1.html"), "utf8");
+    const f1Js = fs.readFileSync(path.join(repoRoot, "private/pages/pages/reportFormat1.js"), "utf8");
     assert.match(f1Html, /\.report-details-innerDiv2[\s\S]*font-size:\s*10px\s*!important/);
     assert.match(f1Html, /max-width:\s*960px/);
     assert.match(f1Html, /\.rf1-result-wrap/);
+    assert.doesNotMatch(f1Js, /\.report-details\s*\{[^}]*margin(?:-bottom)?\s*:[^;]*-\d+px/i);
   } finally {
     await browser.close();
   }
