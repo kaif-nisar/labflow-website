@@ -227,6 +227,32 @@ async function allcases() {
         }
     };
 
+    // Booking lifecycle: On Hold -> pending -> Partially Completed -> completed
+    // (Hold / clinical are manual flags, cancelled is terminal).
+    const BOOKING_STATUS_META = {
+        'on hold': { label: 'On Hold', color: 'rgba(148, 163, 184, 0.16)', badge: '#64748b' },
+        'pending': { label: 'Pending', color: 'rgba(245, 158, 11, 0.12)', badge: '#d97706' },
+        'partially completed': { label: 'Partially Completed', color: 'rgba(59, 130, 246, 0.11)', badge: '#2563eb' },
+        'completed': { label: 'Completed', color: 'rgba(34, 197, 94, 0.11)', badge: '#16a34a' },
+        'hold': { label: 'Hold', color: 'rgba(249, 115, 22, 0.13)', badge: '#ea580c' },
+        'clinical': { label: 'Clinical', color: 'rgba(168, 85, 247, 0.11)', badge: '#9333ea' },
+        'cancelled': { label: 'Cancelled', color: 'rgba(239, 68, 68, 0.11)', badge: '#dc2626' },
+    };
+
+    function normalizeBookingStatus(status) {
+        const s = String(status || '').trim().toLowerCase();
+        if (!s) return 'pending';
+        if (s === 'canceled') return 'cancelled';
+        if (s.includes('partial')) return 'partially completed';
+        if (s === 'complete' || s === 'completed') return 'completed';
+        return s;
+    }
+
+    function getBookingStatusMeta(status) {
+        const key = normalizeBookingStatus(status);
+        return BOOKING_STATUS_META[key] || { label: String(status || 'Pending'), color: 'rgba(59, 130, 246, 0.08)', badge: '#475569' };
+    }
+
     function isDownloadEligible(status) {
         const s = String(status || '').trim().toLowerCase();
         return DOWNLOAD_ELIGIBLE_STATUSES.includes(s);
@@ -1215,7 +1241,8 @@ async function allcases() {
         let renderedRows = 0;
 
         bookings.forEach((booking) => {
-            if (!booking || booking.status === "cancelled" || booking.status === "On Hold") {
+            const bookingStatusKey = normalizeBookingStatus(booking?.status);
+            if (!booking || bookingStatusKey === "cancelled" || bookingStatusKey === "on hold") {
                 return;
             }
 
@@ -1244,14 +1271,8 @@ async function allcases() {
             row.setAttribute("data-patient-name", patientNameStr);
             row.setAttribute("data-booking", JSON.stringify(booking));
 
-            const normalizedStatus = String(booking.status || "").toLowerCase();
-            const baseColor = normalizedStatus.startsWith("complete")
-                ? "rgba(239, 68, 68, 0.11)"
-                : normalizedStatus === "pending"
-                    ? "rgba(34, 197, 94, 0.11)"
-                    : normalizedStatus === "hold" || normalizedStatus === "on hold"
-                        ? "rgba(245, 158, 11, 0.12)"
-                        : "rgba(59, 130, 246, 0.08)";
+            const statusMeta = getBookingStatusMeta(booking.status);
+            const baseColor = statusMeta.color;
 
             if (booking.isLisPresent) {
                 row.style.background = `linear-gradient(to right, rgba(59, 130, 246, 0.18) 0%, rgba(59, 130, 246, 0.06) 8px, ${baseColor} 8px)`;
@@ -1288,7 +1309,7 @@ async function allcases() {
                 <td>${escapeHtml(booking.patientName || '--')}</td>
                 <td>${islayerone ? escapeHtml(booking.doctorName || '--') : escapeHtml(booking.createdbyuser || '--')}</td>
                 ${amountOrBarcodeCell}
-                <td><button class="status-btn">${escapeHtml(booking.status || 'pending')}</button></td>
+                <td><button class="status-btn" style="color:${statusMeta.badge};border-color:${statusMeta.badge};font-weight:600;" title="Booking status: ${escapeHtml(statusMeta.label)}">${escapeHtml(statusMeta.label)}</button></td>
                 <td class="actions">${buildActionCell(booking)}</td>`;
 
             tableBody.appendChild(row);
@@ -1502,7 +1523,8 @@ async function allcases() {
         const confirmation = window.confirm("Are you want to update the status as 'Hold'");
         if (!confirmation) return;
 
-        await updatebookingStatus(bookingId, "Hold");
+        const holdUpdated = await updatebookingStatus(bookingId, "Hold");
+        if (!holdUpdated) return;
 
         if (user && user.tenantId && user.tenantId.modelType !== "1layer") {
             showPopup(bookingId, createdBy);
@@ -1516,7 +1538,8 @@ async function allcases() {
         const confirmation = window.confirm("Are you want to update the status as 'clinical'");
         if (!confirmation) return;
 
-        await updatebookingStatus(bookingId, "clinical");
+        const clinicalUpdated = await updatebookingStatus(bookingId, "clinical");
+        if (!clinicalUpdated) return;
 
         if (user && user.tenantId && user.tenantId.modelType !== "1layer") {
             showPopup(bookingId, createdBy);
@@ -1609,10 +1632,15 @@ async function allcases() {
                 body: JSON.stringify({ bookingid, status }),
             });
             if (!response.ok) {
-                console.log("status not updated");
+                const errorData = await response.json().catch(() => ({}));
+                showAppToast(errorData.message || "Status update nahi ho paaya. Please try again.", "error");
+                return false;
             }
+            return true;
         } catch (error) {
             console.log(error);
+            showAppToast("Status update nahi ho paaya. Please check your connection.", "error");
+            return false;
         }
     }
 

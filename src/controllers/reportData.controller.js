@@ -13,6 +13,7 @@ import {
     normalizeCompletionMeta,
     resolveCompletionStatus,
 } from "../utils/reportCompletion.js";
+import { syncBookingStatusFromReport } from "../utils/bookingStatus.js";
 import {
     buildReportActionPayload,
     buildReportActionSummary,
@@ -387,6 +388,18 @@ const SaveReportController = asyncHandler(async (req, res) => {
         }
     } catch (err) {
         console.warn("Could not sync booking timestamps:", err);
+    }
+
+    // Results saved => booking moves to "Partially Completed" / "completed".
+    // Without this the booking stayed "pending" until a PDF was downloaded.
+    try {
+        await syncBookingStatusFromReport({
+            bookingId: booking.bookingId,
+            tenantId,
+            reportDoc: savedREport,
+        });
+    } catch (err) {
+        console.warn("Could not sync booking status from report:", err);
     }
 
     if (req.user.role === "staff") {

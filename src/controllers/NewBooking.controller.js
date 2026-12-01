@@ -27,6 +27,14 @@ import {
 } from "./barcode.controller.js";
 import { hydrateCategoriesOnBarcodeResult } from "../utils/categorySnapshot.js";
 import {
+    BOOKING_STATUS,
+    MANUAL_BOOKING_STATUSES,
+    isCancelledStatus,
+    buildBookingStatusFilter,
+    resolveBookingStatusFromReport,
+    syncBookingStatusFromReport,
+} from "../utils/bookingStatus.js";
+import {
     createBookingCatalogResolvers,
     matchesBookingSampleType,
     resolveBookedInvestigationsForLabReport,
@@ -50,14 +58,16 @@ const canManageBookingsAcrossTenant = (req) => (
 
 const normalizeOptionalEmail = (value) => String(value || "").trim().toLowerCase();
 
-const resolveBookingStatusFromReport = (reportDoc = {}) => {
-    const status = String(reportDoc?.status || "").trim();
-    if (status.toLowerCase().includes("partial")) {
-        return "Partially Completed";
-    }
-
-    return "completed";
-};
+const collectBookingTestNameKey = (tableData = []) => [
+    ...new Set(
+        (Array.isArray(tableData) ? tableData : []).flatMap((row) =>
+            String(row?.testName || "")
+                .split(",")
+                .map((name) => name.trim().toLowerCase())
+                .filter(Boolean)
+        )
+    ),
+].sort().join("|");
 
 const buildDoctorSnapshot = (doctor = {}, fallback = {}) => {
     const displayName = String(
@@ -1079,7 +1089,7 @@ const cancelBookingController = asyncHandler(async (req, res) => {
         }
 
         // Check if booking is already cancelled
-        if (existingBooking.status === "cancelled") {
+        if (isCancelledStatus(existingBooking.status)) {
             return res.status(400).json({ message: 'Booking is already cancelled' });
         }
 
@@ -1512,7 +1522,7 @@ const editbookingbookedtests = async (req, res) => {
             return res.status(404).json({ message: 'Booking not found' });
         }
 
-        if (existingBooking.status === "cancelled") {
+        if (isCancelledStatus(existingBooking.status)) {
             return res.status(404).json({ message: 'Booking has been Cancelled' });
         }
 
@@ -1940,9 +1950,26 @@ const editbookingbookedtests = async (req, res) => {
             discountamount: issinglelayeradmin ? Number(discountamount) : existingBooking.discountamount,
             discountunit: issinglelayeradmin ? Number(discountunit) : existingBooking.discountunit,
             createdbyuser: createdbyuser,
-            status: "pending",
+            status: BOOKING_STATUS.pending,
             isreportready: false,
         };
+
+        // Editing a booking must not throw away an already-saved report's status.
+        // Same tests  -> keep status from report (completed / Partially Completed).
+        // Tests changed -> "Partially Completed" (new tests still need results).
+        const existingReportForStatus = await reports.findOne({
+            tenantId: tenantId._id,
+            bookingId: existingBooking.bookingId,
+        }).select("status completionMeta").lean();
+
+        if (existingReportForStatus) {
+            const previousTests = collectBookingTestNameKey(existingBooking.tableData);
+            const nextTests = collectBookingTestNameKey(nextTableData);
+            updateObject.isreportready = true;
+            updateObject.status = previousTests === nextTests
+                ? resolveBookingStatusFromReport(existingReportForStatus)
+                : BOOKING_STATUS.partial;
+        }
 
         if (date) {
             const parsedDate = new Date(date);
@@ -1994,7 +2021,7 @@ const editbookingbookedtests = async (req, res) => {
             await Promise.allSettled([
                 samples?.updateMany({ tenantId: tenantId._id, bookingId: existingBooking.bookingId }, { $set: { bookingId: updateObject.bookingId } }),
                 acceptedBarcode.updateMany({ tenantId: tenantId._id, bookingId: existingBooking.bookingId }, { $set: { bookingId: updateObject.bookingId } }),
-                reportData?.updateMany({ tenantId: tenantId._id, bookingId: existingBooking.bookingId }, { $set: { bookingId: updateObject.bookingId } }),
+                reports.updateMany({ tenantId: tenantId._id, bookingId: existingBooking.bookingId }, { $set: { bookingId: updateObject.bookingId } }),
                 offlineReport?.updateMany({ tenantId: tenantId._id, bookingId: existingBooking.bookingId }, { $set: { bookingId: updateObject.bookingId } }),
                 qrReportLink?.updateMany({ tenantId: tenantId._id, bookingId: existingBooking.bookingId }, { $set: { bookingId: updateObject.bookingId } }),
                 invoicepdf?.updateMany({ tenantId: tenantId._id, bookingId: existingBooking.bookingId }, { $set: { bookingId: updateObject.bookingId } }),
@@ -2104,8 +2131,20 @@ const editBookingBarcodes = async (req, res) => {
         }
 
         booking.tableData = tableData;
-        booking.status = "pending";
-        booking.isreportready = false;
+
+        // Barcode edit only — keep the report-driven status if results are already saved.
+        const savedReportForStatus = await reports.findOne({
+            tenantId,
+            bookingId: booking.bookingId,
+        }).select("status completionMeta").lean();
+
+        if (savedReportForStatus) {
+            booking.status = resolveBookingStatusFromReport(savedReportForStatus);
+            booking.isreportready = true;
+        } else {
+            booking.status = BOOKING_STATUS.pending;
+            booking.isreportready = false;
+        }
         await booking.save();
 
         const existingAcceptedBarcode = await acceptedBarcode.findOne({
@@ -2251,7 +2290,7 @@ const getAllBookingsController = asyncHandler(async (req, res) => {
     if (gender) query.gender = { $regex: gender, $options: 'i' };
     if (patientPhone) query.patientPhone = { $regex: patientPhone, $options: 'i' };
     if (labName) query.labName = { $regex: labName, $options: 'i' };
-    if (status) query.status = { $regex: status, $options: 'i' };
+    if (status) query.status = buildBookingStatusFilter(status);
     if (franchisee) query.createdbyuser = { $regex: franchisee, $options: 'i' };
     if (doctorName) query.doctorName = { $regex: doctorName, $options: 'i' };
 
@@ -2484,7 +2523,7 @@ const exportCasesDataController = asyncHandler(async (req, res) => {
         if (gender) query.gender = { $regex: gender, $options: 'i' };
         if (patientPhone) query.patientPhone = { $regex: patientPhone, $options: 'i' };
         if (labName) query.labName = { $regex: labName, $options: 'i' };
-        if (status) query.status = { $regex: status, $options: 'i' };
+        if (status) query.status = buildBookingStatusFilter(status);
         if (franchisee) {
             andConditions.push({
                 $or: [
@@ -3131,7 +3170,7 @@ const rejectBookingcontroller = async (req, res) => {
             bookingId: bookingId
         },
         {
-            status: "canceled",
+            status: BOOKING_STATUS.cancelled,
             isreportready: false
         },
         { new: true }
@@ -3202,23 +3241,30 @@ const rejectBookingcontroller = async (req, res) => {
 
 const CompleteBookingcontroller = async (req, res) => {
     const { bookingid } = req.body;
-    const reportDoc = await reports.findOne({ bookingId: bookingid })
-        .select("status completionMeta")
-        .lean();
-    const resolvedStatus = resolveBookingStatusFromReport(reportDoc);
+    const tenantId = req.user?.tenantId?._id;
 
-    const updatedStatus = await newBooking.findOneAndUpdate(
-        { bookingId: bookingid },
-        {
-            status: resolvedStatus,
-            isreportready: true
-        },
-        { new: true }
-    )
-    // console.log("updated: ", updatedStatus);
+    if (!bookingid) {
+        return res.status(400).json({ message: "bookingid is required" });
+    }
+
+    const bookingDoc = await newBooking.findOne({ bookingId: bookingid, tenantId })
+        .select("status")
+        .lean();
+
+    if (!bookingDoc) {
+        return res.status(404).json({ message: "Booking not found" });
+    }
+
+    if (isCancelledStatus(bookingDoc.status)) {
+        return res.status(400).json({ message: "Cancelled booking status cannot be changed" });
+    }
+
+    // Status always comes from the saved report — a booking without saved
+    // results must never be marked completed.
+    const updatedStatus = await syncBookingStatusFromReport({ bookingId: bookingid, tenantId });
 
     if (!updatedStatus) {
-        throw new Error("status not updated");
+        return res.status(400).json({ message: "Report results are not saved yet for this booking" });
     }
 
     // अगर staff का parentUser है तो उसे भी notify करें
@@ -3248,18 +3294,36 @@ const CompleteBookingcontroller = async (req, res) => {
 }
 
 const statusBookingcontroller = async (req, res) => {
-    const { bookingid, status } = req.body;
+    const { bookingid } = req.body;
+    const tenantId = req.user?.tenantId?._id;
+    const status = MANUAL_BOOKING_STATUSES.find(
+        (allowed) => allowed.toLowerCase() === String(req.body.status || "").trim().toLowerCase()
+    );
+
+    if (!bookingid || !status) {
+        return res.status(400).json({ message: `Invalid status. Allowed: ${MANUAL_BOOKING_STATUSES.join(", ")}` });
+    }
+
+    const bookingDoc = await newBooking.findOne({ bookingId: bookingid, tenantId })
+        .select("status")
+        .lean();
+
+    if (!bookingDoc) {
+        return res.status(404).json({ message: "Booking not found" });
+    }
+
+    if (isCancelledStatus(bookingDoc.status)) {
+        return res.status(400).json({ message: "Cancelled booking status cannot be changed" });
+    }
+
     const updatedStatus = await newBooking.findOneAndUpdate(
-        { bookingId: bookingid },
-        {
-            status: status,
-        },
+        { bookingId: bookingid, tenantId },
+        { status },
         { new: true }
-    )
-    // console.log("updated: ", updatedStatus);
+    );
 
     if (!updatedStatus) {
-        throw new Error("status not updated");
+        return res.status(400).json({ message: "Status not updated" });
     }
 
     // अगर staff का parentUser है तो उसे भी notify करें
@@ -3371,7 +3435,7 @@ async function getbarcodetestsandpanels(tid, barcodeId) {
         throw new Error("booking not found");
     }
 
-    if (barcodeBooking.status == "canceled") {
+    if (isCancelledStatus(barcodeBooking.status)) {
         throw new Error("this booking is already cancelled");
     }
 
@@ -3871,7 +3935,7 @@ const editBookingController = async (req, res) => {
             return res.status(404).json({ message: "Booking not found" });
         }
 
-        if (booking.status === "cancelled") {
+        if (isCancelledStatus(booking.status)) {
             return res.status(400).json({ message: "Cancelled booking cannot be updated" });
         }
 
@@ -4325,7 +4389,7 @@ const getAllCancelledBookingsController = asyncHandler(async (req, res) => {
     if (gender) query.gender = { $regex: gender, $options: 'i' };
     if (patientPhone) query.patientPhone = { $regex: patientPhone, $options: 'i' };
     if (labName) query.labName = { $regex: labName, $options: 'i' };
-    if (status) query.status = { $regex: status, $options: 'i' };
+    if (status) query.status = buildBookingStatusFilter(status);
     if (franchisee) query.createdbyuser = { $regex: franchisee, $options: 'i' };
     if (doctorName) query.doctorName = { $regex: doctorName, $options: 'i' };
 
