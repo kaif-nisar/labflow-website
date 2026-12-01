@@ -12,6 +12,7 @@ async function allcases() {
         "barcode",
         "lab-name",
         "status",
+        "payment-filter",
         "start-date",
         "end-date"
     ];
@@ -30,7 +31,8 @@ async function allcases() {
 
     if (labelForChange) labelForChange.textContent = islayerone ? "Doctor" : "Franchisee";
     if (tableColFour) tableColFour.textContent = islayerone ? "Doctor" : "Franchisee";
-    if (tableColFive) tableColFive.textContent = islayerone ? "Amount" : "Received Barcodes";
+    // Single-layer labs don't use received barcodes; amount now lives in the Payment column.
+    if (tableColFive) tableColFive.style.display = islayerone ? "none" : "";
     if (layeredInput) layeredInput.style.display = islayerone ? "none" : "";
 
     let currentPage = 1;
@@ -804,6 +806,7 @@ async function allcases() {
             patientPhone: document.getElementById("patient-phone"),
             labName: document.getElementById("lab-name"),
             status: document.getElementById("status"),
+            paymentStatus: document.getElementById("payment-filter"),
             franchisee: document.getElementById("franchisee"),
             barcode: document.getElementById("barcode"),
             startDate: document.getElementById("start-date"),
@@ -866,6 +869,7 @@ async function allcases() {
             patientPhone: elements.patientPhone?.value.trim() || "",
             labName: elements.labName?.value.trim() || "",
             status: elements.status?.value.trim() || "",
+            paymentStatus: elements.paymentStatus?.value || "",
             franchisee: islayerone ? "" : doctorOrFranchiseeValue,
             doctorName: islayerone ? doctorOrFranchiseeValue : "",
             barcode: elements.barcode?.value.trim() || "",
@@ -941,6 +945,7 @@ async function allcases() {
                 totalBarcodesEl.innerText = barcodeCount;
             }
 
+            renderPaymentSummary(result.paymentSummary);
             displayBookings(bookings);
             updateCasesSelectionState();
         } catch (error) {
@@ -954,6 +959,7 @@ async function allcases() {
             if (totalBookingsEl) totalBookingsEl.innerText = "Total bookings received : 0";
             if (totalBarcodesEl) totalBarcodesEl.innerText = "";
             if (pageCounterEl) pageCounterEl.innerHTML = "Page 1 of 1";
+            renderPaymentSummary(null);
 
             setTableState(error.message || "Unable to load bookings right now.", "table-state-row error-state");
             updateCasesSelectionState();
@@ -1004,6 +1010,344 @@ async function allcases() {
 
     function formatAmount(amount) {
         return currencyFormatter.format(Number(amount) || 0);
+    }
+
+    // ============================================================
+    // PATIENT PAYMENTS / DUES
+    // ============================================================
+    const rupeeCompact = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
+
+    function formatRupee(amount) {
+        const value = Number(amount) || 0;
+        return Number.isInteger(value) ? rupeeCompact.format(value) : formatAmount(value);
+    }
+
+    function hasDue(booking) {
+        return Boolean(booking?.paymentTracked) && Number(booking?.dueAmount) > 0;
+    }
+
+    const PAYMENT_MODE_ICONS = {
+        cash: "fa-money-bill-wave",
+        upi: "fa-qrcode",
+        card: "fa-credit-card",
+        online: "fa-globe",
+        cheque: "fa-money-check",
+    };
+
+    function getPaymentModesLabel(booking) {
+        const modes = [...new Set((Array.isArray(booking?.payments) ? booking.payments : [])
+            .map((p) => String(p?.mode || "").trim())
+            .filter(Boolean))];
+        if (!modes.length && booking?.paymentMode && Number(booking?.amountPaid) > 0) modes.push(booking.paymentMode);
+        return modes;
+    }
+
+    // Payment column: received / due / mode at a glance, click to collect.
+    function buildPaymentCell(booking) {
+        if (!booking?.paymentTracked) {
+            return `
+                <button type="button" class="pay-cell is-untracked" title="Is booking ka payment record nahi hai — click karke record karein">
+                    <span class="pay-cell-amount">${escapeHtml(formatRupee(booking?.total))}</span>
+                    <span class="pay-cell-meta">Not recorded · <u>Record</u></span>
+                </button>`;
+        }
+
+        const net = Number(booking.netAmount) || 0;
+        const paid = Number(booking.amountPaid) || 0;
+        const due = Number(booking.dueAmount) || 0;
+        const pct = net > 0 ? Math.min(100, Math.round((paid / net) * 100)) : 100;
+        const state = due <= 0 ? "is-paid" : (paid > 0 ? "is-partial" : "is-unpaid");
+        const modes = getPaymentModesLabel(booking);
+        const modeHtml = modes.length
+            ? `<span class="pay-cell-mode" title="Payment mode">${modes.map((m) => `<i class="fa-solid ${PAYMENT_MODE_ICONS[m.toLowerCase()] || "fa-wallet"}"></i>`).join("")} ${escapeHtml(modes.join(" + "))}</span>`
+            : "";
+
+        const headline = due > 0
+            ? `<span class="pay-cell-due">${escapeHtml(formatRupee(due))} <small>due</small></span>`
+            : `<span class="pay-cell-ok"><i class="fa-solid fa-circle-check"></i> Paid</span>`;
+
+        return `
+            <button type="button" class="pay-cell ${state}" title="${due > 0 ? "Click to collect due" : "Click for payment history"}">
+                <span class="pay-cell-top">${headline}${modeHtml}</span>
+                <span class="pay-cell-bar" aria-hidden="true"><i style="width:${pct}%"></i></span>
+                <span class="pay-cell-meta">${escapeHtml(formatRupee(paid))} of ${escapeHtml(formatRupee(net))} received</span>
+            </button>`;
+    }
+
+    function renderPaymentSummary(summary) {
+        const wrap = document.getElementById("paySummary");
+        if (!wrap) return;
+
+        const paymentFilter = document.getElementById("payment-filter")?.value || "";
+        if (!summary || (!Number(summary.trackedCount) && !paymentFilter)) {
+            wrap.hidden = true;
+            return;
+        }
+
+        const billed = Number(summary.billed) || 0;
+        const collected = Number(summary.collected) || 0;
+        const due = Number(summary.due) || 0;
+        const dueCount = Number(summary.dueCount) || 0;
+        const pct = billed > 0 ? Math.min(100, Math.round((collected / billed) * 100)) : 0;
+
+        const setText = (id, text) => {
+            const el = document.getElementById(id);
+            if (el) el.textContent = text;
+        };
+        setText("paySumBilled", formatRupee(billed));
+        setText("paySumCollected", formatRupee(collected));
+        setText("paySumPct", billed > 0 ? `· ${pct}%` : "");
+        setText("paySumDue", formatRupee(due));
+        setText("paySumDueCount", dueCount > 0 ? `· ${dueCount} case${dueCount > 1 ? "s" : ""}` : "");
+
+        const bar = document.getElementById("paySumBar");
+        if (bar) bar.style.width = `${pct}%`;
+
+        const dueBtn = document.getElementById("paySumDueBtn");
+        if (dueBtn) {
+            const isDueView = paymentFilter === "due";
+            dueBtn.classList.toggle("is-clear", due <= 0 && !isDueView);
+            dueBtn.classList.toggle("is-active", isDueView);
+            dueBtn.title = isDueView ? "Saare cases dikhayein" : "Sirf due wale cases dikhayein";
+            const cta = document.getElementById("paySumDueCta");
+            if (cta) cta.innerHTML = isDueView ? 'All <i class="fas fa-xmark"></i>' : 'View <i class="fas fa-arrow-right"></i>';
+        }
+        wrap.hidden = false;
+    }
+
+    function bindPaymentSummaryEvents() {
+        const dueBtn = document.getElementById("paySumDueBtn");
+        if (dueBtn && !dueBtn.dataset.listenerBound) {
+            dueBtn.dataset.listenerBound = "true";
+            dueBtn.addEventListener("click", () => {
+                const select = document.getElementById("payment-filter");
+                if (!select) return;
+                select.value = select.value === "due" ? "" : "due";
+                triggerSearch(1);
+            });
+        }
+
+        const paymentSelect = document.getElementById("payment-filter");
+        if (paymentSelect && !paymentSelect.dataset.changeBound) {
+            paymentSelect.dataset.changeBound = "true";
+            paymentSelect.addEventListener("change", () => triggerSearch(1));
+        }
+    }
+
+    // ---- Payment modal (mounted on <body> so it sits above the app navbar) ----
+    const PAYMENT_MODAL_ID = "lfPaymentModal";
+    const PAYMENT_MODES = [
+        { value: "Cash", icon: "fa-money-bill-wave" },
+        { value: "UPI", icon: "fa-qrcode" },
+        { value: "Card", icon: "fa-credit-card" },
+        { value: "Online", icon: "fa-globe" },
+    ];
+
+    function ensurePaymentModalStyles() {
+        if (document.getElementById("lfPaymentModalStyles")) return;
+        const style = document.createElement("style");
+        style.id = "lfPaymentModalStyles";
+        style.textContent = `
+            .lfpay-overlay { position: fixed; inset: 0; z-index: 2147483000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(15, 23, 42, 0.45); backdrop-filter: blur(3px); animation: lfpayFade .15s ease; font-family: inherit; }
+            .lfpay-dialog { width: 100%; max-width: 420px; max-height: calc(100dvh - 32px); overflow: auto; background: #fff; color: #0f172a; border-radius: 16px; box-shadow: 0 24px 60px rgba(15, 23, 42, 0.25); animation: lfpayUp .18s ease; }
+            .lfpay-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 18px 20px 6px; }
+            .lfpay-head h3 { margin: 0; font-size: 16px; font-weight: 700; }
+            .lfpay-head p { margin: 3px 0 0; font-size: 12.5px; color: #64748b; }
+            .lfpay-x { width: 32px; height: 32px; border: 0; border-radius: 8px; background: #f1f5f9; color: #475569; cursor: pointer; flex-shrink: 0; }
+            .lfpay-body { padding: 12px 20px 20px; }
+            .lfpay-figs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+            .lfpay-fig { padding: 10px; border-radius: 10px; background: #f8fafc; border: 1px solid #eef2f6; }
+            .lfpay-fig span { display: block; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #64748b; }
+            .lfpay-fig strong { display: block; margin-top: 3px; font-size: 15px; }
+            .lfpay-fig.is-due strong { color: #dc2626; }
+            .lfpay-fig.is-paid strong { color: #15803d; }
+            .lfpay-label { display: block; margin: 0 0 6px; font-size: 12px; font-weight: 600; color: #64748b; }
+            .lfpay-amount { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 14px; border: 1.5px solid #d4d8de; border-radius: 10px; }
+            .lfpay-amount:focus-within { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, .12); }
+            .lfpay-amount span { color: #94a3b8; font-weight: 700; }
+            .lfpay-amount input { flex: 1; min-width: 0; border: 0; outline: none; font: inherit; font-size: 20px; font-weight: 700; color: #0f172a; background: transparent; }
+            .lfpay-quick { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+            .lfpay-quick button { height: 26px; padding: 0 10px; border: 1px solid #e2e8f0; border-radius: 99px; background: #fff; font: inherit; font-size: 12px; font-weight: 600; color: #475569; cursor: pointer; }
+            .lfpay-quick button:hover { border-color: #2563eb; color: #2563eb; background: #eff6ff; }
+            .lfpay-modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 14px 0 10px; padding: 3px; border-radius: 10px; background: #eef1f5; }
+            .lfpay-modes label { position: relative; cursor: pointer; }
+            .lfpay-modes input { position: absolute; opacity: 0; pointer-events: none; }
+            .lfpay-modes span { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 7px 2px; border-radius: 8px; font-size: 11.5px; font-weight: 600; color: #64748b; }
+            .lfpay-modes input:checked + span { background: #fff; color: #0f172a; box-shadow: 0 1px 3px rgba(15, 23, 42, .12); }
+            .lfpay-note { width: 100%; height: 38px; padding: 0 12px; border: 1px solid #e2e8f0; border-radius: 8px; font: inherit; font-size: 13px; outline: none; box-sizing: border-box; }
+            .lfpay-note:focus { border-color: #2563eb; }
+            .lfpay-err { display: none; margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: #fef2f2; color: #b91c1c; font-size: 12.5px; }
+            .lfpay-save { width: 100%; height: 46px; margin-top: 14px; border: 0; border-radius: 10px; background: #16a34a; color: #fff; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
+            .lfpay-save:disabled { opacity: .6; cursor: progress; }
+            .lfpay-clear { display: flex; align-items: center; gap: 8px; padding: 12px; border-radius: 10px; background: #f0fdf4; color: #15803d; font-size: 13px; font-weight: 600; }
+            .lfpay-hist { margin-top: 18px; }
+            .lfpay-hist h4 { margin: 0 0 8px; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #64748b; }
+            .lfpay-hist ul { list-style: none; margin: 0; padding: 0; }
+            .lfpay-hist li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid #f1f5f9; font-size: 13px; }
+            .lfpay-hist li:last-child { border-bottom: 0; }
+            .lfpay-hist .lfpay-mode { padding: 2px 8px; border-radius: 99px; background: #f1f5f9; font-size: 11px; font-weight: 600; color: #475569; }
+            .lfpay-hist .lfpay-meta { flex: 1; min-width: 0; color: #64748b; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+            .lfpay-hist strong { white-space: nowrap; }
+            .lfpay-empty { color: #94a3b8; font-size: 12.5px; }
+            .lfpay-loading { padding: 34px 0; text-align: center; color: #64748b; font-size: 13px; }
+            @keyframes lfpayFade { from { opacity: 0; } to { opacity: 1; } }
+            @keyframes lfpayUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+            @media (max-width: 520px) {
+                .lfpay-overlay { align-items: flex-end; padding: 0; }
+                .lfpay-dialog { max-width: 100%; border-radius: 18px 18px 0 0; max-height: 92dvh; }
+                .lfpay-amount input, .lfpay-note { font-size: 16px; }
+            }
+            html[data-theme="dark"] .lfpay-dialog { background: #0f172a; color: #e2e8f0; }
+            html[data-theme="dark"] .lfpay-fig { background: #111c31; border-color: #1e293b; }
+            html[data-theme="dark"] .lfpay-amount, html[data-theme="dark"] .lfpay-note { border-color: #334155; background: #0b1324; color: #e2e8f0; }
+            html[data-theme="dark"] .lfpay-amount input { color: #e2e8f0; }
+            html[data-theme="dark"] .lfpay-modes { background: #1e293b; }
+            html[data-theme="dark"] .lfpay-modes input:checked + span { background: #0f172a; color: #e2e8f0; }
+            html[data-theme="dark"] .lfpay-x { background: #1e293b; color: #cbd5e1; }
+            html[data-theme="dark"] .lfpay-hist li { border-color: #1e293b; }
+        `;
+        document.head.appendChild(style);
+    }
+
+    function closePaymentModal() {
+        document.getElementById(PAYMENT_MODAL_ID)?.remove();
+        document.removeEventListener("keydown", onPaymentModalKeydown);
+    }
+
+    function onPaymentModalKeydown(event) {
+        if (event.key === "Escape") closePaymentModal();
+    }
+
+    function formatPaymentDate(value) {
+        if (!value) return "";
+        const d = new Date(value);
+        if (Number.isNaN(d.getTime())) return "";
+        return d.toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+    }
+
+    function renderPaymentModalBody(modal, data) {
+        const body = modal.querySelector(".lfpay-body");
+        const subtitle = modal.querySelector(".lfpay-head p");
+        if (subtitle) subtitle.textContent = `#${data.bookingId} · ${data.patientName || ""}`;
+
+        const due = Number(data.dueAmount) || 0;
+        const history = Array.isArray(data.payments) ? data.payments.slice().reverse() : [];
+
+        const formHtml = due > 0 ? `
+            <label class="lfpay-label" for="lfpayAmount">Amount received</label>
+            <div class="lfpay-amount"><span>₹</span><input type="number" id="lfpayAmount" min="1" max="${due}" step="any" inputmode="decimal" value="${due}"></div>
+            <div class="lfpay-quick">
+                <button type="button" data-fill="${due}">Full due ${escapeHtml(formatRupee(due))}</button>
+                ${due >= 2 ? `<button type="button" data-fill="${Math.round(due / 2)}">Half</button>` : ""}
+            </div>
+            <div class="lfpay-modes" role="radiogroup" aria-label="Payment mode">
+                ${PAYMENT_MODES.map((m, i) => `<label><input type="radio" name="lfpayMode" value="${m.value}" ${i === 0 ? "checked" : ""}><span><i class="fas ${m.icon}"></i>${m.value}</span></label>`).join("")}
+            </div>
+            <input type="text" class="lfpay-note" id="lfpayNote" maxlength="200" placeholder="Note (optional) — UPI ref, cheque no.">
+            <div class="lfpay-err" id="lfpayErr"></div>
+            <button type="button" class="lfpay-save" id="lfpaySave"><i class="fas fa-check"></i> Record payment</button>
+        ` : `<div class="lfpay-clear"><i class="fas fa-circle-check"></i> Is booking ka poora payment ho chuka hai.</div>`;
+
+        const historyHtml = history.length
+            ? `<ul>${history.map((p) => `
+                <li>
+                    <span class="lfpay-mode">${escapeHtml(p.mode || "Cash")}</span>
+                    <span class="lfpay-meta" title="${escapeHtml(p.note || "")}">${escapeHtml(formatPaymentDate(p.receivedAt))}${p.receivedByName ? ` · ${escapeHtml(p.receivedByName)}` : ""}${p.note ? ` · ${escapeHtml(p.note)}` : ""}</span>
+                    <strong>${escapeHtml(formatRupee(p.amount))}</strong>
+                </li>`).join("")}</ul>`
+            : `<div class="lfpay-empty">Abhi tak koi payment record nahi hua.</div>`;
+
+        body.innerHTML = `
+            <div class="lfpay-figs">
+                <div class="lfpay-fig"><span>Bill</span><strong>${escapeHtml(formatRupee(data.netAmount))}</strong></div>
+                <div class="lfpay-fig is-paid"><span>Paid</span><strong>${escapeHtml(formatRupee(data.amountPaid))}</strong></div>
+                <div class="lfpay-fig ${due > 0 ? "is-due" : "is-paid"}"><span>Due</span><strong>${escapeHtml(formatRupee(due))}</strong></div>
+            </div>
+            ${formHtml}
+            <div class="lfpay-hist"><h4>Payment history</h4>${historyHtml}</div>
+        `;
+
+        body.querySelectorAll("[data-fill]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+                const input = body.querySelector("#lfpayAmount");
+                if (input) { input.value = btn.dataset.fill; input.focus(); }
+            });
+        });
+
+        const saveBtn = body.querySelector("#lfpaySave");
+        const amountInput = body.querySelector("#lfpayAmount");
+        amountInput?.addEventListener("keydown", (event) => {
+            if (event.key === "Enter") { event.preventDefault(); saveBtn?.click(); }
+        });
+        setTimeout(() => { amountInput?.focus(); amountInput?.select(); }, 50);
+
+        saveBtn?.addEventListener("click", async () => {
+            const errEl = body.querySelector("#lfpayErr");
+            const showErr = (msg) => { if (errEl) { errEl.textContent = msg; errEl.style.display = "block"; } };
+            const amount = Math.round((Number(amountInput?.value) || 0) * 100) / 100;
+            if (!(amount > 0)) return showErr("Sahi amount daaliye.");
+            if (amount > due) return showErr(`Amount due (${formatRupee(due)}) se zyada nahi ho sakta.`);
+
+            saveBtn.disabled = true;
+            saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
+            try {
+                const response = await fetch(`${BASE_URL}/api/v1/user/bookings/${encodeURIComponent(data.bookingId)}/payments`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        amount,
+                        mode: body.querySelector('input[name="lfpayMode"]:checked')?.value || "Cash",
+                        note: body.querySelector("#lfpayNote")?.value || "",
+                    }),
+                });
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(result.message || "Payment record nahi ho paaya.");
+
+                showAppToast(`${formatRupee(amount)} received · #${data.bookingId}`, "success");
+                renderPaymentModalBody(modal, result.data || data);
+                fetchBookings(currentPage);
+            } catch (error) {
+                showErr(error.message || "Payment record nahi ho paaya.");
+                saveBtn.disabled = false;
+                saveBtn.innerHTML = '<i class="fas fa-check"></i> Record payment';
+            }
+        });
+    }
+
+    async function openPaymentModal(bookingId) {
+        if (!bookingId) return;
+        ensurePaymentModalStyles();
+        closePaymentModal();
+
+        const modal = document.createElement("div");
+        modal.id = PAYMENT_MODAL_ID;
+        modal.className = "lfpay-overlay";
+        modal.setAttribute("role", "dialog");
+        modal.setAttribute("aria-modal", "true");
+        modal.innerHTML = `
+            <div class="lfpay-dialog">
+                <div class="lfpay-head">
+                    <div><h3>Payment</h3><p>#${escapeHtml(bookingId)}</p></div>
+                    <button type="button" class="lfpay-x" aria-label="Close"><i class="fas fa-times"></i></button>
+                </div>
+                <div class="lfpay-body"><div class="lfpay-loading"><i class="fas fa-spinner fa-spin"></i> Loading...</div></div>
+            </div>`;
+        modal.addEventListener("click", (event) => {
+            if (event.target === modal || event.target.closest(".lfpay-x")) closePaymentModal();
+        });
+        document.body.appendChild(modal);
+        document.addEventListener("keydown", onPaymentModalKeydown);
+
+        try {
+            const response = await fetch(`${BASE_URL}/api/v1/user/bookings/${encodeURIComponent(bookingId)}/payments`);
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(result.message || "Payment details load nahi hue.");
+            if (!modal.isConnected) return;
+            renderPaymentModalBody(modal, result.data || {});
+        } catch (error) {
+            const body = modal.querySelector(".lfpay-body");
+            if (body) body.innerHTML = `<div class="lfpay-err" style="display:block;">${escapeHtml(error.message)}</div>`;
+        }
     }
 
     
@@ -1137,6 +1481,10 @@ async function allcases() {
                 <span>Print Barcodes</span>
             </button>
             ${downloadAction}
+            <button type="button" class="action-btn payment-btn" data-action="payment">
+                <i class="fa-solid fa-indian-rupee-sign" style="color:#16a34a;"></i>
+                <span>${!booking?.paymentTracked ? "Record Payment" : (hasDue(booking) ? "Collect Payment" : "Payment History")}</span>
+            </button>
             <div class="dropdown-divider"></div>
             <button type="button" class="action-btn edit-booking" data-action="edit-booking">
                 <i class="fa-solid fa-file-pen"></i>
@@ -1171,6 +1519,8 @@ async function allcases() {
                 if (badge) {
                     await downloadSingleReport(badge);
                 }
+            } else if (action === "payment") {
+                openPaymentModal(bookingId);
             } else if (action === "generate-bill") {
                 openInvoiceCustomizerModal(booking);
             } else if (action === "generate-trf") {
@@ -1285,14 +1635,17 @@ async function allcases() {
                 booking.createdAt ? "" : booking.time
             );
 
-            const amountOrBarcodeCell = islayerone
-                ? `<td class="amount-cell">${formatAmount(booking.total)}</td>`
+            const barcodeCell = islayerone
+                ? ""
                 : `<td class="barcode-cell">${buildBarcodeHtml(booking)}</td>`;
+            const referrer = islayerone ? (booking.doctorName || booking.savedDoctor || "") : (booking.createdbyuser || "");
+            const patientMeta = [booking.year, booking.gender].filter(Boolean).join(" · ");
 
             row.innerHTML = `
                 <td style="text-align: center;">
                     <input type="checkbox" class="case-checkbox" data-booking-id="${escapeHtml(booking.bookingId || '')}" aria-label="Select booking ${escapeHtml(booking.bookingId || '')}" ${eligible ? '' : 'disabled'} title="${eligible ? 'Select booking' : 'Report not ready for download (Only Completed and Partially Completed)'}">
                 </td>
+                <td class="actions">${buildActionCell(booking)}</td>
                 <td class="reg-no">
                     <span class="booking-id-badge${eligible ? '' : ' is-not-ready'}" role="button" tabindex="${eligible ? '0' : '-1'}"
                           title="${eligible ? 'Click to Download Report' : 'Report not ready for download (Only Completed and Partially Completed)'}"
@@ -1304,13 +1657,18 @@ async function allcases() {
                         ${escapeHtml(booking.bookingId || '--')}
                         ${eligible ? '' : '<span class="not-ready-tooltip" title="Only Completed and Partially Completed reports can be downloaded"><i class="fas fa-circle-info"></i></span>'}
                     </span>
+                    <div class="cell-sub"><i class="fa-regular fa-clock"></i> ${escapeHtml(bookingDateTime)}</div>
                 </td>
-                <td class="booking-date-cell">${bookingDateTime}</td>
-                <td>${escapeHtml(booking.patientName || '--')}</td>
-                <td>${islayerone ? escapeHtml(booking.doctorName || '--') : escapeHtml(booking.createdbyuser || '--')}</td>
-                ${amountOrBarcodeCell}
-                <td><button class="status-btn" style="color:${statusMeta.badge};border-color:${statusMeta.badge};font-weight:600;" title="Booking status: ${escapeHtml(statusMeta.label)}">${escapeHtml(statusMeta.label)}</button></td>
-                <td class="actions">${buildActionCell(booking)}</td>`;
+                <td class="patient-cell">
+                    <div class="patient-cell-name">${escapeHtml(booking.patientName || '--')}</div>
+                    ${patientMeta || booking.patientPhone ? `<div class="cell-sub">${escapeHtml(patientMeta)}${patientMeta && booking.patientPhone ? ' · ' : ''}${booking.patientPhone ? `<i class="fa-solid fa-phone"></i> ${escapeHtml(booking.patientPhone)}` : ''}</div>` : ''}
+                    ${referrer ? `<div class="cell-sub cell-ref" title="${islayerone ? 'Referring doctor' : 'Franchisee'}"><i class="fa-solid ${islayerone ? 'fa-user-doctor' : 'fa-store'}"></i> ${escapeHtml(referrer)}</div>` : ''}
+                </td>
+                <td>
+                    <span class="status-btn" style="background:${statusMeta.badge}1a;color:${statusMeta.badge};box-shadow:inset 0 0 0 1px ${statusMeta.badge}40;" title="Report status: ${escapeHtml(statusMeta.label)}">${escapeHtml(statusMeta.label)}</span>
+                </td>
+                <td class="payment-cell">${buildPaymentCell(booking)}</td>
+                ${barcodeCell}`;
 
             tableBody.appendChild(row);
             renderedRows += 1;
@@ -1339,6 +1697,17 @@ async function allcases() {
             // Handle checkbox click
             if (e.target.classList.contains("case-checkbox")) {
                 updateCasesSelectionState();
+                return;
+            }
+
+            // Payment pill -> collect payment / history
+            const payPill = e.target.closest(".pay-cell, .pay-pill");
+            if (payPill) {
+                e.preventDefault();
+                e.stopPropagation();
+                const payRow = payPill.closest("tr");
+                const payBookingId = payRow ? payRow.getAttribute("data-booking-id") : "";
+                if (payBookingId) openPaymentModal(payBookingId);
                 return;
             }
 
@@ -1768,7 +2137,7 @@ async function allcases() {
     }
 
     function saveBookingToLocalStorage(booking, row) {
-        const regId = (row && row.cells && row.cells[0]) ? row.cells[0].innerText.trim() : (booking ? (booking.bookingId || "") : "");
+        const regId = (booking && booking.bookingId) || (row ? row.getAttribute("data-booking-id") : "") || "";
         localStorage.setItem("booking", JSON.stringify(booking));
         localStorage.setItem("regId", JSON.stringify(regId));
         sessionStorage.setItem("booking", JSON.stringify(booking));
@@ -3366,6 +3735,7 @@ async function allcases() {
     }
 
     function setupEventListeners() {
+        bindPaymentSummaryEvents();
         const nextBtn = document.getElementById("next");
         const prevBtn = document.getElementById("previous");
         const searchBtn = document.getElementById("search-btn");
@@ -3638,6 +4008,7 @@ function clearFields() {
     const barcodeEl = document.getElementById("barcode");
     const labNameEl = document.getElementById("lab-name");
     const statusEl = document.getElementById("status");
+    const paymentFilterEl = document.getElementById("payment-filter");
     const startDateEl = document.getElementById("start-date");
     const endDateEl = document.getElementById("end-date");
 
@@ -3649,6 +4020,7 @@ function clearFields() {
     if (barcodeEl) barcodeEl.value = "";
     if (labNameEl) labNameEl.value = "";
     if (statusEl) statusEl.value = "";
+    if (paymentFilterEl) paymentFilterEl.value = "";
     if (startDateEl) startDateEl.value = "";
     if (endDateEl) endDateEl.value = "";
 

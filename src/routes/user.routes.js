@@ -229,7 +229,10 @@ import {
   getDashboardDataController,
   DeleteBookingByParamsController,
   SearchBookingController,
-  cancelBookingController
+  cancelBookingController,
+  getBookingPaymentsController,
+  addBookingPaymentController,
+  patientLookupController
 } from "../controllers/NewBooking.controller.js";
 import {
   addDoctorsController, allDoctorsController,
@@ -595,6 +598,10 @@ router.route("/get-franchisee-all").get(verifyJWT, checkStaffPermission('canMana
 router.route('/analytics').get(verifyJWT, getBusinessAnalytics)
 router.route('/bookings/search').post(verifyJWT, SearchBookingController)
 router.route('/bookings/cancel').post(verifyJWT, cancelBookingController)
+router.route('/bookings/patient-lookup').get(verifyJWT, patientLookupController)
+router.route('/bookings/:bookingId/payments')
+  .get(verifyJWT, getBookingPaymentsController)
+  .post(verifyJWT, addBookingPaymentController)
 // Upload UPI Screenshot
 export const uploadUpiScreenshot = async (req, res) => {
   try {

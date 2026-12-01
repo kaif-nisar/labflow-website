@@ -2,6 +2,7 @@
 
 <head>
     <title>New Booking</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css">
     <link rel="stylesheet" href="/css/offline-fonts.css">
 <style>
@@ -9,650 +10,1245 @@
             box-sizing: border-box;
         }
 
-        body {
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            margin: 0;
-            padding: 0;
-            background-color: #f8fafc;
-            color: #1e293b;
+        /* ==========================================================
+           New Booking — minimal reception workspace
+           ========================================================== */
+        .nb-page,
+        .nb-mobile-bar {
+            --nb-bg: #f6f7f9;
+            --nb-card: #ffffff;
+            --nb-border: #e6e8ec;
+            --nb-border-strong: #d4d8de;
+            --nb-text: #0f172a;
+            --nb-muted: #64748b;
+            --nb-soft: #f1f5f9;
+            --nb-primary: #2563eb;
+            --nb-primary-soft: #eff6ff;
+            --nb-success: #16a34a;
+            --nb-success-soft: #f0fdf4;
+            --nb-warn: #d97706;
+            --nb-warn-soft: #fffbeb;
+            --nb-danger: #dc2626;
+            --nb-danger-soft: #fef2f2;
+            --nb-radius: 12px;
+            --nb-radius-sm: 8px;
+        }
+
+        .nb-page {
+            /* Layout reacts to the real content width (sidebar open/closed), not the viewport */
+            container: nbpage / inline-size;
+            width: 100%;
+            max-width: 1440px;
+            margin: 0 auto;
+            padding: 14px 18px 24px;
+            color: var(--nb-text);
+            font-size: 14px;
             -webkit-font-smoothing: antialiased;
         }
 
-        .container {
-            width: 100%;
-            max-width: 1400px;
-            margin: 0 auto;
-            padding: 16px 20px;
-            box-sizing: border-box;
+        .nb-page h2,
+        .nb-page h3 {
+            margin: 0;
+            color: var(--nb-text);
         }
 
-        h2 {
-            font-size: 1.6rem;
-            font-weight: 700;
-            color: #0f172a;
-            margin: 0 0 6px 0;
-        }
-
-        .breadcrumb {
-            font-size: 13px;
-            color: #64748b;
+        /* ---------- Header ---------- */
+        .nb-head {
+            display: flex;
+            align-items: flex-end;
+            justify-content: space-between;
+            gap: 12px 24px;
+            flex-wrap: wrap;
             margin-bottom: 16px;
-            display: flex;
-            align-items: center;
-            gap: 6px;
         }
 
-        .breadcrumb a {
-            color: #475569;
-            text-decoration: none;
-            display: inline-flex;
-            align-items: center;
-            gap: 4px;
+        .nb-head h2 {
+            font-size: 1.45rem;
+            font-weight: 700;
+            letter-spacing: -0.01em;
         }
 
-        .breadcrumb a:hover {
-            color: #2563eb;
-            text-decoration: underline;
+        .nb-head-sub {
+            margin: 4px 0 0;
+            color: var(--nb-muted);
+            font-size: 0.85rem;
         }
 
-        .count-booking {
-            height: 1.75rem;
-            width: 1.75rem;
-            background-color: #334155;
-            border-radius: 50%;
-            color: white;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            margin-right: 0.75rem;
-            font-size: 0.7rem;
-            font-weight: 600;
-        }
-
-        /* Standardized Box Card System with Consistent 16px Spacing */
-        .section {
-            margin: 0 0 16px 0;
-            width: 100%;
-            border-radius: 10px;
-            padding: 16px 18px;
-            box-sizing: border-box;
-            border: 1px solid #e2e8f0;
-            background-color: #ffffff;
-            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
-            transition: box-shadow 0.15s ease, border-color 0.15s ease;
-        }
-
-        .section:hover {
-            box-shadow: 0 2px 6px rgba(15, 23, 42, 0.07);
-        }
-
-        .box-card-header {
+        .nb-last {
             display: flex;
             align-items: center;
             gap: 8px;
-            font-size: 12.5px;
-            font-weight: 700;
+            flex-wrap: wrap;
+            padding: 7px 12px;
+            border: 1px solid var(--nb-border);
+            border-radius: 999px;
+            background: var(--nb-card);
+            font-size: 0.8rem;
+            color: var(--nb-muted);
+            max-width: 100%;
+        }
+
+        .nb-last-label {
+            font-weight: 600;
             text-transform: uppercase;
             letter-spacing: 0.04em;
-            margin-bottom: 12px;
-            line-height: 1.2;
+            font-size: 0.68rem;
         }
 
-        .box-card-header i {
-            font-size: 13.5px;
+        .nb-last-id {
+            font-weight: 700;
+            color: var(--nb-text);
         }
 
-        /* 1. Meta / Last Booking Card */
-        .last-booking-section {
-            background-color: #f8fafc;
-            border: 1px solid #e2e8f0;
+        /* ---------- Layout ---------- */
+        .nb-layout {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) 340px;
+            gap: 16px;
+            align-items: start;
         }
 
-        .last-booking-section .section-header {
-            display: flex;
-            align-items: center;
-            font-size: 14.5px;
-            font-weight: 600;
-            margin-bottom: 8px;
-            color: #334155;
-        }
-
-        /* 2. Schedule Card (Ultra-light Peach Tint) */
-        .booking-box-schedule {
-            background-color: #fffaf5;
-            border: 1px solid #fed7aa;
-        }
-        .booking-box-schedule .box-card-header {
-            color: #c2410c;
-        }
-
-        /* 3. Patient Details Card - Classic Soft Peach */
-        .booking-box-patient {
-            background-color: #fff7ed;
-            border: 1px solid #fed7aa;
-            border-left: 4px solid #f97316;
-        }
-        .booking-box-patient .box-card-header {
-            color: #ea580c;
-        }
-
-        /* 4. Doctor & Referral Card - Warm Almond / Champagne Pastel */
-        .booking-box-referral {
-            background-color: #fcf9f2;
-            border: 1px solid #f3e8d2;
-            border-left: 4px solid #d97706;
-        }
-        .booking-box-referral .box-card-header {
-            color: #b45309;
-        }
-
-        /* 5. Franchisee Card - Soft Warm Stone */
-        .booking-box-franchisee {
-            background-color: #fafaf9;
-            border: 1px solid #e7e5e4;
-        }
-        .booking-box-franchisee .box-card-header {
-            color: #57534e;
-        }
-
-        /* 6. Discount Card - Soft Pastel Honey */
-        .booking-box-discount {
-            background-color: #fffef5;
-            border: 1px solid #fef08a;
-            border-left: 4px solid #eab308;
-        }
-        .booking-box-discount .box-card-header {
-            color: #a16207;
-        }
-
-        /* 7. Quick Test Groups Card */
-        .booking-box-groups {
-            background-color: #fbfbfd;
-            border: 1px solid #e2e8f0;
-        }
-        .booking-box-groups .box-card-header {
-            color: #2563eb;
-        }
-
-        /* 8. Billing & Wallet Summary Card - Light Warm Peach */
-        .booking-box-billing {
-            background-color: #fff9f0;
-            border: 1px solid #fed7aa;
-            border-left: 4px solid #f97316;
-        }
-        .booking-box-billing .box-card-header {
-            color: #c2410c;
-        }
-
-        /* Container new booking normalization */
-        .container-new-booking {
-            width: 100%;
-            margin: 0;
-            padding: 0;
-        }
-
-        /* Billing summary badges inside billing box */
-        .billing-summary-grid {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 12px;
-            width: 100%;
-        }
-
-        .billing-badge {
-            flex: 1 1 240px;
-            background: #ffffff;
-            border: 1px solid #fed7aa;
-            border-radius: 8px;
-            padding: 10px 16px;
-            box-sizing: border-box;
+        .nb-main {
+            container: nbmain / inline-size;
             display: flex;
             flex-direction: column;
-            gap: 4px;
+            gap: 16px;
+            min-width: 0;
         }
 
-        .billing-badge-label {
-            font-size: 12px;
-            font-weight: 600;
-            color: #9a3412;
-            text-transform: uppercase;
-            letter-spacing: 0.03em;
+        .nb-aside {
+            position: sticky;
+            top: calc(var(--lf-topbar-height, 64px) + 12px);
+            min-width: 0;
         }
 
-        .header {
-            font-size: 18px;
-            font-weight: bold;
-            color: #1e293b;
-            margin: 0;
+        /* ---------- Cards ---------- */
+        .nb-card {
+            background: var(--nb-card);
+            border: 1px solid var(--nb-border);
+            border-radius: var(--nb-radius);
+            padding: 16px 18px;
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+            min-width: 0;
         }
 
-        .header span {
-            color: #0f172a;
+        .nb-main > .nb-card {
+            transition: border-color 0.15s, box-shadow 0.15s;
         }
 
-        .header2 {
-            font-size: 18px;
-            font-weight: bold;
-            color: #166534;
+        .nb-main > .nb-card:focus-within {
+            border-color: #bfdbfe;
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.07), 0 1px 2px rgba(15, 23, 42, 0.03);
         }
 
-        .header2 span {
-            color: #15803d;
+        .nb-main > .nb-card:focus-within .nb-step {
+            background: var(--nb-primary);
+            color: #fff;
         }
 
-        /* Section content grid */
-        .section-content {
+        .nb-card-head {
             display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 14px;
             flex-wrap: wrap;
-            gap: 12px;
+        }
+
+        .nb-card-head h3 {
+            font-size: 0.98rem;
+            font-weight: 650;
+        }
+
+        .nb-card-head > i {
+            color: var(--nb-primary);
+        }
+
+        .nb-step {
+            display: inline-grid;
+            place-items: center;
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            background: var(--nb-primary-soft);
+            color: var(--nb-primary);
+            font-size: 0.72rem;
+            font-weight: 700;
+            flex-shrink: 0;
+        }
+
+        .nb-card-hint {
+            margin-left: auto;
+            color: var(--nb-muted);
+            font-size: 0.76rem;
+        }
+
+        .nb-count {
+            margin-left: auto;
+            padding: 3px 10px;
+            border-radius: 999px;
+            background: var(--nb-soft);
+            color: var(--nb-muted);
+            font-size: 0.74rem;
+            font-weight: 600;
+        }
+
+        .nb-count.has-items {
+            background: var(--nb-primary-soft);
+            color: var(--nb-primary);
+        }
+
+        /* ---------- Shell isolation ----------
+           The admin shell loads Bootstrap 4 + Tailwind globally. Bootstrap's
+           .input-group (flex-wrap: wrap), label margins, kbd and .close styles
+           leaked in and pushed controls out of their boxes. Pin them here. */
+        .nb-page label,
+        .nb-mobile-bar label {
+            margin-bottom: 0;
+        }
+
+        .nb-page .input-group {
+            position: relative;
+            flex-wrap: nowrap;
             width: 100%;
         }
 
-        .section-content > div {
-            flex: 1 1 200px;
+        .nb-page .input-group > input,
+        .nb-page .input-group > select,
+        .nb-page .input-group > textarea {
+            width: auto;
             margin: 0;
+            box-shadow: none;
+        }
+
+        .nb-page button,
+        .nb-mobile-bar button {
+            line-height: 1.2;
+            text-transform: none;
+            margin: 0;
+        }
+
+        .nb-page small {
+            font-size: inherit;
+        }
+
+        /* ---------- Fields ---------- */
+        .nb-grid {
+            display: grid;
+            gap: 12px 14px;
+        }
+
+        .nb-grid-patient {
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr) minmax(0, 1.05fr) minmax(0, 0.95fr);
+        }
+
+        .nb-grid-2 {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        .nb-grid-3 {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+
+        .nb-field {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
             min-width: 0;
+        }
+
+        .nb-label {
+            font-size: 0.74rem;
+            font-weight: 600;
+            color: var(--nb-muted);
+            letter-spacing: 0.01em;
+        }
+
+        .nb-req {
+            color: var(--nb-danger);
         }
 
         .input-group {
             display: flex;
             align-items: center;
-            flex-wrap: nowrap;
-            border: 1px solid #cbd5e1;
-            border-radius: 6px;
-            background-color: #ffffff;
-            padding: 0 10px;
-            height: 42px;
-            box-sizing: border-box;
+            gap: 8px;
+            height: 40px;
+            padding: 0 11px;
+            background: var(--nb-card);
+            border: 1px solid var(--nb-border-strong);
+            border-radius: var(--nb-radius-sm);
             transition: border-color 0.15s, box-shadow 0.15s;
+            min-width: 0;
         }
 
         .input-group:focus-within {
-            border-color: #f97316;
-            box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.15);
+            border-color: var(--nb-primary);
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+        }
+
+        .input-group > i {
+            color: #94a3b8;
+            font-size: 0.85rem;
+            width: 14px;
+            text-align: center;
+            flex-shrink: 0;
         }
 
         .input-group input,
         .input-group select,
         .input-group textarea {
-            width: 100%;
-            height: 100%;
-            padding: 8px 4px;
-            border: none;
-            outline: none;
-            background: transparent;
-            font-size: 0.92rem;
-            color: #1e293b;
-            box-sizing: border-box;
-        }
-
-        .input-group select {
-            cursor: pointer;
-        }
-
-        .input-group i {
-            margin-right: 8px;
-            color: #94a3b8;
-            font-size: 0.95rem;
-            flex-shrink: 0;
-        }
-
-        .input-group button {
-            padding: 6px 14px;
-            border: none;
-            background-color: #2563eb;
-            color: #fff;
-            border-radius: 4px;
-            cursor: pointer;
-            font-size: 0.88rem;
-            font-weight: 500;
-            margin-left: 6px;
-            white-space: nowrap;
-            height: 30px;
-            transition: background-color 0.15s;
-        }
-
-        .input-group button:hover {
-            background-color: #1d4ed8;
-        }
-
-        .age-group input {
             flex: 1;
             min-width: 0;
-        }
-
-        .age-group select {
-            width: auto;
-            max-width: 85px;
-            border-left: 1px solid #e2e8f0;
-            padding-left: 8px;
-            margin-left: 4px;
-        }
-
-        /* Patient Name Salutation + Full Name Composite Field */
-        .section-content > .patient-name-group {
-            flex: 1.55 1 275px;
+            height: 100%;
+            border: 0;
+            outline: none;
+            background: transparent;
+            color: var(--nb-text);
+            font: inherit;
+            font-size: 0.9rem;
             padding: 0;
-            overflow: hidden;
+        }
+
+        .input-group input::placeholder,
+        .input-group textarea::placeholder {
+            color: #a0aab8;
+        }
+
+        .input-group.is-textarea {
+            height: auto;
+            align-items: flex-start;
+            padding: 9px 11px;
+        }
+
+        .input-group.is-textarea textarea {
+            min-height: 60px;
+            resize: vertical;
+        }
+
+        .input-group.is-textarea > i {
+            margin-top: 3px;
+        }
+
+        /* patient name with salutation */
+        .patient-name-group {
+            padding-left: 0;
         }
 
         .patient-title-wrap {
             display: flex;
             align-items: center;
-            flex: 0 0 auto;
+            gap: 6px;
             height: 100%;
-            padding: 0 6px 0 10px;
-            background-color: #f8fafc;
-            border-right: 1px solid #e2e8f0;
-            transition: background-color 0.15s ease, border-color 0.15s ease;
-        }
-
-        .patient-name-group:focus-within .patient-title-wrap {
-            background-color: #fff7ed;
-            border-right-color: #fed7aa;
+            padding: 0 8px 0 11px;
+            border-right: 1px solid var(--nb-border);
+            background: #f8fafc;
+            border-radius: var(--nb-radius-sm) 0 0 var(--nb-radius-sm);
+            flex-shrink: 0;
         }
 
         .patient-title-wrap i {
-            margin-right: 6px;
-            color: #64748b;
+            color: #94a3b8;
             font-size: 0.85rem;
         }
 
         .patient-title-wrap select#patient-title {
             width: auto;
-            min-width: 68px;
-            max-width: 108px;
-            height: 100%;
-            padding: 0 2px 0 0;
-            border: none;
-            background: transparent;
-            font-size: 0.86rem;
+            max-width: 92px;
+            flex: 0 0 auto;
             font-weight: 600;
-            color: #334155;
             cursor: pointer;
-            outline: none;
         }
 
-        .patient-name-group input#patient-name {
-            flex: 1 1 auto;
-            min-width: 0;
-            padding: 8px 12px;
+        .age-group input {
+            max-width: 70px;
         }
 
-        .section-content > .patient-gender-group {
-            flex: 0.85 1 145px;
-            transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.25s ease;
+        .age-group select {
+            flex: 0 0 auto;
+            width: auto;
+            padding-left: 8px;
+            border-left: 1px solid var(--nb-border);
+            cursor: pointer;
         }
 
         .patient-gender-group.is-auto-synced {
-            border-color: #ea580c;
-            background-color: #fff7ed;
-            box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.16);
+            border-color: #86efac;
+            background: #f0fdf4;
         }
 
         .patient-gender-group.is-auto-synced i {
-            color: #ea580c;
+            color: var(--nb-success);
         }
 
-        .file-input {
+        .nb-inline {
+            display: flex;
+            gap: 8px;
+            min-width: 0;
+        }
+
+        .nb-inline .input-group {
+            flex: 1;
+        }
+
+        .nb-btn-ghost {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            height: 40px;
+            min-width: 40px;
+            padding: 0 12px;
+            flex-shrink: 0;
+            border: 1px solid #dbeafe;
+            border-radius: var(--nb-radius-sm);
+            background: var(--nb-primary-soft);
+            color: var(--nb-primary);
+            font: inherit;
+            font-size: 0.84rem;
+            font-weight: 600;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: background 0.15s, border-color 0.15s;
+        }
+
+        .nb-btn-ghost:hover {
+            background: var(--nb-primary-soft);
+            border-color: var(--nb-primary);
+        }
+
+        .nb-btn-link {
+            border: 0;
+            background: none;
+            color: var(--nb-primary);
+            font: inherit;
+            font-size: 0.78rem;
+            font-weight: 600;
+            cursor: pointer;
+            padding: 4px 6px;
+            border-radius: 6px;
+        }
+
+        .nb-btn-link:hover {
+            background: var(--nb-primary-soft);
+        }
+
+        .nb-mini-input {
+            height: 30px;
+            padding: 0 10px;
+            border: 1px solid var(--nb-border);
+            border-radius: 999px;
+            font: inherit;
+            font-size: 0.78rem;
+            outline: none;
+            background: var(--nb-card);
+            color: var(--nb-text);
+            min-width: 0;
+        }
+
+        .nb-mini-input:focus {
+            border-color: var(--nb-primary);
+        }
+
+        /* collapsible extras */
+        .nb-more {
+            margin-top: 14px;
+            border-top: 1px dashed var(--nb-border);
+            padding-top: 10px;
+        }
+
+        .nb-more > summary {
             display: flex;
             align-items: center;
-            border: 1px solid #cbd5e1;
-            border-radius: 6px;
-            background-color: #ffffff;
-            height: 42px;
-            box-sizing: border-box;
+            gap: 8px;
+            cursor: pointer;
+            list-style: none;
+            color: var(--nb-muted);
+            font-size: 0.8rem;
+            font-weight: 600;
+            user-select: none;
+        }
+
+        .nb-more > summary::-webkit-details-marker {
+            display: none;
+        }
+
+        .nb-more > summary::after {
+            content: "\f078";
+            font-family: "Font Awesome 6 Free", "Font Awesome 5 Free";
+            font-weight: 900;
+            font-size: 0.65rem;
+            margin-left: 2px;
+            transition: transform 0.15s;
+        }
+
+        .nb-more[open] > summary::after {
+            transform: rotate(180deg);
+        }
+
+        .nb-more-peek {
+            font-weight: 500;
+            color: #94a3b8;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .nb-more[open] .nb-more-peek {
+            display: none;
+        }
+
+        .nb-more > .nb-grid {
+            margin-top: 12px;
         }
 
         .file-input input[type="file"] {
-            margin: 0px 10px;
+            font-size: 0.82rem;
+            color: var(--nb-muted);
+            max-width: 100%;
         }
 
-        /* Dual Section: Test Selection & Barcodes */
-        .content {
+        /* returning patient banner */
+        .nb-lookup {
             display: flex;
-            justify-content: space-between;
-            gap: 16px;
-            margin-bottom: 16px;
-            width: 100%;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-top: 12px;
+            padding: 10px 12px;
+            border-radius: var(--nb-radius-sm);
+            background: var(--nb-primary-soft);
+            border: 1px solid #dbeafe;
+            font-size: 0.82rem;
+            color: #1e3a8a;
         }
 
-        .select-test-div {
-            flex: 1 1 55%;
-            padding: 16px 18px;
-            margin: 0;
+        .nb-lookup[hidden] {
+            display: none;
+        }
+
+        .nb-lookup strong {
+            color: var(--nb-text);
+        }
+
+        .nb-lookup .nb-lookup-due {
+            padding: 2px 9px;
+            border-radius: 999px;
+            background: var(--nb-danger-soft);
+            color: var(--nb-danger);
+            font-weight: 700;
+            border: 1px solid #fecaca;
+        }
+
+        .nb-lookup button {
+            margin-left: auto;
+            height: 30px;
+            padding: 0 12px;
+            border: 0;
+            border-radius: 999px;
+            background: var(--nb-primary);
+            color: #fff;
+            font: inherit;
+            font-size: 0.78rem;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        /* ---------- Tests ---------- */
+        .nb-search {
+            position: relative;
+            display: flex;
+            align-items: center;
+            height: 48px;
+            padding: 0 14px;
+            gap: 10px;
+            border: 1.5px solid #bfdbfe;
+            border-radius: 10px;
+            background: #f8fbff;
+            transition: border-color 0.15s, box-shadow 0.15s;
+        }
+
+        .nb-search:focus-within {
+            border-color: var(--nb-primary);
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+        }
+
+        .nb-search > i {
+            color: var(--nb-primary);
+        }
+
+        .nb-search input {
+            flex: 1;
+            min-width: 0;
+            height: 100%;
+            border: 0;
+            outline: none;
+            background: transparent;
+            font: inherit;
+            font-size: 0.95rem;
+            color: var(--nb-text);
+        }
+
+        .nb-kbd,
+        .submit-btn kbd {
+            padding: 2px 6px;
+            border: 1px solid var(--nb-border-strong);
+            border-bottom-width: 2px;
+            border-radius: 5px;
+            font-family: inherit;
+            font-size: 0.68rem;
+            color: var(--nb-muted);
+            background: #f8fafc;
+            white-space: nowrap;
+        }
+
+        .nb-groups {
+            margin-top: 12px;
+        }
+
+        .nb-groups-bar {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+            margin-bottom: 8px;
+        }
+
+        .nb-groups-bar .nb-label {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .nb-groups-bar .nb-mini-input {
+            width: 160px;
+        }
+
+        .nb-groups-bar .nb-spacer {
+            flex: 1;
+        }
+
+        #group-selection {
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+            max-height: 84px;
+            overflow-y: auto;
+        }
+
+        #group-selection > span {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 5px 11px;
+            border: 1px solid var(--nb-border);
+            border-radius: 999px;
+            background: #f8fafc;
+            font-size: 0.8rem;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: all 0.15s;
+        }
+
+        #group-selection > span:hover {
+            border-color: var(--nb-primary);
+            background: var(--nb-primary-soft);
+            color: var(--nb-primary);
+        }
+
+        #group-selection > span > span:first-child {
+            flex-direction: row !important;
+            align-items: baseline;
+            gap: 6px;
+        }
+
+        #group-selection > span strong {
+            font-weight: 600;
+        }
+
+        #group-selection > span small {
+            color: #94a3b8;
+            font-size: 0.7rem;
+        }
+
+        #group-selection > span > span:last-child:not(:first-child) {
+            display: none;
+        }
+
+        #group-selection .catalog-loading-buffer {
+            flex-direction: row;
+            min-height: 0;
+            padding: 4px 0;
+        }
+
+        #group-selection .catalog-buffer-spinner {
+            width: 16px;
+            height: 16px;
+            border-width: 2px;
+        }
+
+        .nb-pick {
+            display: grid;
+            grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+            gap: 12px;
+            margin-top: 12px;
+        }
+
+        .nb-pick-col {
             display: flex;
             flex-direction: column;
-            gap: 0;
-            background: #fffbf7;
-            border: 1px solid #fed7aa;
+            min-width: 0;
+            border: 1px solid var(--nb-border);
             border-radius: 10px;
-            box-sizing: border-box;
-            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+            overflow: hidden;
         }
 
-        .select-test-div .box-card-header {
-            color: #c2410c;
-        }
-
-        .test-selection-inner {
+        .nb-pick-title {
             display: flex;
+            align-items: center;
+            justify-content: space-between;
             gap: 8px;
-            align-items: stretch;
-            width: 100%;
+            padding: 8px 10px;
+            background: #f8fafc;
+            border-bottom: 1px solid var(--nb-border);
+            font-size: 0.74rem;
+            font-weight: 700;
+            color: var(--nb-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
         }
 
-        .search-section {
+        .nb-pick-title .nb-mini-input {
+            width: 130px;
+            text-transform: none;
+            letter-spacing: 0;
+            font-weight: 500;
+        }
+
+        #test-selection,
+        #test-selected {
+            height: 300px;
+            overflow-y: auto;
+            padding: 4px;
+            background: var(--nb-card);
+        }
+
+        #test-selection > span,
+        #test-selected > span {
+            display: flex;
+            align-items: center;
+            padding: 8px 10px;
+            margin: 0;
+            border-radius: 7px;
+            cursor: pointer;
+            font-size: 0.86rem;
+            transition: background-color 0.12s;
+        }
+
+        #test-selection > span:hover {
+            background: var(--nb-primary-soft);
+        }
+
+        #test-selected > span:hover {
+            background: var(--nb-danger-soft);
+        }
+
+        #test-selection > span > span:first-child,
+        #test-selected > span > span:first-child {
             flex: 1;
             min-width: 0;
         }
 
-        .details-section {
-            flex: 1 1 45%;
-            min-width: 0;
-            overflow-x: auto;
-            padding: 16px 18px;
-            margin: 0;
-            background: #ffffff;
-            border: 1px solid #e2e8f0;
-            border-radius: 10px;
-            box-sizing: border-box;
-            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+        #test-selection > span strong,
+        #test-selected > span strong {
+            font-weight: 600;
+            color: var(--nb-text);
         }
 
-        .details-section .box-card-header {
+        #test-selection > span small,
+        #test-selected > span small {
+            color: #94a3b8;
+            font-size: 0.72rem;
+            margin-top: 2px;
+        }
+
+        #test-selection > span > span:last-child,
+        #test-selected > span > span:last-child {
+            font-weight: 600;
+            white-space: nowrap;
+            font-size: 0.82rem;
             color: #334155;
         }
 
-        .search-section input,
-        .details-section input {
-            width: 100%;
-            height: 38px;
-            padding: 8px 12px;
-            margin-bottom: 8px;
-            border: 1px solid #cbd5e1;
-            border-radius: 6px;
-            box-sizing: border-box;
-            outline: none;
-            font-size: 0.9rem;
-            background-color: #ffffff;
-            transition: border-color 0.15s, box-shadow 0.15s;
+        #test-selected > span[data-action="remove-item"]::after {
+            content: "\00d7";
+            margin-left: 8px;
+            color: #cbd5e1;
+            font-size: 1.1rem;
+            line-height: 1;
         }
 
-        .search-section input:focus,
-        .details-section input:focus {
-            border-color: #f97316;
-            box-shadow: 0 0 0 2px rgba(249, 115, 22, 0.15);
+        #test-selected > span[data-action="remove-item"]:hover::after {
+            color: var(--nb-danger);
+        }
+
+        .tests-name-option.selected {
+            display: none !important;
+        }
+
+        /* ---------- Samples & barcodes ---------- */
+        .nb-table-wrap {
+            overflow-x: auto;
+            border: 1px solid var(--nb-border);
+            border-radius: 10px;
         }
 
         #booking-table {
             width: 100%;
             border-collapse: collapse;
-            border-radius: 6px;
-            overflow: hidden;
-            border: 1px solid #e2e8f0;
+            min-width: 560px;
         }
 
-        .details-section th,
-        .details-section td {
-            min-width: 50px;
-            padding: 10px 12px;
+        #booking-table th {
+            background: #f8fafc;
+            color: var(--nb-muted);
+            font-size: 0.72rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
             text-align: left;
-            border: 1px solid #e2e8f0;
-            white-space: nowrap;
-            font-size: 0.88rem;
+            padding: 9px 12px;
+            border-bottom: 1px solid var(--nb-border);
         }
 
-        .details-section th {
-            background-color: #f8fafc;
-            color: #334155;
-            font-weight: 600;
+        #booking-table td {
+            padding: 10px 12px;
+            border-bottom: 1px solid #f1f5f9;
+            font-size: 0.86rem;
+            vertical-align: top;
+            color: var(--nb-text);
         }
 
-        .details-section td {
-            background-color: #ffffff;
-            color: #1e293b;
+        #booking-table tr:last-child td {
+            border-bottom: 0;
+        }
+
+        #booking-table td:last-child {
+            white-space: normal;
+            color: #475569;
+            min-width: 160px;
+        }
+
+        .details-section input[type="text"] {
+            width: 100%;
+            height: 36px;
+            padding: 0 10px;
+            border: 1px solid var(--nb-border-strong);
+            border-radius: 7px;
+            outline: none;
+            font: inherit;
+            font-size: 0.85rem;
+            background: var(--nb-card);
+            color: var(--nb-text);
+        }
+
+        .details-section input[type="text"]:focus {
+            border-color: var(--nb-primary);
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
         }
 
         .details-section .no-sample {
             text-align: center;
             color: #94a3b8;
+            padding: 22px 12px !important;
         }
 
-        .details-section span {
+        #duplicate-barcode-hint {
             display: none;
-            color: #ef4444;
-            font-size: 0.85rem;
-            margin-top: 6px;
+            margin-top: 8px;
+            color: var(--nb-danger);
+            font-size: 0.8rem;
         }
 
-        .right-left2 {
-            width: 36px;
+        /* ---------- Bill & payment ---------- */
+        .nb-bill {
+            border-color: #dbeafe;
+            box-shadow: 0 10px 30px -12px rgba(37, 99, 235, 0.25), 0 1px 2px rgba(15, 23, 42, 0.04);
+        }
+
+        .nb-bill .nb-card-head {
+            margin-bottom: 10px;
+        }
+
+        .nb-row {
             display: flex;
-            align-items: center;
-            justify-content: center;
-            flex-shrink: 0;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 6px 0;
+            font-size: 0.86rem;
+            color: #475569;
         }
 
-        .right-left2 i {
-            font-size: 1.4rem;
+        .nb-row strong {
+            color: var(--nb-text);
+            font-weight: 650;
+        }
+
+        .nb-wallet-note {
+            margin: -2px 0 6px;
+            font-size: 0.72rem;
             color: #94a3b8;
         }
 
-        #test-selection,
-        #test-selected,
-        #group-selection {
-            height: 30vh;
-            min-height: 180px;
-            border: 1px solid #cbd5e1;
-            border-radius: 6px;
-            overflow-y: auto;
-            padding: 6px;
-            background: #ffffff;
-            box-sizing: border-box;
+        .nb-divider {
+            height: 1px;
+            background: var(--nb-border);
+            margin: 10px 0;
+            border: 0;
         }
 
-        #test-selection span,
-        #test-selected span,
-        #group-selection span {
+        .nb-money {
+            height: 40px;
+        }
+
+        .nb-prefix {
+            color: #94a3b8;
+            font-weight: 600;
+        }
+
+        .nb-discount-inputs {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) 76px;
+            gap: 8px;
+        }
+
+        .nb-pct {
+            height: 40px;
+            border: 1px solid var(--nb-border);
+            border-radius: var(--nb-radius-sm);
+            background: #f8fafc;
+            text-align: center;
+            font: inherit;
+            font-size: 0.85rem;
+            color: var(--nb-muted);
+            min-width: 0;
+            outline: none;
+        }
+
+        .nb-chips {
             display: flex;
-            padding: 8px 10px;
-            cursor: pointer;
-            border-radius: 4px;
-            margin-bottom: 2px;
-            font-size: 0.9rem;
-            transition: background-color 0.15s;
+            gap: 6px;
+            flex-wrap: wrap;
         }
 
-        #test-selection span:hover,
-        #test-selected span:hover,
-        #group-selection span:hover {
-            background-color: #f1f5f9;
+        .nb-chips button {
+            height: 26px;
+            padding: 0 10px;
+            border: 1px solid var(--nb-border);
+            border-radius: 999px;
+            background: var(--nb-card);
+            color: #475569;
+            font: inherit;
+            font-size: 0.74rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.12s;
+        }
+
+        .nb-chips button:hover,
+        .nb-chips button.is-active {
+            border-color: var(--nb-primary);
+            background: var(--nb-primary-soft);
+            color: var(--nb-primary);
+        }
+
+        .nb-discount .nb-chips {
+            margin-top: 8px;
+        }
+
+        .nb-net {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            margin: 12px 0 4px;
+        }
+
+        .nb-net > span {
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: var(--nb-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+        }
+
+        .nb-net strong {
+            font-size: 1.6rem;
+            font-weight: 750;
+            letter-spacing: -0.02em;
+        }
+
+        .nb-pay {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            margin-top: 10px;
+            padding: 12px;
+            border-radius: 10px;
+            background: #f8fafc;
+            border: 1px solid var(--nb-border);
+        }
+
+        .nb-pay-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+
+        .nb-money-lg {
+            height: 46px;
+        }
+
+        .nb-money-lg input {
+            font-size: 1.15rem;
+            font-weight: 700;
+        }
+
+        .nb-seg {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 4px;
+            padding: 3px;
+            border-radius: 9px;
+            background: #eef1f5;
+        }
+
+        .nb-seg label {
+            position: relative;
+            cursor: pointer;
+        }
+
+        .nb-seg input {
+            position: absolute;
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        .nb-seg span {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 3px;
+            padding: 6px 2px;
+            border-radius: 7px;
+            font-size: 0.72rem;
+            font-weight: 600;
+            color: var(--nb-muted);
+            transition: all 0.12s;
+        }
+
+        .nb-seg span i {
+            font-size: 0.85rem;
+        }
+
+        .nb-seg input:checked + span {
+            background: var(--nb-card);
+            color: var(--nb-text);
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
+        }
+
+        .nb-seg input:focus-visible + span {
+            outline: 2px solid var(--nb-primary);
+        }
+
+        .nb-note {
+            height: 34px;
+            padding: 0 10px;
+            border: 1px solid var(--nb-border);
+            border-radius: 7px;
+            font: inherit;
+            font-size: 0.8rem;
+            outline: none;
+            background: var(--nb-card);
+            color: var(--nb-text);
+        }
+
+        .nb-note:focus {
+            border-color: var(--nb-primary);
+        }
+
+        .nb-due {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding-top: 4px;
+        }
+
+        .nb-due > span:first-child {
+            font-size: 0.82rem;
+            color: var(--nb-muted);
+            font-weight: 600;
+        }
+
+        .nb-due strong {
+            margin-left: auto;
+            font-size: 1.05rem;
+            font-weight: 750;
+        }
+
+        .nb-due.is-due strong {
+            color: var(--nb-danger);
+        }
+
+        .nb-due.is-paid strong {
+            color: var(--nb-success);
+        }
+
+        .nb-pill {
+            padding: 2px 9px;
+            border-radius: 999px;
+            font-size: 0.7rem;
+            font-weight: 700;
+            background: var(--nb-success-soft);
+            color: var(--nb-success);
+            border: 1px solid #bbf7d0;
+        }
+
+        .nb-pill.is-partial {
+            background: var(--nb-warn-soft);
+            color: var(--nb-warn);
+            border-color: #fde68a;
+        }
+
+        .nb-pill.is-unpaid {
+            background: var(--nb-danger-soft);
+            color: var(--nb-danger);
+            border-color: #fecaca;
         }
 
         .submit-btn {
             display: flex;
             align-items: center;
             justify-content: center;
-            gap: 8px;
-            width: fit-content;
-            min-width: 180px;
-            margin: 24px auto 16px;
-            padding: 12px 32px;
-            background-color: #2563eb;
+            gap: 10px;
+            width: 100%;
+            height: 54px;
+            margin-top: 14px;
+            border: 0;
+            border-radius: 12px;
+            background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
             color: #fff;
-            text-align: center;
-            border: none;
-            border-radius: 8px;
+            font: inherit;
+            font-size: 1rem;
+            font-weight: 700;
+            letter-spacing: 0.01em;
             cursor: pointer;
-            font-size: 16px;
-            font-weight: 600;
-            box-shadow: 0 2px 4px rgba(37, 99, 235, 0.2);
-            transition: background-color 0.15s, transform 0.1s;
+            box-shadow: 0 10px 22px -8px rgba(37, 99, 235, 0.6);
+            transition: filter 0.15s, transform 0.08s, box-shadow 0.15s;
         }
 
         .submit-btn:hover {
-            background-color: #1d4ed8;
+            filter: brightness(1.06);
+            box-shadow: 0 14px 26px -8px rgba(37, 99, 235, 0.65);
+        }
+
+        .submit-btn > span {
+            white-space: nowrap;
+        }
+
+        .submit-btn .nb-submit-amount {
+            padding: 3px 9px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.18);
+            font-size: 0.85rem;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .submit-btn.is-ready {
+            animation: nbReadyPulse 2.4s ease-out infinite;
+        }
+
+        @keyframes nbReadyPulse {
+            0% { box-shadow: 0 10px 22px -8px rgba(37, 99, 235, 0.6), 0 0 0 0 rgba(37, 99, 235, 0.35); }
+            70% { box-shadow: 0 10px 22px -8px rgba(37, 99, 235, 0.6), 0 0 0 10px rgba(37, 99, 235, 0); }
+            100% { box-shadow: 0 10px 22px -8px rgba(37, 99, 235, 0.6), 0 0 0 0 rgba(37, 99, 235, 0); }
         }
 
         .submit-btn:active {
             transform: translateY(1px);
         }
 
+        .submit-btn:disabled {
+            opacity: 0.65;
+            cursor: progress;
+        }
+
+        .submit-btn kbd {
+            background: rgba(255, 255, 255, 0.16);
+            border-color: rgba(255, 255, 255, 0.3);
+            color: #e0e7ff;
+        }
+
+        .nb-shortcuts {
+            margin: 10px 0 0;
+            text-align: center;
+            font-size: 0.72rem;
+            color: #94a3b8;
+        }
+
         #successMessage {
             display: none;
-            width: 100%;
-            margin: 16px 0 12px;
-            padding: 12px 16px;
+            margin-top: 12px;
+            padding: 10px 12px;
             border-radius: 8px;
-            font-size: 0.95rem;
+            font-size: 0.84rem;
             font-weight: 500;
             border: 1px solid transparent;
-            box-sizing: border-box;
         }
 
         #successMessage.booking-message--success {
-            background-color: #e8f7ef;
-            color: #0f5132;
-            border-color: #badbcc;
+            background: var(--nb-success-soft);
+            color: #166534;
+            border-color: #bbf7d0;
         }
 
         #successMessage.booking-message--error {
-            background-color: #fcebea;
-            color: #842029;
-            border-color: #f5c2c7;
+            background: var(--nb-danger-soft);
+            color: #991b1b;
+            border-color: #fecaca;
         }
 
-        /* Catalog loading buffer */
+        /* ---------- Loading buffer ---------- */
         .catalog-loading-buffer {
             display: flex;
             flex-direction: column;
             align-items: center;
             justify-content: center;
             height: 100%;
-            min-height: 150px;
-            gap: 12px;
-            color: #64748b;
-            font-size: 0.9rem;
-            font-weight: 500;
-            user-select: none;
+            min-height: 140px;
+            gap: 10px;
+            color: var(--nb-muted);
+            font-size: 0.84rem;
             text-align: center;
-            padding: 16px;
-            box-sizing: border-box;
+            padding: 12px;
         }
 
         .catalog-buffer-spinner {
-            width: 28px;
-            height: 28px;
+            width: 24px;
+            height: 24px;
             border: 3px solid #e2e8f0;
-            border-top: 3px solid #2563eb;
+            border-top-color: var(--nb-primary);
             border-radius: 50%;
             animation: catalogBufferSpin 0.75s linear infinite;
         }
 
         @keyframes catalogBufferSpin {
-            0% { transform: rotate(0deg); }
-            100% { transform: rotate(360deg); }
+            to { transform: rotate(360deg); }
+        }
+
+        /* ---------- Mobile action bar ---------- */
+        .nb-mobile-bar {
+            display: none;
         }
 
         /* Doctor modal styles */
@@ -880,6 +1476,16 @@
             cursor: pointer;
             transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
             flex-shrink: 0;
+        }
+
+        #modal .lf-doc-close-btn.close {
+            position: static;
+            float: none;
+            opacity: 1;
+            text-shadow: none;
+            padding: 0;
+            margin: 0;
+            line-height: 1;
         }
 
         .lf-doc-close-btn:hover {
@@ -1241,330 +1847,575 @@
             background-color: #f0f0f0;
         }
 
-        /* Responsive Media Queries */
-        @media(max-width: 900px) {
-            .content {
-                flex-direction: column;
-                gap: 16px;
-            }
+        /* ---------- Secondary action: Submit & Print Barcodes ----------
+           Injected by bookingPage.shared.js right after #submit-btn. Inside the
+           bill card it should sit as a full-width secondary button under Save. */
+        .nb-bill #submit-btn {
+            margin-right: 0 !important;
+        }
 
-            .select-test-div,
-            .details-section {
-                width: 100%;
-                flex: 1 1 100%;
+        .nb-bill .lf-submit-print-btn {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            width: 100%;
+            height: 44px;
+            margin: 8px 0 0;
+            padding: 0 14px;
+            border: 1px solid #86efac;
+            border-radius: 12px;
+            background: var(--nb-success-soft);
+            color: #047857;
+            font: inherit;
+            font-size: 0.9rem;
+            font-weight: 650;
+            line-height: 1.2;
+            white-space: nowrap;
+            box-shadow: none;
+            cursor: pointer;
+            transition: background 0.15s, border-color 0.15s;
+        }
+
+        .nb-bill .lf-submit-print-btn:hover {
+            filter: none;
+            background: #dcfce7;
+            border-color: var(--nb-success);
+        }
+
+        .nb-bill .lf-submit-print-btn:disabled {
+            opacity: 0.65;
+            cursor: progress;
+        }
+
+        /* ==========================================================
+           Dark theme
+           The shell's auto-dark engine only remaps tokens whose names look
+           like bg/card/surface, so the *-soft tints stayed near-white
+           (white "New" button, white step badges). Pin them here.
+           ========================================================== */
+        html[data-theme="dark"] .nb-page,
+        html[data-theme="dark"] .nb-mobile-bar {
+            --nb-soft: #22304a;
+            --nb-primary-soft: rgba(59, 130, 246, 0.16);
+            --nb-success-soft: rgba(34, 197, 94, 0.14);
+            --nb-warn-soft: rgba(245, 158, 11, 0.14);
+            --nb-danger-soft: rgba(239, 68, 68, 0.14);
+        }
+
+        html[data-theme="dark"] .nb-page .nb-btn-ghost {
+            background: rgba(59, 130, 246, 0.16);
+            border-color: rgba(96, 165, 250, 0.35);
+            color: #93c5fd;
+        }
+
+        html[data-theme="dark"] .nb-page .nb-btn-ghost:hover {
+            background: rgba(59, 130, 246, 0.26);
+            border-color: #60a5fa;
+            color: #dbeafe;
+        }
+
+        html[data-theme="dark"] .nb-page .nb-step,
+        html[data-theme="dark"] .nb-page .nb-count.has-items,
+        html[data-theme="dark"] .nb-page .nb-btn-link,
+        html[data-theme="dark"] .nb-page #group-selection > span:hover,
+        html[data-theme="dark"] .nb-page .nb-chips button:hover,
+        html[data-theme="dark"] .nb-page .nb-chips button.is-active {
+            color: #93c5fd;
+        }
+
+        html[data-theme="dark"] .nb-page .nb-main > .nb-card:focus-within .nb-step {
+            background: var(--nb-primary);
+            color: #fff;
+        }
+
+        html[data-theme="dark"] .nb-page .nb-lookup {
+            border-color: rgba(96, 165, 250, 0.3);
+            color: #bfdbfe;
+        }
+
+        html[data-theme="dark"] .nb-page .nb-pill {
+            color: #4ade80;
+        }
+
+        html[data-theme="dark"] .nb-page .nb-pill.is-partial {
+            color: #fbbf24;
+        }
+
+        html[data-theme="dark"] .nb-page .nb-pill.is-unpaid {
+            color: #f87171;
+        }
+
+        html[data-theme="dark"] .nb-page .nb-bill .lf-submit-print-btn {
+            background: rgba(34, 197, 94, 0.12);
+            border-color: rgba(74, 222, 128, 0.4);
+            color: #86efac;
+        }
+
+        html[data-theme="dark"] .nb-page .nb-bill .lf-submit-print-btn:hover {
+            background: rgba(34, 197, 94, 0.22);
+            border-color: #4ade80;
+            color: #bbf7d0;
+        }
+
+        /* ==========================================================
+           Responsive
+           ========================================================== */
+        @container nbpage (max-width: 1120px) {
+            .nb-layout {
+                grid-template-columns: minmax(0, 1fr) 300px;
             }
         }
 
-        @media(max-width: 768px) {
-            .container {
-                padding: 12px 14px;
+        @container nbpage (max-width: 860px) {
+            .nb-layout {
+                grid-template-columns: minmax(0, 1fr);
             }
 
-            .section {
-                margin-bottom: 14px;
-                padding: 14px;
+            .nb-aside {
+                position: static;
+            }
+        }
+
+        @container nbmain (max-width: 820px) {
+            .nb-grid-patient {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
             }
 
-            .section-content {
-                gap: 10px;
+            .nb-card-hint {
+                display: none;
+            }
+        }
+
+        @container nbmain (max-width: 620px) {
+            .nb-pick {
+                grid-template-columns: minmax(0, 1fr);
             }
 
-            .section-content > div {
-                flex: 1 1 100%;
+            #test-selection {
+                height: 240px;
             }
 
-            .input-group {
+            #test-selected {
+                height: auto;
+                max-height: 220px;
+                min-height: 56px;
+            }
+
+            .nb-grid-2,
+            .nb-grid-3 {
+                grid-template-columns: minmax(0, 1fr);
+            }
+        }
+
+        @container nbmain (max-width: 460px) {
+            .nb-grid-patient {
+                grid-template-columns: minmax(0, 1fr);
+            }
+
+            .nb-btn-ghost span {
+                display: none;
+            }
+        }
+
+        @media (max-width: 760px) {
+            .nb-page {
+                padding: 10px 10px 96px;
+            }
+
+            .nb-head {
+                margin-bottom: 12px;
+            }
+
+            .nb-head h2 {
+                font-size: 1.2rem;
+            }
+
+            .nb-head-sub,
+            .nb-card-hint,
+            .nb-kbd,
+            .nb-shortcuts,
+            .submit-btn kbd {
+                display: none;
+            }
+
+            .nb-last {
+                border-radius: 10px;
                 width: 100%;
             }
 
-            .select-test-div {
-                padding: 14px;
+            .nb-card {
+                padding: 14px 12px;
+                border-radius: 10px;
             }
 
-            .test-selection-inner {
+            .nb-main {
+                gap: 12px;
+            }
+
+            /* iOS: 16px inputs avoid zoom-on-focus */
+            .input-group input,
+            .input-group select,
+            .input-group textarea,
+            .nb-search input,
+            .details-section input[type="text"],
+            .nb-note,
+            .nb-mini-input {
+                font-size: 16px;
+            }
+
+            .input-group,
+            .nb-btn-ghost {
+                height: 44px;
+            }
+
+            #group-selection {
+                flex-wrap: nowrap;
+                overflow-x: auto;
+                max-height: none;
+                padding-bottom: 4px;
+                -webkit-overflow-scrolling: touch;
+            }
+
+            .nb-groups-bar .nb-mini-input {
+                width: 100%;
+                order: 5;
+            }
+
+            .nb-pick-title .nb-mini-input {
+                width: 110px;
+            }
+
+            /* sticky bottom summary + save */
+            .nb-mobile-bar {
+                position: fixed;
+                left: 0;
+                right: 0;
+                bottom: 0;
+                z-index: 50;
+                display: flex;
+                align-items: center;
+                gap: 12px;
+                padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+                background: rgba(255, 255, 255, 0.96);
+                backdrop-filter: blur(8px);
+                border-top: 1px solid var(--nb-border);
+                box-shadow: 0 -6px 20px rgba(15, 23, 42, 0.06);
+            }
+
+            .nb-mb-figs {
+                display: flex;
                 flex-direction: column;
+                gap: 1px;
+                min-width: 0;
+                font-size: 0.72rem;
+                color: var(--nb-muted);
+            }
+
+            .nb-mb-figs strong {
+                color: var(--nb-text);
+                font-size: 1rem;
+            }
+
+            .nb-mb-due.is-due strong {
+                color: var(--nb-danger);
+            }
+
+            .nb-mobile-bar button {
+                margin-left: auto;
+                display: inline-flex;
+                align-items: center;
                 gap: 8px;
+                height: 48px;
+                padding: 0 26px;
+                border: 0;
+                border-radius: 12px;
+                background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+                color: #fff;
+                font: inherit;
+                font-weight: 700;
+                font-size: 1rem;
+                box-shadow: 0 8px 18px -6px rgba(37, 99, 235, 0.6);
             }
 
-            .right-left2 {
-                height: 2.2rem;
-                width: 100%;
-                transform: rotate(90deg);
+            .nb-mobile-bar button:disabled {
+                opacity: 0.65;
             }
 
-            .details-section {
-                padding: 14px;
-                margin-top: 0;
-            }
-
-            #booking-table {
-                min-width: 450px;
-            }
-
-            .submit-btn {
-                width: 100%;
-                max-width: 300px;
-                margin: 20px auto 14px;
-            }
-
-            .modal,
-            .modal2 {
-                width: 92%;
-                margin: 20px auto;
-            }
-
+            /* modals fill the small screen */
             #modal.lf-doc-modal {
+                padding: 0;
+                align-items: flex-end;
+            }
+
+            #modal.lf-doc-modal .lf-doc-dialog {
                 width: 100%;
-                margin: 0;
-                padding: 12px;
-                align-items: flex-start;
+                max-width: 100%;
+                max-height: 92dvh;
+                border-radius: 16px 16px 0 0;
+            }
+
+            .modal2 {
+                width: calc(100% - 24px);
             }
 
             .modal-content {
-                width: 92%;
-                margin: 20px auto;
-            }
-        }
-
-        @media(max-width: 500px) {
-            .section-header {
-                flex-wrap: wrap;
-                gap: 6px;
-            }
-
-            h2 {
-                font-size: 1.4rem;
-            }
-
-            #test-selection,
-            #test-selected,
-            #group-selection {
-                height: 200px;
+                width: calc(100% - 24px);
             }
         }
     </style>
 </head>
 
 <body>
-    <div class="container">
-        <h2>New Booking</h2>
-        <div class="breadcrumb">
-            <a href="#"><i class="fa-solid fa-house"></i></a> &gt; <a href="#">Dashboard</a> &gt; <a href="#">New Booking</a>
-        </div>
-        <div class="section last-booking-section">
-            <div class="section-header">
-                <div class="count-booking">1</div>
-                Todays Last Booking ID : <span id="last-booking-id"></span>
+    <div class="container nb-page">
+        <header class="nb-head">
+            <div>
+                <h2>New Booking</h2>
+                <p class="nb-head-sub">Patient, tests aur payment — sab ek screen par.</p>
             </div>
-            <div class="section-content">
-                <div>Your last booking details : <span id="last-booking-date"></span> | <span
-                        id="last-booking-time"></span> | Rs. <span id="last-booking-total"></span> | <strong>Patient
-                        Name : <span id="last-booking-patient"></span>
-                    </strong></div>
+            <div class="nb-last" title="Aapki pichli booking">
+                <span class="nb-last-label">Last</span>
+                <span class="nb-last-id">#<span id="last-booking-id">—</span></span>
+                <span><span id="last-booking-patient">—</span> · ₹<span id="last-booking-total">0</span></span>
+                <span><span id="last-booking-date"></span> <span id="last-booking-time"></span></span>
             </div>
-        </div>
-        <div class="section booking-box-schedule">
-            <div class="box-card-header">
-                <i class="fas fa-calendar-check"></i>
-                <span>Booking ID &amp; Schedule</span>
-            </div>
-            <div class="section-content">
-                <div class="input-group">
-                    <i class="fas fa-barcode"></i>
-                    <input type="text" placeholder="Booking ID (e.g. HL6101017135)" id="random-id">
-                </div>
-                <div class="input-group">
-                    <i class="fas fa-calendar-alt"></i>
-                    <input type="date" id="booking-date">
-                </div>
-                <div class="input-group">
-                    <i class="fas fa-clock"></i>
-                    <input type="time" id="booking-time">
-                </div>
-                <div class="input-group forhide">
-                    <input type="text" placeholder="Aadhar Name" id="courier-name">
-                </div>
-                <div class="input-group forhide">
-                    <input type="text" placeholder="Aadhar ID" id="courier-id">
-                </div>
-            </div>
-        </div>
-        <div class="section booking-box-patient">
-            <div class="box-card-header">
-                <i class="fas fa-user-circle"></i>
-                <span>Patient Information</span>
-            </div>
-            <div class="section-content">
-                <div class="input-group patient-name-group">
-                    <div class="patient-title-wrap">
-                        <i class="fas fa-user"></i>
-                        <select id="patient-title" aria-label="Patient salutation" title="Most frequently used title becomes default automatically">
-                            <optgroup label="★ Most Used">
-                                <option value="Mr." data-gender="Male" selected>Mr.</option>
-                            </optgroup>
-                            <optgroup label="Male">
-                                <option value="Master" data-gender="Male">Master</option>
-                                <option value="Shri" data-gender="Male">Shri</option>
-                                <option value="Baby Boy" data-gender="Male">Baby Boy</option>
-                            </optgroup>
-                            <optgroup label="Female">
-                                <option value="Mrs." data-gender="Female">Mrs.</option>
-                                <option value="Ms." data-gender="Female">Ms.</option>
-                                <option value="Miss" data-gender="Female">Miss</option>
-                                <option value="Smt." data-gender="Female">Smt.</option>
-                                <option value="Kumari" data-gender="Female">Kumari</option>
-                                <option value="Baby Girl" data-gender="Female">Baby Girl</option>
-                            </optgroup>
-                            <optgroup label="Other / Neutral">
-                                <option value="Mx." data-gender="Other">Mx.</option>
-                                <option value="Baby" data-gender="Other">Baby</option>
-                                <option value="B/o" data-gender="Other">B/o</option>
-                                <option value="Dr." data-gender="Other">Dr.</option>
-                                <option value="Prof." data-gender="Other">Prof.</option>
-                            </optgroup>
-                            <option value="">No Title</option>
-                        </select>
-                    </div>
-                    <input type="text" placeholder="Patient Full Name *" id="patient-name" required autocomplete="off">
-                </div>
-                <div class="input-group age-group">
-                    <i class="fas fa-calendar-day"></i>
-                    <input type="number" id="ageValue" placeholder="Enter age" min="0">
-                    <select id="ageUnit">
-                        <option value="years">Year</option>
-                        <option value="months">Month</option>
-                        <option value="days">Day</option>
-                    </select>
-                </div>
-                <div class="input-group patient-gender-group">
-                    <i id="patient-gender-icon" class="fas fa-mars" aria-hidden="true"></i>
-                    <select id="patient-gender" aria-label="Patient gender">
-                        <option value="Male" selected>Male</option>
-                        <option value="Female">Female</option>
-                        <option value="Other">Other</option>
-                    </select>
-                </div>
-                <div class="input-group">
-                    <i class="fas fa-phone"></i>
-                    <input type="text" placeholder="Patient Phone (Optional)" id="patient-phone">
-                </div>
-            </div>
-        </div>
-        <div class="section booking-box-referral">
-            <div class="box-card-header">
-                <i class="fas fa-user-md"></i>
-                <span>Doctor &amp; Referral Details</span>
-            </div>
-            <div class="section-content">
-                <div class="input-group">
-                    <select id="doctor-selection">
-                        <option>-- No Doctors Selected --</option>
-                    </select>
-                    <button id="openModalBtn">Add</button>
-                </div>
-                <div class="input-group">
-                    <input type="text" placeholder="Doctor Name" id="doctor-name">
-                </div>
-                <div class="input-group forhide">
-                    <select id="lab-selection">
-                        <option>-- No Lab Selected --</option>
-                    </select>
-                    <button id="show-modal-btn">Add</button>
-                </div>
-                <div class="input-group forhide">
-                    <input type="text" placeholder="Lab/Hpl Name" id="lab-name">
-                </div>
-            </div>
-        </div>
-        <div class="section booking-box-franchisee forhide">
-            <div class="box-card-header">
-                <i class="fas fa-clinic-medical"></i>
-                <span>Franchisee &amp; Clinical Details</span>
-            </div>
-            <div class="section-content forhide">
-                <div class="input-group">
-                    <select id="franchisee-select">
-                        <option>-- Select franchisee --</option>
-                    </select>
-                </div>
-                <div class="file-input forhide">
-                    <input type="file">
-                </div>
-                <div class="input-group forhide">
-                    <textarea placeholder="Clinical History" id="clinical-history"></textarea>
-                </div>
-            </div>
-        </div>
-        <div class="section booking-box-discount">
-            <div class="box-card-header">
-                <i class="fas fa-tags"></i>
-                <span>Discount &amp; Concession</span>
-            </div>
-            <div class="section-content">
-                <div class="input-group">
-                    <i class="fas fa-tags"></i>
-                    <input type="number" id="discount-amount" placeholder="Enter discount amount">
-                </div>
-                <div class="input-group">
-                    <i class="fas fa-percentage"></i>
-                    <input type="text" id="discount-percentage" readonly placeholder="0%">
-                </div>
-            </div>
-        </div>
+        </header>
 
-        <div class="container-new-booking">
-            <div class="section booking-box-groups">
-                <div class="box-card-header">
-                    <i class="fas fa-layer-group"></i>
-                    <span>Quick Test Groups</span>
-                </div>
-                <div class="section-content" style="align-items: center; gap: 12px; margin-bottom: 10px;">
-                    <div class="input-group" style="max-width: 320px;">
-                        <input type="text" placeholder="Search quick groups" id="groupSearchInput">
+        <div class="nb-layout">
+            <div class="nb-main">
+                <!-- 1. Patient -->
+                <section class="nb-card booking-box-patient">
+                    <div class="nb-card-head">
+                        <span class="nb-step">1</span>
+                        <h3>Patient</h3>
+                        <span class="nb-card-hint">Mobile number daalte hi returning patient mil jaayega</span>
                     </div>
-                    <div class="input-group" style="width: auto;">
-                        <button id="saveGroupFromBookingBtn">Save Selection Group</button>
-                    </div>
-                    <div class="input-group" style="width: auto;">
-                        <button id="updateGroupFromBookingBtn">Update Existing Group</button>
-                    </div>
-                </div>
-                <div id="group-selection">
-                    <div class="catalog-loading-buffer">
-                        <div class="catalog-buffer-spinner"></div>
-                        <span>Loading quick groups...</span>
-                    </div>
-                </div>
-            </div>
-            <div class="section booking-box-billing">
-                <div class="box-card-header">
-                    <i class="fas fa-wallet"></i>
-                    <span>Billing &amp; Wallet Summary</span>
-                </div>
-                <div class="billing-summary-grid">
-                    <div class="billing-badge">
-                        <label for="header" class="billing-badge-label">Wallet Debit Amount</label>
-                        <div class="header" id="header">
-                            Total Amount : Rs. <span id="total">0</span>
+                    <div class="nb-grid nb-grid-patient">
+                        <div class="nb-field">
+                            <label class="nb-label" for="patient-phone">Mobile</label>
+                            <div class="input-group">
+                                <i class="fas fa-phone"></i>
+                                <input type="tel" inputmode="numeric" placeholder="10 digit number" id="patient-phone" autocomplete="off" maxlength="15">
+                            </div>
+                        </div>
+                        <div class="nb-field">
+                            <label class="nb-label" for="patient-name">Patient name <span class="nb-req">*</span></label>
+                            <div class="input-group patient-name-group">
+                                <div class="patient-title-wrap">
+                                    <i class="fas fa-user"></i>
+                                    <select id="patient-title" aria-label="Patient salutation" title="Most frequently used title becomes default automatically">
+                                        <optgroup label="★ Most Used">
+                                            <option value="Mr." data-gender="Male" selected>Mr.</option>
+                                        </optgroup>
+                                        <optgroup label="Male">
+                                            <option value="Master" data-gender="Male">Master</option>
+                                            <option value="Shri" data-gender="Male">Shri</option>
+                                            <option value="Baby Boy" data-gender="Male">Baby Boy</option>
+                                        </optgroup>
+                                        <optgroup label="Female">
+                                            <option value="Mrs." data-gender="Female">Mrs.</option>
+                                            <option value="Ms." data-gender="Female">Ms.</option>
+                                            <option value="Miss" data-gender="Female">Miss</option>
+                                            <option value="Smt." data-gender="Female">Smt.</option>
+                                            <option value="Kumari" data-gender="Female">Kumari</option>
+                                            <option value="Baby Girl" data-gender="Female">Baby Girl</option>
+                                        </optgroup>
+                                        <optgroup label="Other / Neutral">
+                                            <option value="Mx." data-gender="Other">Mx.</option>
+                                            <option value="Baby" data-gender="Other">Baby</option>
+                                            <option value="B/o" data-gender="Other">B/o</option>
+                                            <option value="Dr." data-gender="Other">Dr.</option>
+                                            <option value="Prof." data-gender="Other">Prof.</option>
+                                        </optgroup>
+                                        <option value="">No Title</option>
+                                    </select>
+                                </div>
+                                <input type="text" placeholder="Full name" id="patient-name" required autocomplete="off">
+                            </div>
+                        </div>
+                        <div class="nb-field">
+                            <label class="nb-label" for="ageValue">Age</label>
+                            <div class="input-group age-group">
+                                <i class="fas fa-calendar-day"></i>
+                                <input type="number" id="ageValue" placeholder="Age" min="0" inputmode="numeric">
+                                <select id="ageUnit" aria-label="Age unit">
+                                    <option value="years">Years</option>
+                                    <option value="months">Months</option>
+                                    <option value="days">Days</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="nb-field">
+                            <label class="nb-label" for="patient-gender">Gender</label>
+                            <div class="input-group patient-gender-group">
+                                <i id="patient-gender-icon" class="fas fa-mars" aria-hidden="true"></i>
+                                <select id="patient-gender" aria-label="Patient gender">
+                                    <option value="Male" selected>Male</option>
+                                    <option value="Female">Female</option>
+                                    <option value="Other">Other</option>
+                                </select>
+                            </div>
                         </div>
                     </div>
-                    <div class="billing-badge">
-                        <label for="header2" class="billing-badge-label">Receive Amount from Patient</label>
-                        <div class="header header2" id="header2">
-                            Discounted Amount : Rs. <span id="total2">0</span>
+
+                    <div id="patient-lookup" class="nb-lookup" hidden aria-live="polite"></div>
+
+                    <details class="nb-more booking-box-schedule">
+                        <summary>
+                            <i class="fas fa-calendar-check"></i> Booking ID, date &amp; time
+                            <span class="nb-more-peek" id="booking-meta-peek"></span>
+                        </summary>
+                        <div class="nb-grid nb-grid-3">
+                            <div class="nb-field">
+                                <label class="nb-label" for="random-id">Booking ID</label>
+                                <div class="input-group">
+                                    <i class="fas fa-hashtag"></i>
+                                    <input type="text" placeholder="Booking ID" id="random-id">
+                                </div>
+                            </div>
+                            <div class="nb-field">
+                                <label class="nb-label" for="booking-date">Date</label>
+                                <div class="input-group">
+                                    <i class="fas fa-calendar-alt"></i>
+                                    <input type="date" id="booking-date">
+                                </div>
+                            </div>
+                            <div class="nb-field">
+                                <label class="nb-label" for="booking-time">Time</label>
+                                <div class="input-group">
+                                    <i class="fas fa-clock"></i>
+                                    <input type="time" id="booking-time">
+                                </div>
+                            </div>
+                            <div class="nb-field forhide">
+                                <label class="nb-label" for="courier-name">Aadhar name</label>
+                                <div class="input-group">
+                                    <i class="fas fa-id-card"></i>
+                                    <input type="text" placeholder="Aadhar Name" id="courier-name">
+                                </div>
+                            </div>
+                            <div class="nb-field forhide">
+                                <label class="nb-label" for="courier-id">Aadhar ID</label>
+                                <div class="input-group">
+                                    <i class="fas fa-fingerprint"></i>
+                                    <input type="text" placeholder="Aadhar ID" id="courier-id">
+                                </div>
+                            </div>
+                        </div>
+                    </details>
+                </section>
+
+                <!-- 2. Referral -->
+                <section class="nb-card booking-box-referral">
+                    <div class="nb-card-head">
+                        <span class="nb-step">2</span>
+                        <h3>Referral</h3>
+                        <span class="nb-card-hint">Doctor badalne par uska rate card apply hota hai</span>
+                    </div>
+                    <div class="nb-grid nb-grid-2">
+                        <div class="nb-field">
+                            <label class="nb-label" for="doctor-selection">Referring doctor</label>
+                            <div class="nb-inline">
+                                <div class="input-group">
+                                    <i class="fas fa-user-md"></i>
+                                    <select id="doctor-selection">
+                                        <option>-- No Doctors Selected --</option>
+                                    </select>
+                                </div>
+                                <button type="button" id="openModalBtn" class="nb-btn-ghost" title="Naya doctor add karein">
+                                    <i class="fas fa-plus"></i><span>New</span>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="nb-field">
+                            <label class="nb-label" for="doctor-name">Doctor name on report</label>
+                            <div class="input-group">
+                                <i class="fas fa-signature"></i>
+                                <input type="text" placeholder="Doctor Name" id="doctor-name">
+                            </div>
+                        </div>
+                        <div class="nb-field forhide">
+                            <label class="nb-label" for="lab-selection">Lab / hospital</label>
+                            <div class="nb-inline">
+                                <div class="input-group">
+                                    <i class="fas fa-hospital"></i>
+                                    <select id="lab-selection">
+                                        <option>-- No Lab Selected --</option>
+                                    </select>
+                                </div>
+                                <button type="button" id="show-modal-btn" class="nb-btn-ghost" title="Nayi lab add karein">
+                                    <i class="fas fa-plus"></i><span>New</span>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="nb-field forhide">
+                            <label class="nb-label" for="lab-name">Lab name on report</label>
+                            <div class="input-group">
+                                <i class="fas fa-pen"></i>
+                                <input type="text" placeholder="Lab/Hpl Name" id="lab-name">
+                            </div>
+                        </div>
+                        <div class="nb-field forhide booking-box-franchisee">
+                            <label class="nb-label" for="franchisee-select">Franchisee</label>
+                            <div class="input-group">
+                                <i class="fas fa-store"></i>
+                                <select id="franchisee-select">
+                                    <option>-- Select franchisee --</option>
+                                </select>
+                            </div>
                         </div>
                     </div>
-                </div>
-            </div>
-            <div class="content">
-                <div class="select-test-div">
-                    <div class="box-card-header">
-                        <i class="fas fa-vial"></i>
-                        <span>Search &amp; Select Tests / Panels / Packages</span>
+                    <details class="nb-more forhide">
+                        <summary><i class="fas fa-notes-medical"></i> Clinical history &amp; attachment</summary>
+                        <div class="nb-grid nb-grid-2">
+                            <div class="nb-field">
+                                <label class="nb-label" for="clinical-history">Clinical history</label>
+                                <div class="input-group is-textarea">
+                                    <i class="fas fa-file-medical"></i>
+                                    <textarea placeholder="Symptoms, medication, fasting status..." id="clinical-history"></textarea>
+                                </div>
+                            </div>
+                            <div class="nb-field file-input">
+                                <span class="nb-label">Attachment (prescription etc.)</span>
+                                <input type="file">
+                            </div>
+                        </div>
+                    </details>
+                </section>
+
+                <!-- 3. Tests -->
+                <section class="nb-card select-test-div">
+                    <div class="nb-card-head">
+                        <span class="nb-step">3</span>
+                        <h3>Tests</h3>
+                        <span class="nb-count" id="selected-count">0 selected</span>
                     </div>
-                    <div class="test-selection-inner">
-                        <div class="search-section">
-                            <input type="text" placeholder="Type to Search (e.g. LFT, Lipid, CBC)" id="selectTestDivforSearch" autocomplete="off">
+
+                    <div class="nb-search">
+                        <i class="fas fa-search"></i>
+                        <input type="text" placeholder="Test, panel ya package search karein — Enter se add" id="selectTestDivforSearch" autocomplete="off">
+                        <span class="nb-kbd">Ctrl K</span>
+                    </div>
+
+                    <div class="nb-groups booking-box-groups">
+                        <div class="nb-groups-bar">
+                            <span class="nb-label"><i class="fas fa-layer-group"></i> Quick groups</span>
+                            <input type="text" class="nb-mini-input" placeholder="Search groups" id="groupSearchInput">
+                            <span class="nb-spacer"></span>
+                            <button type="button" class="nb-btn-link" id="saveGroupFromBookingBtn">Save as group</button>
+                            <button type="button" class="nb-btn-link" id="updateGroupFromBookingBtn">Update group</button>
+                        </div>
+                        <div id="group-selection">
+                            <div class="catalog-loading-buffer">
+                                <div class="catalog-buffer-spinner"></div>
+                                <span>Loading quick groups...</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="nb-pick test-selection-inner">
+                        <div class="nb-pick-col search-section">
+                            <div class="nb-pick-title">Available</div>
                             <div id="test-selection">
                                 <div class="catalog-loading-buffer">
                                     <div class="catalog-buffer-spinner"></div>
@@ -1572,40 +2423,126 @@
                                 </div>
                             </div>
                         </div>
-                        <div class="right-left2"><i class="fa-solid fa-right-left" aria-hidden="true"></i></div>
-                        <div class="search-section">
-                            <input type="text" placeholder="Filter Selected Tests" id="selectedTestDivforSearch">
-                            <div id="test-selected">
+                        <div class="nb-pick-col search-section">
+                            <div class="nb-pick-title">
+                                Selected
+                                <input type="text" class="nb-mini-input" placeholder="Filter" id="selectedTestDivforSearch">
                             </div>
+                            <div id="test-selected"></div>
                         </div>
                     </div>
-                </div>
-                <div class="details-section">
-                    <div class="box-card-header">
-                        <i class="fas fa-barcode"></i>
-                        <span>Sample Type &amp; Barcode Mapping</span>
+                </section>
+
+                <!-- 4. Samples -->
+                <section class="nb-card details-section">
+                    <div class="nb-card-head">
+                        <span class="nb-step">4</span>
+                        <h3>Samples &amp; barcodes</h3>
+                        <span class="nb-card-hint">Scanner se scan karein ya auto-generate</span>
                     </div>
-                    <table id="booking-table">
-                        <thead>
-                            <tr>
-                                <th>#</th>
-                                <th>Type Of Sample</th>
-                                <th>Barcode ID</th>
-                                <th>Test Name</th>
-                            </tr>
-                        </thead>
-                        <tbody id="tableBody">
-                            <tr>
-                                <td colspan="4" class="no-sample">No Sample Selected</td>
-                            </tr>
-                        </tbody>
-                    </table>
-                    <span>! same barcode not Allowed for different sampletype</span>
-                </div>
+                    <div class="nb-table-wrap">
+                        <table id="booking-table">
+                            <thead>
+                                <tr>
+                                    <th>#</th>
+                                    <th>Sample</th>
+                                    <th>Barcode</th>
+                                    <th>Tests</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tableBody">
+                                <tr>
+                                    <td colspan="4" class="no-sample">Tests select karte hi samples yahan dikhenge</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <span id="duplicate-barcode-hint">Same barcode alag sample type ke liye allowed nahi hai</span>
+                </section>
             </div>
-            <div id="successMessage" aria-live="polite"></div>
-            <button class="submit-btn" id="submit-btn"><i class="fas fa-paper-plane"></i> Submit</button>
+
+            <!-- Bill & payment -->
+            <aside class="nb-aside">
+                <section class="nb-card nb-bill booking-box-billing booking-box-discount">
+                    <div class="nb-card-head">
+                        <i class="fas fa-receipt"></i>
+                        <h3>Bill &amp; payment</h3>
+                    </div>
+
+                    <div class="nb-row">
+                        <span>Tests (<span id="bill-item-count">0</span>)</span>
+                        <strong>₹<span id="total">0</span></strong>
+                    </div>
+                    <p class="nb-wallet-note forhide">Yeh amount aapke wallet se debit hoga</p>
+
+                    <div class="nb-discount">
+                        <label class="nb-label" for="discount-amount">Discount</label>
+                        <div class="nb-discount-inputs" style="margin-top:6px;">
+                            <div class="input-group nb-money">
+                                <span class="nb-prefix">₹</span>
+                                <input type="number" id="discount-amount" placeholder="0" min="0" inputmode="decimal">
+                            </div>
+                            <input type="text" id="discount-percentage" class="nb-pct" readonly placeholder="0%" aria-label="Discount percentage">
+                        </div>
+                        <div class="nb-chips" id="discount-chips">
+                            <button type="button" data-pct="5">5%</button>
+                            <button type="button" data-pct="10">10%</button>
+                            <button type="button" data-pct="15">15%</button>
+                            <button type="button" data-pct="20">20%</button>
+                            <button type="button" data-pct="0">None</button>
+                        </div>
+                    </div>
+
+                    <div class="nb-net">
+                        <span>Net payable</span>
+                        <strong>₹<span id="total2">0</span></strong>
+                    </div>
+
+                    <div class="nb-pay" id="payment-block">
+                        <div class="nb-pay-head">
+                            <label class="nb-label" for="amount-paid">Received now</label>
+                            <div class="nb-chips">
+                                <button type="button" id="pay-full-btn" class="is-active">Full</button>
+                                <button type="button" id="pay-none-btn">Pay later</button>
+                            </div>
+                        </div>
+                        <div class="input-group nb-money nb-money-lg">
+                            <span class="nb-prefix">₹</span>
+                            <input type="number" id="amount-paid" placeholder="0" min="0" inputmode="decimal">
+                        </div>
+                        <div class="nb-seg" role="radiogroup" aria-label="Payment mode">
+                            <label><input type="radio" name="payment-mode" value="Cash" checked><span><i class="fas fa-money-bill-wave"></i>Cash</span></label>
+                            <label><input type="radio" name="payment-mode" value="UPI"><span><i class="fas fa-qrcode"></i>UPI</span></label>
+                            <label><input type="radio" name="payment-mode" value="Card"><span><i class="fas fa-credit-card"></i>Card</span></label>
+                            <label><input type="radio" name="payment-mode" value="Online"><span><i class="fas fa-globe"></i>Online</span></label>
+                        </div>
+                        <input type="text" id="payment-note" class="nb-note" placeholder="Note (optional) — UPI ref, cheque no." maxlength="200">
+                        <div class="nb-due is-paid" id="due-box">
+                            <span>Balance due</span>
+                            <span class="nb-pill" id="payment-status-pill">Paid</span>
+                            <strong>₹<span id="due-amount">0</span></strong>
+                        </div>
+                    </div>
+
+                    <div id="successMessage" aria-live="polite"></div>
+                    <button class="submit-btn" id="submit-btn" type="button">
+                        <i class="fas fa-check"></i>
+                        <span>Save booking</span>
+                        <span class="nb-submit-amount">₹<span id="submit-amount">0</span></span>
+                    </button>
+                    <p class="nb-shortcuts"><b>Ctrl+Enter</b> save · <b>Ctrl+K</b> test search · <b>Enter</b> next field</p>
+                </section>
+            </aside>
         </div>
+    </div>
+
+    <!-- Mobile: fixed summary + save (outside .nb-page so container queries don't trap it) -->
+    <div class="nb-mobile-bar" id="nb-mobile-bar">
+        <div class="nb-mb-figs">
+            <span>Net <strong>₹<span id="mb-net">0</span></strong></span>
+            <span class="nb-mb-due" id="mb-due-wrap">Due <strong>₹<span id="mb-due">0</span></strong></span>
+        </div>
+        <button type="button" id="mb-submit"><i class="fas fa-check"></i> Save booking</button>
     </div>
     <!-- adding doctor page  -->
     <div class="modal lf-doc-modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="doctorModalTitle">

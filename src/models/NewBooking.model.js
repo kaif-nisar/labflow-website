@@ -99,6 +99,18 @@ const doctorSnapshotSchema = new Schema(
     { _id: false }
 )
 
+const paymentEntrySchema = new Schema(
+    {
+        amount: { type: Number, required: true },
+        mode: { type: String, default: "Cash" },
+        note: { type: String, default: "" },
+        receivedAt: { type: Date, default: Date.now },
+        receivedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+        receivedByName: { type: String, default: "" }
+    },
+    { _id: true }
+)
+
 const TestBookingSchema = new Schema({
     bookingId: {
         type: String,
@@ -224,6 +236,36 @@ const TestBookingSchema = new Schema({
         type: Number,
         default: 0
     },
+    // ---- Patient payment / due tracking (see src/utils/bookingPayment.js) ----
+    paymentTracked: {
+        type: Boolean,
+        default: false
+    },
+    netAmount: {
+        type: Number,
+        default: 0
+    },
+    amountPaid: {
+        type: Number,
+        default: 0
+    },
+    dueAmount: {
+        type: Number,
+        default: 0
+    },
+    paymentStatus: {
+        type: String,
+        enum: ['paid', 'partial', 'unpaid'],
+        default: 'paid'
+    },
+    paymentMode: {
+        type: String,
+        default: ''
+    },
+    payments: {
+        type: [paymentEntrySchema],
+        default: []
+    },
     tenantId: { type: mongoose.Schema.Types.ObjectId, ref: 'Tenant' },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, // Reference to the creator
     createdbyuser: { type: String, ref: 'User' }, // Reference to the creator
@@ -252,6 +294,7 @@ TestBookingSchema.index({ tenantId: 1, "tableData.barcodeId": 1 });
 TestBookingSchema.index({ tenantId: 1, bookingId: 1 });
 TestBookingSchema.index({ tenantId: 1, patientName: 1 });
 TestBookingSchema.index({ tenantId: 1, patientPhone: 1 });
+TestBookingSchema.index({ tenantId: 1, paymentTracked: 1, paymentStatus: 1, createdAt: -1 });
 
 const newBooking = mongoose.model("testBooking", TestBookingSchema)
 

@@ -400,7 +400,25 @@
             selectedList: document.getElementById('test-selected'),
             groupList: document.getElementById('group-selection'),
             tableBody: document.getElementById('tableBody'),
-            duplicateBarcodeHint: document.querySelector('.details-section span'),
+            duplicateBarcodeHint: document.getElementById('duplicate-barcode-hint') || document.querySelector('.details-section > span'),
+            // Bill & payment (new booking page)
+            amountPaid: document.getElementById('amount-paid'),
+            paymentNote: document.getElementById('payment-note'),
+            payFullBtn: document.getElementById('pay-full-btn'),
+            payNoneBtn: document.getElementById('pay-none-btn'),
+            dueAmount: document.getElementById('due-amount'),
+            dueBox: document.getElementById('due-box'),
+            paymentStatusPill: document.getElementById('payment-status-pill'),
+            discountChips: document.getElementById('discount-chips'),
+            billItemCount: document.getElementById('bill-item-count'),
+            selectedCount: document.getElementById('selected-count'),
+            mobileNet: document.getElementById('mb-net'),
+            mobileDue: document.getElementById('mb-due'),
+            mobileDueWrap: document.getElementById('mb-due-wrap'),
+            mobileSubmit: document.getElementById('mb-submit'),
+            submitAmount: document.getElementById('submit-amount'),
+            patientLookup: document.getElementById('patient-lookup'),
+            bookingMetaPeek: document.getElementById('booking-meta-peek'),
             submitBtn: document.getElementById('submit-btn'),
             lastBookingId: document.getElementById('last-booking-id'),
             lastBookingDate: document.getElementById('last-booking-date'),
@@ -471,6 +489,11 @@
             fastScanMode: localStorage.getItem('lf_fast_scan_mode') !== 'false',
             liveBarcodeValidation: new Map(),
             autoPromptAfterBooking: false,
+            // "Full" payment follows the net amount until the user types a custom amount
+            paymentFollowsNet: true,
+            patientLookupTimer: null,
+            patientLookupPhone: '',
+            patientLookupData: null,
         };
 
         function syncIdentityState() {
@@ -525,6 +548,9 @@
 
             if (refs.submitBtn) {
                 refs.submitBtn.disabled = Boolean(isLoading);
+            }
+            if (refs.mobileSubmit) {
+                refs.mobileSubmit.disabled = Boolean(isLoading);
             }
         }
 
@@ -1069,6 +1095,214 @@
             if (refs.discountPercentage) {
                 refs.discountPercentage.value = `${discountPercentage}%`;
             }
+
+            const selectionCount = getCurrentSelectionSize();
+            if (refs.billItemCount) refs.billItemCount.textContent = String(selectionCount);
+            if (refs.selectedCount) {
+                refs.selectedCount.textContent = `${selectionCount} selected`;
+                refs.selectedCount.classList.toggle('has-items', selectionCount > 0);
+            }
+
+            syncPaymentDisplay(payableAmount);
+        }
+
+        function roundMoney(value) {
+            return Math.round(toNumber(value) * 100) / 100;
+        }
+
+        function getNetPayable() {
+            const currentTotal = getCurrentSelectedItems().reduce((sum, item) => sum + toNumber(item.price), 0);
+            return Math.max(roundMoney(currentTotal - toNumber(refs.discountAmount?.value)), 0);
+        }
+
+        function getSelectedPaymentMode() {
+            return document.querySelector('input[name="payment-mode"]:checked')?.value || 'Cash';
+        }
+
+        // Received / due / status for the bill panel and the mobile action bar.
+        function syncPaymentDisplay(netPayable = getNetPayable()) {
+            const net = roundMoney(netPayable);
+
+            if (refs.mobileNet) refs.mobileNet.textContent = formatCurrency(net);
+            if (refs.submitAmount) refs.submitAmount.textContent = formatCurrency(net);
+            syncSubmitReadyState();
+            if (!refs.amountPaid) return;
+
+            if (state.paymentFollowsNet) {
+                refs.amountPaid.value = net > 0 ? String(net) : '';
+            }
+
+            const paid = Math.min(Math.max(roundMoney(refs.amountPaid.value), 0), net);
+            const due = roundMoney(Math.max(net - paid, 0));
+            const status = net <= 0 || due <= 0 ? 'paid' : (paid > 0 ? 'partial' : 'unpaid');
+
+            if (refs.dueAmount) refs.dueAmount.textContent = formatCurrency(due);
+            if (refs.mobileDue) refs.mobileDue.textContent = formatCurrency(due);
+            refs.mobileDueWrap?.classList.toggle('is-due', due > 0);
+            if (refs.dueBox) {
+                refs.dueBox.classList.toggle('is-due', due > 0);
+                refs.dueBox.classList.toggle('is-paid', due <= 0);
+            }
+            if (refs.paymentStatusPill) {
+                refs.paymentStatusPill.textContent = status === 'paid' ? 'Paid' : (status === 'partial' ? 'Partial' : 'Unpaid');
+                refs.paymentStatusPill.classList.toggle('is-partial', status === 'partial');
+                refs.paymentStatusPill.classList.toggle('is-unpaid', status === 'unpaid');
+            }
+            refs.payFullBtn?.classList.toggle('is-active', net > 0 && due <= 0);
+            refs.payNoneBtn?.classList.toggle('is-active', net > 0 && paid <= 0);
+        }
+
+        // Save button glows once the minimum (patient name + one test) is filled.
+        function syncSubmitReadyState() {
+            if (!refs.submitBtn) return;
+            const ready = Boolean(String(refs.patientName?.value || '').trim()) && getCurrentSelectionSize() > 0;
+            refs.submitBtn.classList.toggle('is-ready', ready);
+        }
+
+        function applyDiscountPercent(pct) {
+            if (!refs.discountAmount) return;
+            const currentTotal = getCurrentSelectedItems().reduce((sum, item) => sum + toNumber(item.price), 0);
+            const amount = roundMoney((currentTotal * toNumber(pct)) / 100);
+            refs.discountAmount.value = amount > 0 ? String(amount) : '';
+            refs.discountChips?.querySelectorAll('button[data-pct]').forEach((btn) => {
+                btn.classList.toggle('is-active', toNumber(btn.dataset.pct) === toNumber(pct) && toNumber(pct) > 0);
+            });
+            syncDiscountDisplay();
+        }
+
+        function updateBookingMetaPeek() {
+            if (!refs.bookingMetaPeek) return;
+            const parts = [refs.bookingId?.value, refs.bookingDate?.value, refs.bookingTime?.value].filter(Boolean);
+            refs.bookingMetaPeek.textContent = parts.length ? `· ${parts.join(' · ')}` : '';
+        }
+
+        // ---------- Returning patient lookup (by mobile number) ----------
+        function renderPatientLookup(data) {
+            const box = refs.patientLookup;
+            if (!box) return;
+
+            if (!data || !data.found) {
+                box.hidden = true;
+                box.innerHTML = '';
+                return;
+            }
+
+            const lastVisit = data.lastVisitAt
+                ? new Date(data.lastVisitAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+                : '';
+            const dueHtml = toNumber(data.outstandingDue) > 0
+                ? `<span class="nb-lookup-due" title="${escapeHtml((data.dueBookings || []).map((b) => `#${b.bookingId}: ₹${formatCurrency(b.dueAmount)}`).join('\n'))}">Pichla due ₹${formatCurrency(data.outstandingDue)}</span>`
+                : '';
+
+            box.innerHTML = `
+                <i class="fas fa-user-check"></i>
+                <span><strong>${escapeHtml(data.patient?.patientName || 'Patient')}</strong> · ${data.visits} visit${data.visits > 1 ? 's' : ''}${lastVisit ? ` · last ${escapeHtml(lastVisit)}` : ''}</span>
+                ${dueHtml}
+                <button type="button" data-action="fill-patient">Details bharein</button>
+            `;
+            box.hidden = false;
+        }
+
+        function fillPatientFromLookup() {
+            const patient = state.patientLookupData?.patient;
+            if (!patient) return;
+
+            patientTitleController.hydratePatientFields({
+                patientName: patient.patientName || '',
+                gender: patient.gender || refs.patientGender?.value || 'Male',
+            });
+            const ageParts = parseAgeParts(patient.year);
+            if (refs.ageValue && ageParts.ageValue) refs.ageValue.value = ageParts.ageValue;
+            if (refs.ageUnit && ageParts.ageUnit) refs.ageUnit.value = ageParts.ageUnit;
+
+            const doctorId = toId(patient.savedDoctorId);
+            const hasDoctorOption = doctorId && refs.doctorSelect
+                && Array.from(refs.doctorSelect.options).some((opt) => opt.value === doctorId);
+            if (hasDoctorOption && refs.doctorSelect.value !== doctorId) {
+                refs.doctorSelect.value = doctorId;
+                refs.doctorSelect.dispatchEvent(new Event('change'));
+            } else if (refs.doctorName && !refs.doctorName.value && patient.doctorName) {
+                refs.doctorName.value = patient.doctorName;
+            }
+
+            if (refs.patientLookup) refs.patientLookup.hidden = true;
+            refs.availableSearch?.focus();
+        }
+
+        async function runPatientLookup() {
+            if (isEditMode || !refs.patientLookup) return;
+            const digits = String(refs.patientPhone?.value || '').replace(/\D/g, '');
+            if (digits.length < 10) {
+                state.patientLookupPhone = '';
+                state.patientLookupData = null;
+                renderPatientLookup(null);
+                return;
+            }
+
+            const phoneKey = digits.slice(-10);
+            if (phoneKey === state.patientLookupPhone) return;
+            state.patientLookupPhone = phoneKey;
+
+            try {
+                const response = await fetch(`${BASE}/api/v1/user/bookings/patient-lookup?phone=${encodeURIComponent(phoneKey)}`, {
+                    credentials: 'include',
+                    __topLoaderSilent: true,
+                });
+                const payload = await getResponseJson(response);
+                if (!response.ok || state.patientLookupPhone !== phoneKey) return;
+                state.patientLookupData = payload?.data || null;
+                renderPatientLookup(state.patientLookupData);
+            } catch (error) {
+                logNonBlockingApiWarning('Patient lookup', error);
+            }
+        }
+
+        // Page modals live inside the SPA content box, whose stacking context sits
+        // below the app navbar/sidebar. Lift the content box while a modal is open.
+        function bindModalElevation(modalEl, isOpen) {
+            if (!modalEl || modalEl.dataset.lfElevationBound) return;
+            modalEl.dataset.lfElevationBound = 'true';
+
+            // The page is built in a staging container and moved later, so the host is
+            // resolved at open time, not at bind time.
+            let elevatedHost = null;
+            let hostObserver = null;
+
+            const release = () => {
+                if (elevatedHost && !elevatedHost.querySelector('[data-lf-elevated="true"]')) {
+                    elevatedHost.style.zIndex = '';
+                }
+                hostObserver?.disconnect();
+                hostObserver = null;
+                elevatedHost = null;
+            };
+
+            const sync = () => {
+                const nowOpen = Boolean(isOpen(modalEl)) && modalEl.isConnected;
+                modalEl.dataset.lfElevated = String(nowOpen);
+
+                if (!nowOpen) {
+                    release();
+                    return;
+                }
+
+                const host = modalEl.closest('.content-box, #content-box');
+                if (!host || host === elevatedHost) return;
+                release();
+                elevatedHost = host;
+                host.style.zIndex = '200000';
+
+                // Navigating away while the modal is open: drop the elevation.
+                hostObserver = new MutationObserver(() => {
+                    if (!modalEl.isConnected) {
+                        modalEl.dataset.lfElevated = 'false';
+                        release();
+                    }
+                });
+                hostObserver.observe(host, { childList: true });
+            };
+
+            new MutationObserver(sync).observe(modalEl, { attributes: true, attributeFilter: ['class', 'style'] });
         }
 
         function fillBarcodePair(barcodeInput, confirmInput, generatedValue = '') {
@@ -1403,8 +1637,9 @@
             `;
 
             const tableEl = detailsSection.querySelector('table');
-            if (tableEl) {
-                detailsSection.insertBefore(bar, tableEl);
+            const tableAnchor = tableEl?.closest('.nb-table-wrap') || tableEl;
+            if (tableAnchor && tableAnchor.parentNode) {
+                tableAnchor.parentNode.insertBefore(bar, tableAnchor);
             } else {
                 detailsSection.prepend(bar);
             }
@@ -1432,7 +1667,11 @@
                 submitPrintBtn.className = 'lf-submit-print-btn';
                 submitPrintBtn.innerHTML = `<i class="fas fa-print"></i> ${isEditMode ? 'Update & Print Barcodes' : 'Submit & Print Barcodes'}`;
                 refs.submitBtn.insertAdjacentElement('afterend', submitPrintBtn);
-                refs.submitBtn.style.marginRight = '10px';
+                // New Booking stacks both buttons full-width in the bill card; the
+                // side margin there pushed Save past the card edge.
+                if (!refs.submitBtn.closest('.nb-bill')) {
+                    refs.submitBtn.style.marginRight = '10px';
+                }
 
                 submitPrintBtn.addEventListener('click', () => {
                     if (isEditMode) {
@@ -2232,6 +2471,15 @@
             formData.append('tableData', JSON.stringify(buildTablePayload()));
             if (isEditMode) {
                 formData.append('replaceExistingSelection', 'true');
+            }
+
+            // Payment received at the counter (only on the new booking page).
+            if (!isEditMode && refs.amountPaid) {
+                const net = getNetPayable();
+                const paid = Math.min(Math.max(roundMoney(refs.amountPaid.value), 0), net);
+                formData.append('amountPaid', String(paid));
+                formData.append('paymentMode', getSelectedPaymentMode());
+                formData.append('paymentNote', String(refs.paymentNote?.value || '').trim());
             }
 
             if (refs.fileInput?.files?.[0]) {
@@ -3168,8 +3416,87 @@
                 }
             });
 
+            // ---- Bill & payment ----
+            refs.discountChips?.addEventListener('click', (event) => {
+                const chip = event.target.closest('button[data-pct]');
+                if (chip) applyDiscountPercent(chip.dataset.pct);
+            });
+            refs.discountAmount?.addEventListener('input', () => {
+                refs.discountChips?.querySelectorAll('button[data-pct]').forEach((btn) => btn.classList.remove('is-active'));
+            });
+            refs.amountPaid?.addEventListener('input', () => {
+                state.paymentFollowsNet = false;
+                syncPaymentDisplay();
+            });
+            refs.amountPaid?.addEventListener('blur', () => {
+                const net = getNetPayable();
+                const value = roundMoney(refs.amountPaid.value);
+                if (value > net) refs.amountPaid.value = net > 0 ? String(net) : '';
+                if (value < 0) refs.amountPaid.value = '';
+                syncPaymentDisplay();
+            });
+            refs.payFullBtn?.addEventListener('click', () => {
+                state.paymentFollowsNet = true;
+                syncPaymentDisplay();
+            });
+            refs.payNoneBtn?.addEventListener('click', () => {
+                state.paymentFollowsNet = false;
+                if (refs.amountPaid) refs.amountPaid.value = '';
+                syncPaymentDisplay();
+                refs.amountPaid?.focus();
+            });
+            refs.mobileSubmit?.addEventListener('click', () => refs.submitBtn?.click());
+            refs.patientName?.addEventListener('input', syncSubmitReadyState);
+
+            // ---- Returning patient ----
+            refs.patientPhone?.addEventListener('input', () => {
+                clearTimeout(state.patientLookupTimer);
+                state.patientLookupTimer = setTimeout(runPatientLookup, 350);
+            });
+            refs.patientLookup?.addEventListener('click', (event) => {
+                if (event.target.closest('[data-action="fill-patient"]')) fillPatientFromLookup();
+            });
+
+            [refs.bookingId, refs.bookingDate, refs.bookingTime].forEach((el) => el?.addEventListener('change', updateBookingMetaPeek));
+
+            // ---- Modals above the app navbar ----
+            bindModalElevation(refs.doctorModal, (el) => el.classList.contains('active'));
+            bindModalElevation(refs.bookingGroupModal, (el) => el.classList.contains('active'));
+            bindModalElevation(refs.labModal, (el) => el.style.display === 'flex' || el.classList.contains('active'));
+
+            setupBookingHotkeys();
             injectSmartBarcodeToolbar();
             setupEnterKeyNavigation();
+        }
+
+        // Ctrl/Cmd+Enter = save, Ctrl/Cmd+K = focus test search.
+        // One handler per page load; the previous page's handler is removed.
+        function setupBookingHotkeys() {
+            if (window.__lfBookingHotkeys) {
+                document.removeEventListener('keydown', window.__lfBookingHotkeys);
+            }
+
+            const handler = (event) => {
+                if (!refs.submitBtn?.isConnected) {
+                    document.removeEventListener('keydown', handler);
+                    if (window.__lfBookingHotkeys === handler) window.__lfBookingHotkeys = null;
+                    return;
+                }
+                if (document.querySelector('.modal.active')) return;
+
+                const mod = event.ctrlKey || event.metaKey;
+                if (mod && event.key === 'Enter') {
+                    event.preventDefault();
+                    if (!refs.submitBtn.disabled) refs.submitBtn.click();
+                } else if (mod && String(event.key).toLowerCase() === 'k') {
+                    event.preventDefault();
+                    refs.availableSearch?.focus();
+                    refs.availableSearch?.select?.();
+                }
+            };
+
+            window.__lfBookingHotkeys = handler;
+            document.addEventListener('keydown', handler);
         }
 
         function setupEnterKeyNavigation() {
@@ -3298,7 +3625,17 @@
             }
 
             setCurrentDateTime();
+            updateBookingMetaPeek();
             hideSingleLayerFields();
+
+            // Server only stores a discount for single-layer lab admins; elsewhere
+            // hide it so the bill and the recorded due always match.
+            const tenantModelType = resolveTenantModelType();
+            if (tenantModelType && tenantModelType !== '1layer') {
+                document.querySelector('.nb-discount')?.setAttribute('hidden', '');
+                if (refs.discountAmount) refs.discountAmount.value = '';
+            }
+            syncDiscountDisplay();
 
             await settleInitializationTasks([
                 { label: 'Doctors list', run: () => fetchDoctors() },

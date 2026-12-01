@@ -1516,6 +1516,339 @@
         }
 
         /* ===== Cases Action Toolbar ===== */
+        /* ---------- Payment summary strip ---------- */
+        .pay-summary {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 10px;
+            margin: 0 20px 14px;
+        }
+
+        .pay-summary[hidden] {
+            display: none;
+        }
+
+        .pay-stat {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+            padding: 12px 16px;
+            background: #ffffff;
+            border: 1px solid #dbe4ef;
+            border-radius: 14px;
+            box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+            text-align: left;
+            font: inherit;
+            min-width: 0;
+            overflow: hidden;
+        }
+
+        .pay-stat-label {
+            font-size: 11.5px;
+            font-weight: 700;
+            color: #64748b;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        .pay-stat-pct {
+            font-weight: 600;
+            text-transform: none;
+            letter-spacing: 0;
+            color: #94a3b8;
+        }
+
+        .pay-stat-value {
+            font-size: 20px;
+            font-weight: 750;
+            color: #0f172a;
+            letter-spacing: -0.01em;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .pay-stat.is-collected .pay-stat-value {
+            color: #15803d;
+        }
+
+        .pay-stat-bar {
+            display: block;
+            height: 4px;
+            margin-top: 4px;
+            border-radius: 99px;
+            background: #eef2f6;
+            overflow: hidden;
+        }
+
+        .pay-stat-bar i {
+            display: block;
+            height: 100%;
+            width: 0;
+            border-radius: inherit;
+            background: #22c55e;
+            transition: width 0.4s ease;
+        }
+
+        .pay-stat.is-due {
+            cursor: pointer;
+            transition: border-color 0.15s, box-shadow 0.15s;
+        }
+
+        .pay-stat.is-due .pay-stat-value {
+            color: #dc2626;
+        }
+
+        .pay-stat.is-due:hover,
+        .pay-stat.is-due.is-active {
+            border-color: #fca5a5;
+            box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.08);
+        }
+
+        .pay-stat.is-due.is-clear .pay-stat-value {
+            color: #15803d;
+        }
+
+        .pay-stat-cta {
+            position: absolute;
+            right: 14px;
+            top: 50%;
+            transform: translateY(-50%);
+            font-size: 12px;
+            font-weight: 700;
+            color: #dc2626;
+            opacity: 0.8;
+        }
+
+        .pay-stat.is-due.is-clear .pay-stat-cta {
+            display: none;
+        }
+
+        /* ---------- Booking / patient cells ---------- */
+        .cell-sub {
+            margin-top: 3px;
+            font-size: 11.5px;
+            color: #64748b;
+            white-space: nowrap;
+            font-weight: 500;
+        }
+
+        .cell-sub i {
+            font-size: 10px;
+            opacity: 0.75;
+            margin-right: 2px;
+        }
+
+        .patient-cell {
+            min-width: 180px;
+        }
+
+        .patient-cell-name {
+            font-weight: 650;
+            color: #0f172a;
+            white-space: nowrap;
+        }
+
+        .cell-ref {
+            color: #475569;
+        }
+
+        table td span.status-btn {
+            display: inline-block;
+        }
+
+        /* ---------- Payment column ---------- */
+        .payment-cell {
+            min-width: 170px;
+        }
+
+        .pay-cell {
+            display: flex;
+            flex-direction: column;
+            align-items: stretch;
+            gap: 4px;
+            width: 100%;
+            max-width: 210px;
+            padding: 7px 10px;
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+            background: #ffffff;
+            font: inherit;
+            text-align: left;
+            cursor: pointer;
+            transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
+        }
+
+        .pay-cell:hover {
+            border-color: #93c5fd;
+            box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+            transform: translateY(-1px);
+        }
+
+        .pay-cell-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+
+        .pay-cell-due {
+            font-size: 14px;
+            font-weight: 800;
+            color: #dc2626;
+            white-space: nowrap;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .pay-cell-due small {
+            font-size: 11px;
+            font-weight: 700;
+        }
+
+        .pay-cell-ok {
+            font-size: 13px;
+            font-weight: 800;
+            color: #15803d;
+            white-space: nowrap;
+        }
+
+        .pay-cell-mode {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 2px 7px;
+            border-radius: 999px;
+            background: #f1f5f9;
+            color: #475569;
+            font-size: 10.5px;
+            font-weight: 700;
+            white-space: nowrap;
+        }
+
+        .pay-cell-mode i {
+            font-size: 9.5px;
+        }
+
+        .pay-cell-bar {
+            display: block;
+            height: 4px;
+            border-radius: 99px;
+            background: #eef2f6;
+            overflow: hidden;
+        }
+
+        .pay-cell-bar i {
+            display: block;
+            height: 100%;
+            border-radius: inherit;
+            background: #22c55e;
+        }
+
+        .pay-cell.is-partial .pay-cell-bar i {
+            background: #f59e0b;
+        }
+
+        .pay-cell-meta {
+            font-size: 11px;
+            color: #64748b;
+            white-space: nowrap;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .pay-cell.is-unpaid,
+        .pay-cell.is-partial {
+            border-color: #fecaca;
+            background: #fffafa;
+        }
+
+        .pay-cell.is-untracked {
+            border-style: dashed;
+            background: transparent;
+        }
+
+        .pay-cell-amount {
+            font-weight: 700;
+            color: #0f172a;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .pay-cell.is-untracked u {
+            color: #2563eb;
+            text-decoration: none;
+            font-weight: 700;
+        }
+
+        /* row payment pill (legacy) */
+        .pay-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            margin-top: 5px;
+            padding: 2px 8px;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: 700;
+            white-space: nowrap;
+            border: 1px solid transparent;
+            background: none;
+            font-family: inherit;
+            cursor: pointer;
+        }
+
+        .pay-pill.is-paid {
+            color: #15803d;
+            background: #f0fdf4;
+            border-color: #bbf7d0;
+        }
+
+        .pay-pill.is-due {
+            color: #dc2626;
+            background: #fef2f2;
+            border-color: #fecaca;
+        }
+
+        .pay-pill.is-untracked {
+            color: #64748b;
+            background: #f8fafc;
+            border-color: #e2e8f0;
+            font-weight: 600;
+        }
+
+        .pay-pill:hover {
+            filter: brightness(0.97);
+        }
+
+        .status-cell-stack {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+        }
+
+        @media (max-width: 640px) {
+            .pay-summary {
+                margin: 0 10px 12px;
+                gap: 8px;
+            }
+
+            .pay-stat {
+                padding: 10px 10px;
+                border-radius: 12px;
+            }
+
+            .pay-stat-value {
+                font-size: 15px;
+            }
+
+            .pay-stat-label {
+                font-size: 10px;
+            }
+
+            .pay-stat-cta {
+                display: none;
+            }
+        }
+
         .cases-action-toolbar {
             display: flex;
             align-items: center;
@@ -2342,6 +2675,16 @@
         </div>
 
         <div class="filter-field">
+            <select id="payment-filter" title="Payment status">
+                <option value="">Payment: All</option>
+                <option value="due">Due baaki</option>
+                <option value="partial">Partially paid</option>
+                <option value="unpaid">Unpaid</option>
+                <option value="paid">Fully paid</option>
+            </select>
+        </div>
+
+        <div class="filter-field">
             <input type="date" id="start-date" title="Start Date">
         </div>
 
@@ -2401,6 +2744,24 @@
         </div>
     </div>
 
+    <!-- Payment summary for the current filters (billed / collected / due) -->
+    <div class="pay-summary" id="paySummary" hidden>
+        <div class="pay-stat">
+            <span class="pay-stat-label">Billed</span>
+            <span class="pay-stat-value" id="paySumBilled">₹0</span>
+        </div>
+        <div class="pay-stat is-collected">
+            <span class="pay-stat-label">Collected <span class="pay-stat-pct" id="paySumPct"></span></span>
+            <span class="pay-stat-value" id="paySumCollected">₹0</span>
+            <span class="pay-stat-bar" aria-hidden="true"><i id="paySumBar"></i></span>
+        </div>
+        <button type="button" class="pay-stat is-due" id="paySumDueBtn" title="Sirf due wale cases dikhayein">
+            <span class="pay-stat-label">Due <span class="pay-stat-pct" id="paySumDueCount"></span></span>
+            <span class="pay-stat-value" id="paySumDue">₹0</span>
+            <span class="pay-stat-cta" id="paySumDueCta">View <i class="fas fa-arrow-right"></i></span>
+        </button>
+    </div>
+
     <div class="container-allcases">
         <div class="cases-table-scroll">
             <table id="bookings-table" aria-busy="false">
@@ -2409,13 +2770,12 @@
                         <th class="checkbox-th" style="width: 44px; text-align: center;">
                             <input type="checkbox" id="selectAllCases" class="case-checkbox" title="Select All (Eligible Reports)" aria-label="Select all eligible reports">
                         </th>
-                        <th>Booking No.</th>
-                        <th>Date</th>
-                        <th>Patient</th>
-                        <th id="tablecolfour">Franchisee</th>
-                        <th id="tablecolfive">Received Barcodes</th>
-                        <th>Status</th>
                         <th>Actions</th>
+                        <th>Booking</th>
+                        <th>Patient</th>
+                        <th>Status</th>
+                        <th>Payment</th>
+                        <th id="tablecolfive">Received Barcodes</th>
                     </tr>
                 </thead>
                 <tbody id="tbody"></tbody>

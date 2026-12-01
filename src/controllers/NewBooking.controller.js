@@ -35,6 +35,12 @@ import {
     syncBookingStatusFromReport,
 } from "../utils/bookingStatus.js";
 import {
+    roundMoney,
+    computePaymentFields,
+    buildPaymentEntry,
+    buildInitialPaymentState,
+} from "../utils/bookingPayment.js";
+import {
     createBookingCatalogResolvers,
     matchesBookingSampleType,
     resolveBookedInvestigationsForLabReport,
@@ -558,10 +564,9 @@ const NewBookingcontroller = asyncHandler(async (req, res) => {
             year, gender, patientPhone, doctorName, labName, franchisee,
             clinicalHistory, subFranchisee, savedDoctor, userId,
             savedLab, subFranchiseeId, savedDoctorId, savedLabId, total, tableData, testIds,
-            selectedItems, createdbyuser, discountamount, discountunit, savedDoctorEmail
+            selectedItems, createdbyuser, discountamount, discountunit, savedDoctorEmail,
+            amountPaid, paymentMode, paymentNote
         } = req.body;
-
-        console.log(req.body);
 
         const tenantId = req.user.tenantId;
         let user;
@@ -879,6 +884,19 @@ const NewBookingcontroller = asyncHandler(async (req, res) => {
             tenantId: tenantId._id,
             createdbyuser: createdbyuser
         };
+
+        // Patient payment at booking time — the remainder stays as due.
+        // Clients that don't send amountPaid (older pages / integrations) stay untracked
+        // so they never show a false due.
+        const hasPaymentInput = amountPaid !== undefined && amountPaid !== null && String(amountPaid).trim() !== "";
+        if (hasPaymentInput) Object.assign(object, buildInitialPaymentState({
+            total: object.total,
+            discountamount: object.discountamount,
+            amountPaid,
+            paymentMode,
+            paymentNote,
+            user: req.user,
+        }));
 
         // ============================================================
         // Admin/staff booking creation
@@ -2008,6 +2026,13 @@ const editbookingbookedtests = async (req, res) => {
             throw new ApiError(404, "Failed to update booking");
         }
 
+        // Total / discount may have changed — keep paid & due figures consistent.
+        if (updatedDoc.paymentTracked) {
+            const paymentFields = computePaymentFields(updatedDoc);
+            await newBooking.updateOne({ _id: updatedDoc._id }, { $set: paymentFields });
+            Object.assign(updatedDoc, paymentFields);
+        }
+
         const finalBookingId = updateObject.bookingId || existingBooking.bookingId;
 
         if (updateObject.bookingId && updateObject.bookingId !== existingBooking.bookingId) {
@@ -2237,7 +2262,8 @@ const getAllBookingsController = asyncHandler(async (req, res) => {
         doctorName,
         barcode,
         startDate,
-        endDate
+        endDate,
+        paymentStatus
     } = req.body;
 
     const pageNum = Math.max(1, parseInt(page, 10) || 1);
@@ -2248,6 +2274,16 @@ const getAllBookingsController = asyncHandler(async (req, res) => {
         tenantId: new mongoose.Types.ObjectId(req.user.tenantId._id),
         status: { $nin: ["cancelled", "canceled"] }
     };
+
+    // Payment filter: "due" (partial + unpaid), "paid", "partial", "unpaid"
+    const paymentFilter = String(paymentStatus || "").trim().toLowerCase();
+    if (paymentFilter === "due") {
+        query.paymentTracked = true;
+        query.paymentStatus = { $in: ["partial", "unpaid"] };
+    } else if (["paid", "partial", "unpaid"].includes(paymentFilter)) {
+        query.paymentTracked = true;
+        query.paymentStatus = paymentFilter;
+    }
     const andConditions = [];
 
     const parseLocalDateBoundary = (value, endOfDay = false) => {
@@ -2337,6 +2373,22 @@ const getAllBookingsController = asyncHandler(async (req, res) => {
         {
             $facet: {
                 metadata: [{ $count: "total" }],
+                // Billing summary for everything matching the current filters
+                paymentSummary: [
+                    { $match: { paymentTracked: true } },
+                    {
+                        $group: {
+                            _id: null,
+                            billed: { $sum: { $ifNull: ["$netAmount", 0] } },
+                            collected: { $sum: { $ifNull: ["$amountPaid", 0] } },
+                            due: { $sum: { $ifNull: ["$dueAmount", 0] } },
+                            dueCount: {
+                                $sum: { $cond: [{ $gt: [{ $ifNull: ["$dueAmount", 0] }, 0] }, 1, 0] }
+                            },
+                            trackedCount: { $sum: 1 }
+                        }
+                    }
+                ],
                 bookings: [
                     { $skip: skip },
                     { $limit: limitNum },
@@ -2456,10 +2508,19 @@ const getAllBookingsController = asyncHandler(async (req, res) => {
 
     const total = aggregationResults[0]?.metadata[0]?.total || 0;
     const bookings = aggregationResults[0]?.bookings || [];
+    const summaryRow = aggregationResults[0]?.paymentSummary?.[0] || {};
+    const paymentSummary = {
+        billed: roundMoney(summaryRow.billed),
+        collected: roundMoney(summaryRow.collected),
+        due: roundMoney(summaryRow.due),
+        dueCount: Number(summaryRow.dueCount) || 0,
+        trackedCount: Number(summaryRow.trackedCount) || 0,
+    };
 
     return res.status(200).json({
         bookings,
         total,
+        paymentSummary,
         page: pageNum,
         limit: limitNum,
     });
@@ -4547,8 +4608,168 @@ const getAllCancelledBookingsController = asyncHandler(async (req, res) => {
     });
 });
 
+// ============================================================
+// Patient payments / dues
+// ============================================================
+
+const serializeBookingPayment = (booking) => ({
+    bookingId: booking.bookingId,
+    patientName: booking.patientName,
+    total: roundMoney(booking.total),
+    discountamount: roundMoney(booking.discountamount),
+    netAmount: roundMoney(booking.netAmount),
+    amountPaid: roundMoney(booking.amountPaid),
+    dueAmount: roundMoney(booking.dueAmount),
+    paymentStatus: booking.paymentStatus,
+    paymentTracked: Boolean(booking.paymentTracked),
+    paymentMode: booking.paymentMode || "",
+    payments: (booking.payments || []).map((p) => ({
+        _id: p._id,
+        amount: roundMoney(p.amount),
+        mode: p.mode,
+        note: p.note || "",
+        receivedAt: p.receivedAt,
+        receivedByName: p.receivedByName || "",
+    })),
+});
+
+/** GET /bookings/:bookingId/payments — payment history + live due for one booking. */
+const getBookingPaymentsController = asyncHandler(async (req, res) => {
+    const bookingId = String(req.params.bookingId || "").trim();
+    if (!bookingId) {
+        return res.status(400).json({ message: "bookingId is required" });
+    }
+
+    const booking = await newBooking.findOne(buildBookingAccessQuery(req, bookingId))
+        .select("bookingId patientName total discountamount netAmount amountPaid dueAmount paymentStatus paymentTracked paymentMode payments status")
+        .lean();
+
+    if (!booking) {
+        return res.status(404).json({ message: "Booking not found" });
+    }
+
+    // Legacy booking (created before payment tracking): show figures as if nothing recorded yet.
+    const view = booking.paymentTracked ? booking : { ...booking, ...computePaymentFields(booking) };
+    return res.status(200).json(new ApiResponse(200, serializeBookingPayment(view), "Payment details fetched"));
+});
+
+/** POST /bookings/:bookingId/payments — record a payment against the due amount. */
+const addBookingPaymentController = asyncHandler(async (req, res) => {
+    const bookingId = String(req.params.bookingId || "").trim();
+    const amount = roundMoney(req.body?.amount);
+    const { mode, note } = req.body || {};
+
+    if (!bookingId) {
+        return res.status(400).json({ message: "bookingId is required" });
+    }
+    if (!(amount > 0)) {
+        return res.status(400).json({ message: "Amount must be greater than 0" });
+    }
+
+    const booking = await newBooking.findOne(buildBookingAccessQuery(req, bookingId));
+    if (!booking) {
+        return res.status(404).json({ message: "Booking not found" });
+    }
+    if (isCancelledStatus(booking.status)) {
+        return res.status(400).json({ message: "Cancelled booking par payment record nahi ho sakta" });
+    }
+
+    const current = computePaymentFields(booking);
+    if (current.dueAmount <= 0) {
+        return res.status(400).json({ message: "Is booking ka koi due baaki nahi hai" });
+    }
+    if (amount > current.dueAmount) {
+        return res.status(400).json({ message: `Amount due (₹${current.dueAmount}) se zyada nahi ho sakta` });
+    }
+
+    booking.payments.push(buildPaymentEntry({ amount, mode, note, user: req.user }));
+    booking.paymentTracked = true;
+    if (!booking.paymentMode) booking.paymentMode = booking.payments[0]?.mode || "Cash";
+    Object.assign(booking, computePaymentFields(booking));
+    await booking.save();
+
+    if (req.user.role === "staff") {
+        await User.findByIdAndUpdate(req.user._id, {
+            $push: {
+                activities: {
+                    activityType: "other",
+                    details: {
+                        staffId: req.user._id,
+                        staffName: req.user.fullName,
+                        action: `${req.user.fullName} collected ₹${amount} for booking ${booking.bookingId}`,
+                        bookingName: booking.patientName,
+                        bookingId: booking.bookingId,
+                    },
+                    reference: { model: "Booking", id: booking._id },
+                    timestamp: new Date()
+                }
+            }
+        });
+    }
+
+    return res.status(200).json(new ApiResponse(200, serializeBookingPayment(booking), "Payment recorded successfully"));
+});
+
+/**
+ * GET /bookings/patient-lookup?phone=XXXXXXXXXX
+ * Repeat-patient helper for the booking page: last known details,
+ * visit count and outstanding dues for this phone number.
+ */
+const patientLookupController = asyncHandler(async (req, res) => {
+    const digits = String(req.query.phone || "").replace(/\D/g, "");
+    if (digits.length < 10) {
+        return res.status(400).json({ message: "Valid 10 digit phone required" });
+    }
+    const lastTen = digits.slice(-10);
+
+    const query = {
+        tenantId: req.user.tenantId._id,
+        patientPhone: { $regex: `${lastTen}$` },
+        status: { $nin: ["cancelled", "canceled", "Cancelled", "Canceled"] },
+    };
+    if (!canManageBookingsAcrossTenant(req)) {
+        query.createdBy = getEffectiveBookingUserId(req);
+    }
+
+    const bookings = await newBooking.find(query)
+        .select("bookingId patientName year gender patientPhone doctorName savedDoctorId createdAt netAmount dueAmount paymentTracked")
+        .sort({ createdAt: -1 })
+        .limit(50)
+        .lean();
+
+    if (!bookings.length) {
+        return res.status(200).json(new ApiResponse(200, { found: false }, "No previous visits"));
+    }
+
+    const latest = bookings[0];
+    const dueBookings = bookings.filter((b) => b.paymentTracked && Number(b.dueAmount) > 0);
+
+    return res.status(200).json(new ApiResponse(200, {
+        found: true,
+        visits: bookings.length,
+        lastVisitAt: latest.createdAt,
+        patient: {
+            patientName: latest.patientName || "",
+            year: latest.year || "",
+            gender: latest.gender || "",
+            patientPhone: latest.patientPhone || "",
+            doctorName: latest.doctorName || "",
+            savedDoctorId: latest.savedDoctorId || null,
+        },
+        outstandingDue: roundMoney(dueBookings.reduce((sum, b) => sum + Number(b.dueAmount || 0), 0)),
+        dueBookings: dueBookings.slice(0, 5).map((b) => ({
+            bookingId: b.bookingId,
+            dueAmount: roundMoney(b.dueAmount),
+            createdAt: b.createdAt,
+        })),
+    }, "Patient found"));
+});
+
 export {
-    canceledBookings,
+    getBookingPaymentsController,
+    addBookingPaymentController,
+    patientLookupController,
+canceledBookings,
     loadAllBooking,
     loadBooking,
     NewBookingcontroller,
