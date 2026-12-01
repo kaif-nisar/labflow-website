@@ -306,7 +306,8 @@ const offlinePdfGeneratorController = async (params) => {
         "";
     const cleanBgUrl = String(rawBg || "").trim().replace(/[\r\n\s]+/g, "");
 
-    const shouldDisableBackground = Boolean(disableBackgroundImage || checkBox);
+    const explicitWithLetterhead = Boolean(params?.withLetterhead);
+    const shouldDisableBackground = !explicitWithLetterhead && Boolean(disableBackgroundImage || checkBox);
     const effectiveBgUrl = shouldDisableBackground ? "" : cleanBgUrl;
 
     // Log the effective background URL details so failures are easy to diagnose.

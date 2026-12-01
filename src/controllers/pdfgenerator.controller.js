@@ -857,6 +857,10 @@ const getpdfcontroller = async (req, res) => {
             doctorsignDoc,
         });
 
+        const explicitWithLetterhead =
+            req.body?.withLetterhead === true || req.body?.withLetterhead === "true";
+        const suppressBgForDownload = Boolean(DownloadPdf) && !explicitWithLetterhead;
+
         const mergedValues = {
             pdfformat,
             ...resolvedPrefs,
@@ -866,7 +870,7 @@ const getpdfcontroller = async (req, res) => {
             cssContent: cssContent || gettingcustomization?.cssContent || "",
             header: header || gettingcustomization?.header || "",
             footer: footer || gettingcustomization?.footer || "",
-            backgroundImageUrl: (checkBox || DownloadPdf) ? "" : (backgroundImageUrl || gettingcustomization?.backgroundImageUrl || ""),
+            backgroundImageUrl: (checkBox || suppressBgForDownload) ? "" : (backgroundImageUrl || gettingcustomization?.backgroundImageUrl || ""),
             showlab: showlab ?? gettingcustomization?.showlab ?? false,
             showdoctorfirst: showdoctorfirst ?? gettingcustomization?.showdoctorfirst ?? true,
             showdoctorsecond: showdoctorsecond ?? gettingcustomization?.showdoctorsecond ?? true,
@@ -1335,6 +1339,10 @@ const getpdfcontrolleruser = async (req, res) => {
             customizationDoc: gettingcustomization,
         });
 
+        const explicitWithLetterhead =
+            req.body?.withLetterhead === true || req.body?.withLetterhead === "true";
+        const suppressBgForDownload = Boolean(DownloadPdf) && !explicitWithLetterhead;
+
         let mergedValues;
 
         if (isFormat5User && resolvedFormat5Prefs) {
@@ -1347,7 +1355,7 @@ const getpdfcontrolleruser = async (req, res) => {
                 cssContent: cssContent || gettingcustomization?.cssContent || "",
                 header: header || gettingcustomization?.header || "",
                 footer: footer || gettingcustomization?.footer || "",
-                backgroundImageUrl: (checkBox || DownloadPdf) ? "" : (backgroundImageUrl || gettingcustomization?.backgroundImageUrl || ""),
+                backgroundImageUrl: (checkBox || suppressBgForDownload) ? "" : (backgroundImageUrl || gettingcustomization?.backgroundImageUrl || ""),
                 showlab: showlab ?? gettingcustomization?.showlab ?? false,
                 showdoctorfirst: showdoctorfirst ?? gettingcustomization?.showdoctorfirst ?? true,
                 showdoctorsecond: showdoctorsecond ?? gettingcustomization?.showdoctorsecond ?? true,
@@ -1360,7 +1368,7 @@ const getpdfcontrolleruser = async (req, res) => {
                 explicitPrintSettingsSave: explicitUserSaved,
                 res,
             };
-        } else if (checkBox || DownloadPdf) {
+        } else if (checkBox || suppressBgForDownload) {
             // Define fallback logic to prioritize database values first
             mergedValues = {
                 pdfformat: resolvedPdfFormat,

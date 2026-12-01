@@ -134,6 +134,187 @@
                 color: #fbbf24;
                 font-weight: 700;
             }
+            .lf-lh-trigger {
+                display: inline-flex;
+                align-items: center;
+                gap: 6px;
+            }
+            .lf-lh-caret {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                opacity: 0.72;
+                margin-left: 1px;
+                transition: transform 110ms ease, opacity 110ms ease;
+            }
+            .lf-lh-trigger[aria-expanded="true"] .lf-lh-caret {
+                transform: rotate(180deg);
+                opacity: 1;
+            }
+            .lf-lh-popover {
+                position: fixed;
+                z-index: 10060;
+                width: 248px;
+                max-width: calc(100vw - 16px);
+                padding: 6px;
+                border-radius: 12px;
+                background: rgba(255, 255, 255, 0.98);
+                backdrop-filter: blur(12px);
+                -webkit-backdrop-filter: blur(12px);
+                border: 1px solid rgba(203, 213, 225, 0.95);
+                box-shadow: 0 14px 36px -6px rgba(15, 23, 42, 0.2), 0 4px 10px -2px rgba(15, 23, 42, 0.06);
+                font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+                opacity: 0;
+                transform: translateY(4px) scale(0.985);
+                transform-origin: bottom center;
+                pointer-events: none;
+                visibility: hidden;
+                transition: opacity 70ms ease, transform 70ms cubic-bezier(0.16, 1, 0.3, 1), visibility 0s linear 70ms;
+            }
+            .lf-lh-popover.is-open {
+                opacity: 1;
+                transform: translateY(0) scale(1);
+                pointer-events: auto;
+                visibility: visible;
+                transition: opacity 70ms ease, transform 70ms cubic-bezier(0.16, 1, 0.3, 1), visibility 0s linear 0s;
+            }
+            .lf-lh-pop-head {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                padding: 3px 8px 5px 8px;
+                font-size: 9.5px;
+                font-weight: 700;
+                letter-spacing: 0.07em;
+                text-transform: uppercase;
+                color: #64748b;
+                user-select: none;
+            }
+            .lf-lh-kbd-hint {
+                font-weight: 600;
+                letter-spacing: 0.02em;
+                color: #94a3b8;
+                text-transform: none;
+                font-size: 10px;
+            }
+            .lf-lh-options {
+                display: flex;
+                flex-direction: column;
+                gap: 4px;
+            }
+            .lf-lh-option {
+                width: 100%;
+                display: flex;
+                align-items: center;
+                gap: 9px;
+                padding: 8px 9px;
+                border-radius: 8px;
+                border: 1px solid transparent;
+                background: transparent;
+                text-align: left;
+                cursor: pointer;
+                color: #0f172a;
+                transition: background-color 60ms ease, border-color 60ms ease, box-shadow 60ms ease;
+                outline: none;
+            }
+            .lf-lh-option:hover,
+            .lf-lh-option.is-focused {
+                background: #f1f5f9;
+                border-color: #cbd5e1;
+            }
+            .lf-lh-option.is-default.is-focused,
+            .lf-lh-option[data-lh-mode="without"].is-focused {
+                background: #f0fdfa;
+                border-color: #0f766e;
+                box-shadow: 0 0 0 1px rgba(15, 118, 110, 0.14);
+            }
+            .lf-lh-option[data-lh-mode="with"]:hover,
+            .lf-lh-option[data-lh-mode="with"].is-focused {
+                background: #eff6ff;
+                border-color: #2563eb;
+                box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.12);
+            }
+            .lf-lh-opt-icon {
+                flex: 0 0 28px;
+                width: 28px;
+                height: 28px;
+                border-radius: 7px;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                background: #f1f5f9;
+                color: #334155;
+            }
+            .lf-lh-option[data-lh-mode="without"] .lf-lh-opt-icon {
+                background: #ccfbf1;
+                color: #0f766e;
+            }
+            .lf-lh-option[data-lh-mode="with"] .lf-lh-opt-icon {
+                background: #dbeafe;
+                color: #1d4ed8;
+            }
+            .lf-lh-opt-body {
+                flex: 1 1 auto;
+                min-width: 0;
+            }
+            .lf-lh-opt-title-row {
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                font-size: 12.5px;
+                font-weight: 700;
+                line-height: 1.25;
+                color: #0f172a;
+            }
+            .lf-lh-default-pill {
+                display: inline-flex;
+                align-items: center;
+                padding: 1px 5px;
+                border-radius: 999px;
+                font-size: 9.5px;
+                font-weight: 700;
+                background: #0f766e;
+                color: #ffffff;
+                letter-spacing: 0.02em;
+            }
+            .lf-lh-ready-dot {
+                display: none;
+                width: 6px;
+                height: 6px;
+                border-radius: 999px;
+                background: #10b981;
+                box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.2);
+                margin-left: auto;
+                flex-shrink: 0;
+            }
+            .lf-lh-option[data-ready="true"] .lf-lh-ready-dot {
+                display: inline-block;
+            }
+            .lf-lh-opt-sub {
+                margin-top: 1px;
+                font-size: 10.5px;
+                font-weight: 500;
+                color: #64748b;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+            .lf-lh-opt-key {
+                flex: 0 0 auto;
+                min-width: 18px;
+                height: 18px;
+                padding: 0 4px;
+                border-radius: 4px;
+                border: 1px solid #cbd5e1;
+                background: #ffffff;
+                color: #475569;
+                font-size: 10px;
+                font-weight: 700;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                line-height: 1;
+            }
         `;
 
         document.head.appendChild(style);
@@ -2137,6 +2318,289 @@
         return mod.applySignatureLayoutToContainer(containerEl, rawLayout, opts);
     }
 
+    /**
+     * Minimalist, zero-delay floating letterhead selector for PDF Open / Download triggers.
+     * Defaults to Without Letterhead; supports hover-reveal + 1-click choice, double-click fast-run,
+     * and keyboard shortcuts (Enter = default, 1 = Without, 2 = With, Esc = close).
+     */
+    function mountPdfLetterheadPicker({
+        triggerEl,
+        title = "PDF Mode",
+        onSelect,
+        hasLetterheadAvailable = null,
+        getReadyState = null,
+    } = {}) {
+        if (typeof document === "undefined" || !triggerEl || typeof onSelect !== "function") {
+            return null;
+        }
+        if (triggerEl.dataset.lhPickerBound === "true") {
+            return null;
+        }
+        triggerEl.dataset.lhPickerBound = "true";
+        ensureHelperStyles();
+
+        triggerEl.classList.add("lf-lh-trigger");
+        triggerEl.setAttribute("aria-haspopup", "menu");
+        triggerEl.setAttribute("aria-expanded", "false");
+        if (!triggerEl.querySelector(".lf-lh-caret")) {
+            const caret = document.createElement("span");
+            caret.className = "lf-lh-caret";
+            caret.setAttribute("aria-hidden", "true");
+            caret.innerHTML = `<svg width="10" height="10" viewBox="0 0 12 12" fill="none"><path d="M2.5 7.5L6 4L9.5 7.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+            triggerEl.appendChild(caret);
+        }
+
+        const popover = document.createElement("div");
+        popover.className = "lf-lh-popover";
+        popover.setAttribute("role", "menu");
+        popover.setAttribute("aria-label", title);
+        popover.innerHTML = `
+            <div class="lf-lh-pop-head">
+                <span>${String(title)}</span>
+                <span class="lf-lh-kbd-hint">1 / 2 · Enter</span>
+            </div>
+            <div class="lf-lh-options">
+                <button type="button" class="lf-lh-option is-default is-focused" role="menuitemradio" aria-checked="true" data-lh-mode="without">
+                    <span class="lf-lh-opt-icon" aria-hidden="true">
+                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M4 1.5h5.5L13 5v9.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-12a1 1 0 0 1 1-1Z" stroke="currentColor" stroke-width="1.4"/><path d="M9.5 1.5V5H13" stroke="currentColor" stroke-width="1.4"/></svg>
+                    </span>
+                    <span class="lf-lh-opt-body">
+                        <span class="lf-lh-opt-title-row">
+                            <span>Without Letterhead</span>
+                            <span class="lf-lh-default-pill">Default</span>
+                            <span class="lf-lh-ready-dot" title="Pre-rendered & instant"></span>
+                        </span>
+                        <span class="lf-lh-opt-sub" data-lh-sub="without">Plain sheet · Instant open</span>
+                    </span>
+                    <span class="lf-lh-opt-key" aria-hidden="true">↵</span>
+                </button>
+                <button type="button" class="lf-lh-option" role="menuitemradio" aria-checked="false" data-lh-mode="with">
+                    <span class="lf-lh-opt-icon" aria-hidden="true">
+                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M3.5 1.5h9a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1Z" stroke="currentColor" stroke-width="1.4"/><path d="M5 4.5h6M5 7.5h6M5 10.5h3.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+                    </span>
+                    <span class="lf-lh-opt-body">
+                        <span class="lf-lh-opt-title-row">
+                            <span>With Letterhead</span>
+                            <span class="lf-lh-ready-dot" title="Pre-rendered & instant"></span>
+                        </span>
+                        <span class="lf-lh-opt-sub" data-lh-sub="with">Includes clinic template</span>
+                    </span>
+                    <span class="lf-lh-opt-key" aria-hidden="true">2</span>
+                </button>
+            </div>
+        `;
+        document.body.appendChild(popover);
+
+        const optWithout = popover.querySelector('[data-lh-mode="without"]');
+        const optWith = popover.querySelector('[data-lh-mode="with"]');
+        const subWithout = popover.querySelector('[data-lh-sub="without"]');
+        const subWith = popover.querySelector('[data-lh-sub="with"]');
+        const hoverHost = triggerEl.closest(".downloadDiv") || triggerEl;
+
+        let isOpen = false;
+        let activeMode = "without";
+        let openTimestamp = 0;
+        let openReason = "";
+        let hoverOpenTimer = null;
+        let hoverCloseTimer = null;
+
+        const syncMetadata = () => {
+            const ready = typeof getReadyState === "function" ? (getReadyState() || {}) : {};
+            const hasTemplate = typeof hasLetterheadAvailable === "function" ? hasLetterheadAvailable() : true;
+            if (optWithout) optWithout.dataset.ready = ready.without ? "true" : "false";
+            if (optWith) optWith.dataset.ready = ready.with ? "true" : "false";
+            if (subWithout) {
+                subWithout.textContent = ready.without ? "Instant · Ready now" : "Plain sheet · Default";
+            }
+            if (subWith) {
+                if (ready.with) {
+                    subWith.textContent = "Instant · Clinic letterhead ready";
+                } else if (hasTemplate === false) {
+                    subWith.textContent = "No template uploaded (server fallback)";
+                } else {
+                    subWith.textContent = "Includes clinic letterhead template";
+                }
+            }
+        };
+
+        const setFocusedMode = (mode) => {
+            activeMode = mode === "with" ? "with" : "without";
+            if (optWithout) {
+                optWithout.classList.toggle("is-focused", activeMode === "without");
+                optWithout.setAttribute("aria-checked", activeMode === "without" ? "true" : "false");
+            }
+            if (optWith) {
+                optWith.classList.toggle("is-focused", activeMode === "with");
+                optWith.setAttribute("aria-checked", activeMode === "with" ? "true" : "false");
+            }
+        };
+
+        const positionPopover = () => {
+            const rect = triggerEl.getBoundingClientRect();
+            const popRect = popover.getBoundingClientRect();
+            const width = popRect.width || 248;
+            const height = popRect.height || 138;
+            const margin = 8;
+
+            let left = rect.left + (rect.width - width) / 2;
+            left = Math.max(margin, Math.min(window.innerWidth - width - margin, left));
+
+            let top = rect.top - height - 8;
+            if (top < margin) {
+                top = Math.min(window.innerHeight - height - margin, rect.bottom + 8);
+            }
+            popover.style.left = `${Math.round(left)}px`;
+            popover.style.top = `${Math.round(top)}px`;
+        };
+
+        const open = (reason = "click") => {
+            if (triggerEl.disabled) return;
+            clearTimeout(hoverCloseTimer);
+            syncMetadata();
+            setFocusedMode("without");
+            if (!isOpen) {
+                isOpen = true;
+                openTimestamp = Date.now();
+                openReason = reason;
+                popover.classList.add("is-open");
+                triggerEl.setAttribute("aria-expanded", "true");
+            }
+            positionPopover();
+        };
+
+        const close = () => {
+            clearTimeout(hoverOpenTimer);
+            clearTimeout(hoverCloseTimer);
+            if (!isOpen) return;
+            isOpen = false;
+            openReason = "";
+            popover.classList.remove("is-open");
+            triggerEl.setAttribute("aria-expanded", "false");
+        };
+
+        const executeChoice = (mode, sourceEvent = null) => {
+            const withLetterhead = mode === "with";
+            close();
+            if (triggerEl.disabled) return;
+            onSelect({ withLetterhead, mode: withLetterhead ? "with" : "without", event: sourceEvent });
+        };
+
+        triggerEl.addEventListener("click", (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (triggerEl.disabled) return;
+
+            if (!isOpen) {
+                open("click");
+                return;
+            }
+
+            const elapsed = Date.now() - openTimestamp;
+            if (openReason === "click" || elapsed >= 260) {
+                executeChoice(activeMode, event);
+            } else {
+                openReason = "click";
+            }
+        });
+
+        optWithout?.addEventListener("click", (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            executeChoice("without", event);
+        });
+
+        optWith?.addEventListener("click", (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            executeChoice("with", event);
+        });
+
+        optWithout?.addEventListener("mouseenter", () => setFocusedMode("without"));
+        optWith?.addEventListener("mouseenter", () => setFocusedMode("with"));
+
+        const scheduleHoverOpen = (event) => {
+            if (event?.pointerType && event.pointerType !== "mouse") return;
+            if (triggerEl.disabled) return;
+            clearTimeout(hoverCloseTimer);
+            if (isOpen) {
+                syncMetadata();
+                return;
+            }
+            clearTimeout(hoverOpenTimer);
+            hoverOpenTimer = setTimeout(() => {
+                open("hover");
+            }, 130);
+        };
+
+        const scheduleHoverClose = (event) => {
+            if (event?.pointerType && event.pointerType !== "mouse") return;
+            clearTimeout(hoverOpenTimer);
+            if (!isOpen) return;
+            hoverCloseTimer = setTimeout(() => {
+                close();
+            }, 160);
+        };
+
+        hoverHost.addEventListener("pointerenter", scheduleHoverOpen);
+        hoverHost.addEventListener("pointerleave", scheduleHoverClose);
+        popover.addEventListener("pointerenter", () => clearTimeout(hoverCloseTimer));
+        popover.addEventListener("pointerleave", scheduleHoverClose);
+
+        const handleDocClick = (event) => {
+            if (!isOpen) return;
+            const target = event.target;
+            if (target instanceof Node && (popover.contains(target) || hoverHost.contains(target))) {
+                return;
+            }
+            close();
+        };
+
+        const handleKeyDown = (event) => {
+            if (!isOpen) return;
+            if (event.key === "Escape") {
+                event.preventDefault();
+                close();
+                triggerEl.focus();
+            } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                event.preventDefault();
+                setFocusedMode(activeMode === "without" ? "with" : "without");
+            } else if (event.key === "1") {
+                event.preventDefault();
+                executeChoice("without", event);
+            } else if (event.key === "2") {
+                event.preventDefault();
+                executeChoice("with", event);
+            } else if (event.key === "Enter" && !isEditableKeyboardTarget(event.target)) {
+                event.preventDefault();
+                event.stopPropagation();
+                executeChoice(activeMode, event);
+            }
+        };
+
+        const handleViewportChange = () => {
+            if (isOpen) positionPopover();
+        };
+
+        document.addEventListener("click", handleDocClick);
+        document.addEventListener("keydown", handleKeyDown, true);
+        window.addEventListener("resize", handleViewportChange);
+        window.addEventListener("scroll", handleViewportChange, true);
+
+        return {
+            open,
+            close,
+            refresh: syncMetadata,
+            destroy: () => {
+                close();
+                document.removeEventListener("click", handleDocClick);
+                document.removeEventListener("keydown", handleKeyDown, true);
+                window.removeEventListener("resize", handleViewportChange);
+                window.removeEventListener("scroll", handleViewportChange, true);
+                popover.remove();
+            },
+        };
+    }
+
     window.ReportActionHelpers = {
         normalizeCounters,
         normalizeActionHistory,
@@ -2169,5 +2633,6 @@
         loadSignatureLayoutEngine,
         applySignatureLayoutToFooterContainer,
         loadPanelMethodInstrumentHelpers,
+        mountPdfLetterheadPicker,
     };
 })();

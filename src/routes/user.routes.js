@@ -19,6 +19,7 @@ import {
   updateAdminById,
   getTenantById,
   getUserMonitoringDashboard,
+  getUserManagementDirectory,
   // updateTenantStatus,
   // deleteTenant,
   // createAdminForTenant,
@@ -385,6 +386,7 @@ router.put("/update-model/:tenantId", verifySuperAdmin, authorizeRoles(["superAd
 // router.get("/dashboard", verifySuperAdmin, getDashboardStats);
 router.get("/get-all-models", verifySuperAdmin, authorizeRoles(["superAdmin", "staff"]), checkStaffPermission("canManageUsers"), getAllModels);
 router.get("/user-monitoring", verifySuperAdmin, authorizeRoles(["superAdmin", "staff"]), checkStaffPermission("canManageUsers"), getUserMonitoringDashboard);
+router.get("/user-directory", verifySuperAdmin, authorizeRoles(["superAdmin", "staff"]), checkStaffPermission("canManageUsers"), getUserManagementDirectory);
 router.post("/assign-models", verifySuperAdmin, authorizeRoles(["superAdmin", "staff"]), checkStaffPermission("canManageTest"), assignModelsToFranchisee);
 router.get("/staff", verifySuperAdmin, allStaff);
 router.get("/staff/activities", verifySuperAdmin, authorizeRoles(["superAdmin", "staff"]), checkStaffPermission("canManageUsers"), staffActivity);

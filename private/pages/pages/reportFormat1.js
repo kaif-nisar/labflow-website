@@ -250,6 +250,9 @@
     let prefetchedViewBlob = null;
     let prefetchedViewBlobUrl = null;
     let prefetchedPayloadKey = "";
+    let prewarmWithLetterheadInFlight = false;
+    let prefetchedWithLetterheadBlob = null;
+    let prefetchedWithLetterheadBlobUrl = null;
     let activeSendPdfBlobUrl = null;
     let activeSendPdfBlob = null;
     let doctorsSignCache = null;

@@ -805,6 +805,24 @@ const getAllTenants = asyncHandler(async (req, res) => {
     .json(new ApiResponse(200, tenants, "Tenants fetched successfully"));
 });
 
+// Safe user directory for the super-admin user-management page.
+const getUserManagementDirectory = asyncHandler(async (req, res) => {
+  const users = await User.find({ role: { $ne: "superAdmin" } })
+    .select("-password -refreshToken -refreshTokenHashes -active_sessions -bookingLedger -commissionLedger -activities -withdrawalRequests -upiScreenshots -resetPasswordToken -resetPasswordExpires")
+    .populate({ path: "tenantId", select: "name code modelType status subscriptionPlan" })
+    .sort({ createdAt: -1 });
+
+  return res.status(200).json(new ApiResponse(200, {
+    currentUser: {
+      _id: req.user._id,
+      fullName: req.user.fullName,
+      username: req.user.username,
+      role: req.user.role,
+    },
+    users,
+  }, "User directory fetched successfully"));
+});
+
 // Get tenant by ID
 const getTenantById = asyncHandler(async (req, res) => {
   const { tenantId } = req.params;
@@ -1495,6 +1513,7 @@ export {
   getAllTenants,
   getTenantById,
   getUserMonitoringDashboard,
+  getUserManagementDirectory,
   updateTenantSubscription,
   deactivateTenant,
   addSuperStaff,
