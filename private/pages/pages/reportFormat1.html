@@ -23,12 +23,14 @@
         #reportFormat1Root {
             position: relative;
             isolation: isolate;
-            background: #e2e8f0;
+            color-scheme: light;
+            color: #0f172a;
+            background: #ffffff;
             min-height: 100vh;
-            padding: 16px 16px 84px;
+            padding: 0 0 84px;
             --rf1-font-family: 'Segoe UI', Arial, Helvetica, sans-serif;
             --rf1-body-font-size: 13px;
-            --rf1-row-pad-y: 6.5px;
+            --rf1-row-pad-y: 2.9px;
         }
 
         .page-boot-loader {
@@ -287,12 +289,12 @@
             width: 100%;
             max-width: 960px;
             height: auto;
-            margin: 4px auto 1rem auto;
+            margin: 0 auto 1rem auto;
             background-color: #ffffff;
             padding: 28px 34px 36px;
-            border: 1px solid #cbd5e1;
-            border-radius: 6px;
-            box-shadow: 0 12px 34px rgba(15, 23, 42, 0.12);
+            border: none;
+            border-radius: 0;
+            box-shadow: none;
             font-family: var(--rf1-font-family, 'Segoe UI', Arial, Helvetica, sans-serif);
             color: #0f172a;
             overflow: visible;
@@ -341,18 +343,34 @@
         .report-details-innerDiv2 .qr-div,
         .report-details-innerDiv2 .qr-div * {
             font-size: 10px !important;
-            line-height: 1.35 !important;
+            line-height: 1.22 !important;
         }
 
+        /* Patient details = one label/value grid: the label column is as wide as the longest
+           label ("Investigations:") in whatever font is chosen, so every value starts on one
+           line with a fixed 10px gap and labels can never run into their values. */
         .format1left2 {
             flex: 1.4 1 0;
             min-width: 0;
             width: auto;
-            padding: 9px 13px;
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            gap: 3.5px;
+            padding: 5px 12px;
+            display: grid;
+            grid-template-columns: max-content minmax(0, 1fr);
+            column-gap: 10px;
+            row-gap: 1.5px;
+            align-items: baseline;
+            align-content: center;
+        }
+
+        .format1left2 > .format1-infor-div,
+        .format1left2 > .rf1-header-invest {
+            display: contents;
+        }
+
+        .format1left2 .format1-tags,
+        .format1left2 .rf1-invest-label {
+            width: auto;
+            min-width: 0;
         }
 
         .format1-right2 {
@@ -362,12 +380,28 @@
             flex: 0.9 0 240px;
             max-width: 44%;
             border-left: 1px solid #cbd5e1;
-            padding: 9px 13px;
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            gap: 3px;
+            padding: 5px 12px;
+            display: grid;
+            grid-template-columns: max-content minmax(0, 1fr);
+            column-gap: 10px;
+            row-gap: 1.5px;
+            align-items: baseline;
+            align-content: center;
             background: #ffffff;
+        }
+
+        /* Timestamp rows share one label column (fixed 10px gap in any font) */
+        .format1-right2 > .format1-registered-div2 {
+            display: contents;
+        }
+
+        .format1-right2 > :not(.format1-registered-div2) {
+            grid-column: 1 / -1;
+        }
+
+        .format1-right2 .format1-registeration-tag2 {
+            width: auto;
+            min-width: 0;
         }
 
         .rf1-header-invest {
@@ -375,8 +409,8 @@
             display: flex;
             align-items: flex-start;
             gap: 6px;
-            padding-top: 4px;
-            margin-top: 2px;
+            padding-top: 3px;
+            margin-top: 1px;
             border-top: 1px dashed #cbd5e1;
         }
 
@@ -403,8 +437,8 @@
             align-items: center;
             justify-content: space-between;
             gap: 8px;
-            padding-bottom: 5px;
-            margin-bottom: 2px;
+            padding-bottom: 3px;
+            margin-bottom: 1px;
             border-bottom: 1px dashed #cbd5e1;
         }
 
@@ -469,8 +503,8 @@
 
         #barcodeImage {
             display: block;
-            width: 118px;
-            height: 24px;
+            width: 112px;
+            height: 20px;
             object-fit: fill;
             margin: 0;
             background: transparent;
@@ -502,7 +536,8 @@
             font-weight: 700;
             text-transform: uppercase;
             letter-spacing: 0.04em;
-            padding: 7px 10px;
+            line-height: 1.2;
+            padding: 5px 10px;
             border-top: 1.5px solid #334155;
             border-bottom: 1.5px solid #334155;
             text-align: left;
@@ -517,10 +552,12 @@
             vertical-align: middle;
         }
 
+        /* Column plan (mirrors src/utils/pdfFormat1Helpers.js): Result is narrower because the
+           H/L chip now sits beside the value; Ref is wider and centred as one block. */
         table.test-table th.col-test,
         table.test-table th:nth-child(2),
         table.test-table td.test-name {
-            width: 37%;
+            width: 36%;
             text-align: left;
             word-wrap: break-word;
             overflow-wrap: break-word;
@@ -530,7 +567,7 @@
         table.test-table th.col-val,
         table.test-table th:nth-child(3),
         table.test-table td.high-low {
-            width: 22%;
+            width: 20%;
             text-align: left;
             padding-left: 10px !important;
         }
@@ -547,11 +584,31 @@
         table.test-table th:nth-child(5),
         table.test-table td.reference-cell,
         table.test-table td:nth-child(5) {
-            width: 27%;
+            width: 30%;
+            text-align: left;
+            word-break: break-word;
+        }
+
+        table.test-table thead th.col-ref {
+            text-align: center;
+        }
+
+        table.test-table td.reference-cell {
+            white-space: pre-line;
+        }
+
+        /* --rf1-ref-pad is measured per table (alignRf1ReferenceColumns) so the whole
+           column reads centred while every line starts on one common left edge. */
+        .container2 table.test-table tbody td.reference-cell {
+            padding-left: var(--rf1-ref-pad, 10px);
+        }
+
+        .rf1-ref-text {
+            display: inline-block;
+            vertical-align: top;
+            max-width: 100%;
             text-align: left;
             white-space: pre-line;
-            word-break: break-word;
-            line-height: 1.35;
         }
 
         .unit i,
@@ -604,6 +661,8 @@
             border: none;
             border-radius: 5px;
             cursor: pointer;
+            color: #1e293b;
+            background-color: #f1f5f9;
             display: flex;
             align-items: center;
             gap: 5px;
@@ -703,6 +762,14 @@
             color: rgba(255, 0, 0, 0.7);
         }
 
+        #viewPDFLetterhead {
+            background-color: #fff4e5;
+        }
+
+        #viewPDFLetterhead i {
+            color: #c2410c;
+        }
+
         #downloadPDF i {
             color: rgba(255, 0, 0, 0.7);
         }
@@ -799,21 +866,33 @@
             display: none;
             position: fixed;
             z-index: 500;
-            top: 0%;
-            width: 80%;
+            inset: 0;
+            width: 100%;
             height: 100vh;
+            padding: 2vh 16px;
             background-color: rgba(0, 0, 0, 0.5);
-            overflow-y: scroll;
+            overflow: hidden;
         }
 
         .popup-content {
-            margin: auto;
-            margin-top: 10rem;
+            margin: 0 auto;
             background: white;
+            color: #0f172a;
             width: 100%;
-            padding: 20px;
+            max-width: 1100px;
+            height: 96vh;
+            display: flex;
+            flex-direction: column;
+            padding: 14px 18px;
             border-radius: 10px;
             box-shadow: 0px 4px 8px rgba(0, 0, 0, 0.2);
+        }
+
+        .popup-content > .popup-header,
+        .popup-content > .share-mode-hint,
+        .popup-content > .input-container,
+        .popup-content > .email-status-message {
+            flex: 0 0 auto;
         }
 
         .close-button {
@@ -826,7 +905,7 @@
             display: flex;
             justify-content: space-between;
             gap: 10px;
-            margin-bottom: 20px;
+            margin-bottom: 10px;
         }
 
         .popup-header button:not(.share-mode-button) {
@@ -919,8 +998,8 @@
         }
 
         .share-mode-hint {
-            margin: 0 0 14px;
-            padding: 12px 14px;
+            margin: 0 0 8px;
+            padding: 8px 12px;
             border-radius: 12px;
             background: linear-gradient(135deg, rgba(240, 249, 255, 0.92) 0%, rgba(236, 253, 245, 0.94) 100%);
             border: 1px solid rgba(148, 163, 184, 0.2);
@@ -932,13 +1011,15 @@
 
         .pdf-viewer {
             width: 100%;
-            height: 600px;
+            flex: 1 1 auto;
+            min-height: 420px;
+            height: auto;
             border: 1px solid #ddd;
             border-radius: 5px;
         }
 
         .input-container {
-            margin: 20px 0px 14px;
+            margin: 6px 0px 10px;
             display: flex;
             gap: 10px;
             align-items: center;
@@ -1016,8 +1097,8 @@
         }
 
         #qrimg {
-            width: 58px;
-            height: 58px;
+            width: 52px;
+            height: 52px;
             object-fit: contain;
             display: block;
             background: #ffffff;
@@ -1046,37 +1127,53 @@
             text-transform: uppercase;
         }
 
+        /* Patient name is the anchor of the header: a touch larger, heavier and deep navy */
+        .report-details-innerDiv2 .format1left2 .rf1-patient-name {
+            font-size: 11px !important;
+            font-weight: 800 !important;
+            color: #0b1f3a;
+            letter-spacing: 0.02em;
+        }
+
         .sign {
             display: none !important;
         }
 
         .section {
-            margin-bottom: 14px;
+            margin-bottom: 10px;
         }
 
+        /* Compact title block: department band + panel strip joined into one unit,
+           sitting directly on the table header (mirrors src/utils/pdfFormat1Helpers.js). */
         .headings {
             display: flex;
             flex-direction: column;
-            gap: 6px;
-            margin: 0 0 6px 0;
+            gap: 0;
+            margin: 0;
             width: 100%;
             text-align: center;
+            break-inside: avoid;
+            page-break-inside: avoid;
+            break-after: avoid;
+            page-break-after: avoid;
         }
 
         .category-heading {
             position: relative;
             width: 100%;
             margin: 0;
-            padding: 5px 32px;
-            background: #eff4fa;
-            border-top: 1.5px solid #1e3a5f;
-            border-bottom: 1px solid #cbd5e1;
-            border-radius: 3px;
+            padding: 3px 32px;
+            background: #eef3f9;
+            border: 0;
+            border-top: 2px solid #1e3a5f;
+            border-bottom: 1px solid #d5deea;
+            border-radius: 3px 3px 0 0;
             color: #1e3a5f;
-            font-size: calc(var(--rf1-body-font-size, 13px) + 2px);
+            font-size: calc(var(--rf1-body-font-size, 13px) + 1.5px);
+            line-height: 1.25;
             font-weight: 700;
             text-transform: uppercase;
-            letter-spacing: 0.08em;
+            letter-spacing: 0.1em;
             text-align: center;
         }
 
@@ -1084,17 +1181,25 @@
             position: relative;
             width: 100%;
             margin: 0;
-            padding: 4px 32px;
-            background: #f8fafc;
-            border: 1px solid #e2e8f0;
-            border-bottom: 1.5px solid #0f766e;
-            border-radius: 3px;
+            padding: 2px 32px 2.5px;
+            background: #fafbfd;
+            border: 0;
+            border-radius: 0;
             color: #0f766e;
-            font-size: calc(var(--rf1-body-font-size, 13px) + 0.5px);
+            font-size: calc(var(--rf1-body-font-size, 13px) + 0.3px);
+            line-height: 1.25;
             font-weight: 700;
             text-transform: uppercase;
-            letter-spacing: 0.05em;
+            letter-spacing: 0.06em;
             text-align: center;
+        }
+
+        /* Panel strip shown without a department band above it */
+        .headings > .table-heading:first-child,
+        .headings > .category-heading[style*="display: none"] + .table-heading,
+        .headings > .category-heading[style*="display:none"] + .table-heading {
+            border-top: 1px solid #e2e8f0;
+            border-radius: 3px 3px 0 0;
         }
 
         .headings .delete-btn {
@@ -1128,15 +1233,16 @@
         }
 
         .delete-btn i {
-            font-size: 1.1rem;
+            font-size: 0.95rem;
             padding-left: 0.25rem;
         }
 
+        /* Every cell centred vertically in its row (single-line cells sit mid-height beside multi-line ranges) */
         table.test-table tbody td {
             font-size: var(--rf1-body-font-size, 13px);
-            padding: var(--rf1-row-pad-y, 6.5px) 10px;
-            line-height: 1.38;
-            vertical-align: top;
+            padding: var(--rf1-row-pad-y, 2.9px) 10px;
+            line-height: 1.25;
+            vertical-align: middle;
             border-bottom: 1px solid #edf2f7;
             color: #1e293b;
             word-wrap: break-word;
@@ -1164,10 +1270,15 @@
             font-weight: 400;
         }
 
+        /* Group title hugs its parameters (no divider under it) */
         .multi-parameter-heading-row td {
-            padding-top: 8px !important;
-            padding-bottom: 4px !important;
+            padding-top: calc(var(--rf1-row-pad-y, 2.9px) + 2px) !important;
+            padding-bottom: 1px !important;
             background: #fafcfe;
+        }
+
+        table.test-table tbody tr.multi-parameter-heading-row > td {
+            border-bottom-color: transparent;
         }
 
         td.multi-parameter-heading-cell {
@@ -1180,7 +1291,7 @@
             color: #0f172a;
             text-decoration: none;
             border-bottom: 1px solid #cbd5e1;
-            padding-bottom: 1px;
+            padding-bottom: 0;
         }
 
         td.remark-row,
@@ -1241,28 +1352,30 @@
             overflow: visible;
         }
 
+        /* Result value with its H/L chip directly beside it */
         .rf1-result-wrap {
-            display: grid;
-            grid-template-columns: minmax(0, 1fr) 26px;
-            align-items: center;
-            column-gap: 6px;
-            width: 100% !important;
-            max-width: 150px;
+            display: inline-flex;
+            align-items: baseline;
+            gap: 5px;
+            width: auto !important;
+            max-width: 100%;
+            vertical-align: baseline;
         }
 
+        /* --rf1-val-w = widest flagged value (measured), so every H/L chip lands on one vertical line */
         .rf1-result-wrap .result-value {
-            display: block;
+            display: inline-block;
+            min-width: var(--rf1-val-w, 0px);
             text-align: left;
             word-break: break-word;
-            overflow-wrap: break-word;
+            overflow-wrap: anywhere;
         }
 
         .rf1-result-wrap .HL {
-            width: 24px !important;
-            min-width: 24px !important;
+            width: auto !important;
+            min-width: 0 !important;
             display: inline-flex !important;
-            align-items: center;
-            justify-content: center;
+            align-self: center;
             margin: 0 !important;
         }
 
@@ -1270,12 +1383,19 @@
             margin-right: 0 !important;
         }
 
-        .labInchargeDiv {
-            display: none;
+        /* Method / Instrument line tucked directly under its test */
+        .container2 table.test-table tbody tr:has(+ tr > td.details-row) > td {
+            border-bottom-color: transparent;
+            padding-bottom: 0.5px;
         }
 
-        #investDiv {
-            display: flex;
+        /* Method and Instrument stack one under the other */
+        .details-row .documented-content > .methods {
+            display: block;
+        }
+
+        .labInchargeDiv {
+            display: none;
         }
 
         .signed-off-div {
@@ -1284,9 +1404,9 @@
             margin: 14px auto 76px auto;
             background: #ffffff;
             padding: 10px 34px;
-            border: 1px solid #cbd5e1;
-            border-radius: 6px;
-            box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
+            border: none;
+            border-radius: 0;
+            box-shadow: none;
         }
 
         .container2 {
@@ -1336,9 +1456,9 @@
 
         .click.qr-div {
             position: static;
-            flex: 0 0 92px;
+            flex: 0 0 88px;
             border-left: 1px solid #cbd5e1;
-            padding: 6px 8px;
+            padding: 4px 6px;
             display: flex;
             flex-direction: column;
             align-items: center;
@@ -1375,6 +1495,14 @@
             flex-direction: column;
             align-items: center;
             color: #475569;
+        }
+
+        .report-details-innerDiv2 .qr-div .branding,
+        .report-details-innerDiv2 .qr-div .branding * {
+            font-size: 7px !important;
+            line-height: 1.2 !important;
+            white-space: nowrap;
+            letter-spacing: 0;
         }
 
         .fixedheightdiv {
@@ -1479,24 +1607,30 @@
             text-decoration: underline;
         }
 
-        td[colspan="4"]:not(.remark-row):not(.notes):not(.advice):not(.remarks):not(.interpretation-cell) {
+        td[colspan="4"]:not(.remark-row):not(.notes):not(.advice):not(.remarks):not(.interpretation-cell):not(.details-row) {
             vertical-align: top;
             padding: 0 !important;
         }
 
-        .details-row {
-            padding: 3px 10px 6px 10px !important;
+        table.test-table tbody td.details-row {
+            padding: 0 10px max(1.5px, var(--rf1-row-pad-y, 2.9px)) 10px !important;
+            vertical-align: top;
+            line-height: 1.2;
             font-size: calc(var(--rf1-body-font-size, 13px) - 0.5px);
         }
 
         .details-row .documented-content {
-            padding-left: 12px;
+            padding-left: 0;
             background: transparent;
+        }
+
+        .details-row .documented-content p {
+            margin: 0;
         }
 
         .details-row .methods,
         .details-row .methods * {
-            margin: 1px 0;
+            margin: 0;
             color: #64748b;
             font-size: max(6px, calc(var(--rf1-body-font-size, 13px) - 4px)) !important;
             font-style: italic;
@@ -1574,7 +1708,8 @@
             }
 
             .popup-content {
-                width: 40rem;
+                width: 100%;
+                padding: 10px 12px;
             }
 
             .popup-header {
@@ -1657,14 +1792,14 @@
             }
 
             .section {
-                margin-bottom: 12px !important;
+                margin-bottom: 10px !important;
             }
 
             .headings {
                 display: flex !important;
                 flex-direction: column !important;
-                gap: 6px !important;
-                margin: 0 0 6px 0 !important;
+                gap: 0 !important;
+                margin: 0 !important;
                 text-align: center !important;
                 width: 100% !important;
             }
@@ -1685,6 +1820,858 @@
                 margin: 0 !important;
                 width: 100% !important;
                 display: block !important;
+            }
+        }
+    </style>
+
+    <!--
+        Screen-only responsive layer (phones / tablets).
+        Deliberately kept OUT of #stying: #stying is shipped to the PDF engine as
+        `cssContent`, this block never is. Every rule is scoped to #reportFormat1Root
+        and `screen` media and only changes presentation (no DOM changes), so the
+        HTML captured for the PDF (.report-details / .container2 / .signed-off-div)
+        stays byte-for-byte identical to what a laptop produces.
+    -->
+    <style id="rf1ResponsiveStyles">
+        /* Off-screen clone used to measure the header at desktop width for the PDF
+           top margin (see measureDesktopHeaderHeight in reportFormat1.js).
+           Forces the desktop header layout whatever the viewport is. */
+        .rf1-measure-host .report-details-innerDiv2 {
+            flex-wrap: nowrap !important;
+        }
+
+        .rf1-measure-host .format1-right2 {
+            flex: 0.9 0 240px !important;
+            border-left: 1px solid #cbd5e1 !important;
+            border-top: 0 !important;
+        }
+
+        .rf1-measure-host .click.qr-div {
+            flex: 0 0 92px !important;
+            border-top: 0 !important;
+        }
+
+        /* ═══════════════ Tablets & phones (≤ 956px) ═══════════════ */
+        @media screen and (max-width: 956px) {
+            #reportFormat1Root {
+                padding: 0 0 calc(84px + env(safe-area-inset-bottom, 0px));
+                overflow-x: clip;
+            }
+
+            #reportFormat1Root .container-format1 {
+                max-width: 100%;
+            }
+
+            /* ── Bottom action dock → native-style toolbar ── */
+            #reportFormat1Root .download-pdf-div {
+                left: 0;
+                right: 0;
+                bottom: 0;
+                width: auto;
+                margin: 0;
+                display: flex;
+                flex-wrap: nowrap;
+                align-items: stretch;
+                gap: 4px;
+                padding: 6px max(8px, env(safe-area-inset-right, 0px)) calc(6px + env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px));
+                overflow-x: auto;
+                overflow-y: hidden;
+                overscroll-behavior-x: contain;
+                -webkit-overflow-scrolling: touch;
+                scroll-snap-type: x proximity;
+                scrollbar-width: none;
+                background: rgba(255, 255, 255, 0.97);
+                -webkit-backdrop-filter: saturate(180%) blur(14px);
+                backdrop-filter: saturate(180%) blur(14px);
+                border-top: 1px solid #e2e8f0;
+                box-shadow: 0 -8px 24px rgba(15, 23, 42, 0.08);
+            }
+
+            #reportFormat1Root .download-pdf-div::-webkit-scrollbar {
+                display: none;
+            }
+
+            #reportFormat1Root .download-pdf-div .downloadDiv {
+                flex: 1 0 auto;
+                margin: 0;
+                overflow: visible;
+                border-radius: 12px;
+                scroll-snap-align: start;
+            }
+
+            /* Wrappers whose button is hidden until sign-off take no space */
+            #reportFormat1Root .download-pdf-div .downloadDiv:has(> button.sign),
+            #reportFormat1Root .download-pdf-div .downloadDiv:has(> a > button.sign) {
+                display: none;
+            }
+
+            #reportFormat1Root .download-pdf-div .downloadDiv > a {
+                display: block;
+                height: 100%;
+                text-decoration: none;
+            }
+
+            #reportFormat1Root .download-pdf-div .downloadDiv button {
+                width: 100%;
+                height: 100%;
+                min-width: 64px;
+                min-height: 54px;
+                flex-direction: column;
+                justify-content: center;
+                align-items: center;
+                gap: 4px;
+                padding: 7px 8px 6px;
+                border-radius: 12px;
+                background-color: transparent;
+                box-shadow: none;
+                color: #334155;
+                font-size: 10.5px;
+                font-weight: 600;
+                line-height: 1.15;
+                letter-spacing: 0.01em;
+                -webkit-tap-highlight-color: transparent;
+                touch-action: manipulation;
+            }
+
+            #reportFormat1Root .download-pdf-div .downloadDiv button i {
+                font-size: 18px;
+                line-height: 1;
+                margin: 0;
+            }
+
+            #reportFormat1Root .download-pdf-div .downloadDiv button > i + span {
+                display: block;
+                max-width: 78px;
+                white-space: normal;
+                text-align: center;
+                overflow-wrap: anywhere;
+            }
+
+            #reportFormat1Root .download-pdf-div .downloadDiv button .lf-lh-caret {
+                display: none !important;
+            }
+
+            #reportFormat1Root .download-pdf-div .downloadDiv button .button-count-badge {
+                position: absolute;
+                top: 3px;
+                right: 3px;
+                min-width: 17px;
+                height: 17px;
+                margin: 0;
+                padding: 0 5px;
+                border-radius: 999px;
+                font-size: 9.5px;
+                line-height: 17px;
+                box-shadow: 0 0 0 2px #ffffff;
+            }
+
+            #reportFormat1Root .download-pdf-div .downloadDiv button:active:not(:disabled) {
+                transform: scale(0.96);
+                background-color: #f1f5f9;
+            }
+
+            #reportFormat1Root .download-pdf-div #signOff {
+                background-color: #e0f2fe;
+                color: #075985;
+            }
+
+            #reportFormat1Root .download-pdf-div #signOff i {
+                color: #0369a1;
+            }
+
+            /* Selective-tests trigger (injected by reportAction.shared.js) */
+            #reportFormat1Root .download-pdf-div .lf-filter-trigger-btn {
+                display: flex !important;
+                flex-direction: column;
+                height: 100% !important;
+                min-height: 54px;
+                padding: 7px 8px 6px !important;
+                border: 0 !important;
+                border-radius: 12px !important;
+                background: #eef2ff !important;
+                color: #3730a3 !important;
+                box-shadow: none !important;
+                font-family: 'Segoe UI', Arial, Helvetica, sans-serif !important;
+                font-size: 10.5px !important;
+                line-height: 1.15 !important;
+            }
+
+            #reportFormat1Root .download-pdf-div .lf-filter-trigger-btn.is-selective {
+                background: #ecfdf5 !important;
+                color: #047857 !important;
+            }
+
+            #reportFormat1Root .download-pdf-div .lf-filter-trigger-btn .lf-filter-badge {
+                display: block;
+                position: absolute;
+                top: 3px;
+                right: 3px;
+                height: 17px;
+                padding: 0 5px;
+                border-radius: 999px;
+                background: #4f46e5;
+                color: #ffffff;
+                font-size: 9.5px;
+                line-height: 17px;
+                box-shadow: 0 0 0 2px #ffffff;
+            }
+
+            #reportFormat1Root .download-pdf-div .lf-filter-trigger-btn.is-selective .lf-filter-badge {
+                background: #059669;
+            }
+
+            #reportFormat1Root .action-feedback-message {
+                bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+                min-width: 0;
+                width: max-content;
+                max-width: calc(100vw - 24px);
+                text-align: center;
+            }
+
+            #reportFormat1Root .signed-off-div {
+                margin-bottom: 12px;
+            }
+
+            #reportFormat1Root .popup-content .input-container input {
+                font-size: 16px;
+            }
+        }
+
+        @media screen and (max-width: 956px) and (hover: none) {
+            #reportFormat1Root .download-pdf-div .downloadDiv button:hover,
+            #reportFormat1Root .share-mode-button:hover {
+                transform: none;
+                box-shadow: none;
+            }
+        }
+
+        /* ═══════════════ Tablets (641px – 956px): keep the paper layout ═══════════════ */
+        @media screen and (min-width: 641px) and (max-width: 956px) {
+            #reportFormat1Root .container-format1 .report-details-innerDiv2 {
+                flex-wrap: nowrap;
+            }
+
+            #reportFormat1Root .container-format1 .format1-right2 {
+                flex: 0.9 0 220px;
+                border-left: 1px solid #cbd5e1;
+                border-top: 0;
+            }
+
+            #reportFormat1Root .container-format1 .click.qr-div {
+                flex: 0 0 86px;
+                border-top: 0;
+            }
+        }
+
+        /* ═══════════════ Phones (≤ 640px): card-based report viewer ═══════════════ */
+        @media screen and (max-width: 640px) {
+            #reportFormat1Root {
+                --rf1m-card-border: #e2e8f0;
+                --rf1m-card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 18px rgba(15, 23, 42, 0.06);
+                --rf1m-muted: #64748b;
+                --rf1m-divider: #eef2f6;
+                background: #f1f5f9;
+                padding: 0 0 calc(88px + env(safe-area-inset-bottom, 0px));
+            }
+
+            #reportFormat1Root .container-format1 {
+                margin: 0;
+                padding: 2px 0 4px;
+                background: transparent;
+            }
+
+            /* ── Patient header card ── */
+            #reportFormat1Root .container-format1 .report-details {
+                margin: 0 0 12px;
+            }
+
+            #reportFormat1Root .container-format1 .report-details-innerDiv2 {
+                flex-direction: column;
+                flex-wrap: nowrap;
+                background: #ffffff;
+                border: 1px solid var(--rf1m-card-border);
+                border-top: 3px solid #1e3a5f;
+                border-radius: 14px;
+                box-shadow: var(--rf1m-card-shadow);
+            }
+
+            #reportFormat1Root .container-format1 .report-details-innerDiv2,
+            #reportFormat1Root .container-format1 .report-details-innerDiv2 * {
+                font-size: 13px !important;
+                line-height: 1.4 !important;
+            }
+
+            #reportFormat1Root .container-format1 .format1left2 {
+                flex: none;
+                width: 100%;
+                display: grid;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 10px 14px;
+                padding: 14px 16px;
+            }
+
+            #reportFormat1Root .container-format1 .format1-infor-div {
+                display: flex;
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 2px;
+                min-width: 0;
+            }
+
+            #reportFormat1Root .container-format1 .format1-infor-div:first-child {
+                grid-column: 1 / -1;
+                padding-bottom: 10px;
+                border-bottom: 1px solid var(--rf1m-divider);
+            }
+
+            #reportFormat1Root .container-format1 .format1-tags,
+            #reportFormat1Root .container-format1 .format1-registeration-tag2,
+            #reportFormat1Root .container-format1 .rf1-invest-label {
+                width: auto;
+                min-width: 0;
+                font-size: 10.5px !important;
+                line-height: 1.3 !important;
+                font-weight: 600;
+                color: var(--rf1m-muted);
+                text-transform: uppercase;
+                letter-spacing: 0.05em;
+                white-space: normal;
+            }
+
+            #reportFormat1Root .container-format1 .format1-infor-div .value {
+                width: 100%;
+                font-size: 13.5px !important;
+                font-weight: 600;
+                color: #0f172a;
+            }
+
+            #reportFormat1Root .container-format1 .format1-infor-div .rf1-patient-name {
+                font-size: 17px !important;
+                line-height: 1.3 !important;
+                letter-spacing: 0.01em;
+            }
+
+            #reportFormat1Root .container-format1 .format1-right2 {
+                flex: none;
+                width: 100%;
+                max-width: none;
+                display: grid;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 10px 14px;
+                padding: 12px 16px 14px;
+                border-left: 0;
+                border-top: 1px solid var(--rf1m-divider);
+                background: #f8fafc;
+            }
+
+            #reportFormat1Root .container-format1 .rf1-barcode-band {
+                grid-column: 1 / -1;
+                margin: 0;
+                padding-bottom: 10px;
+                border-bottom: 1px dashed #dbe3ec;
+            }
+
+            #reportFormat1Root .container-format1 #barcodeImage {
+                width: 132px;
+                height: 28px;
+            }
+
+            #reportFormat1Root .container-format1 .rf1-accession-id {
+                font-size: 14px !important;
+            }
+
+            #reportFormat1Root .container-format1 .format1-registered-div2 {
+                display: flex;
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 2px;
+                min-width: 0;
+            }
+
+            #reportFormat1Root .container-format1 .format1-time-div {
+                width: 100%;
+                flex-wrap: wrap;
+                justify-content: flex-start;
+                gap: 0 6px;
+                white-space: normal;
+                font-weight: 600;
+            }
+
+            #reportFormat1Root .container-format1 .format1-time-div span {
+                color: var(--rf1m-muted);
+                font-weight: 500;
+            }
+
+            #reportFormat1Root .container-format1 .rf1-header-invest {
+                grid-column: 1 / -1;
+                display: flex;
+                flex-direction: column;
+                gap: 2px;
+                margin: 0;
+                padding-top: 10px;
+                border-top: 1px dashed #dbe3ec;
+            }
+
+            #reportFormat1Root .container-format1 .rf1-header-invest .rf1-invest-label {
+                color: #0f766e;
+            }
+
+            #reportFormat1Root .container-format1 .click.qr-div {
+                flex: none;
+                width: 100%;
+                flex-direction: row;
+                justify-content: flex-start;
+                gap: 12px;
+                padding: 10px 16px;
+                border-left: 0;
+                border-top: 1px solid var(--rf1m-divider);
+                background: #ffffff;
+                text-align: left;
+            }
+
+            #reportFormat1Root .container-format1 #qrimg {
+                width: 52px;
+                height: 52px;
+            }
+
+            #reportFormat1Root .container-format1 .qr-div .branding {
+                align-items: flex-start;
+                gap: 1px;
+            }
+
+            #reportFormat1Root .container-format1 .qr-div .branding,
+            #reportFormat1Root .container-format1 .qr-div .branding * {
+                font-size: 11px !important;
+                line-height: 1.35 !important;
+                white-space: normal;
+                color: var(--rf1m-muted);
+            }
+
+            /* ── Department / panel sections as cards ── */
+            #reportFormat1Root .container-format1 .section {
+                margin: 0 0 12px;
+                background: #ffffff;
+                border: 1px solid var(--rf1m-card-border);
+                border-radius: 14px;
+                box-shadow: var(--rf1m-card-shadow);
+                overflow: hidden;
+            }
+
+            #reportFormat1Root .container-format1 .headings {
+                gap: 0;
+                margin: 0;
+            }
+
+            #reportFormat1Root .container-format1 .category-heading {
+                padding: 8px 46px 7px;
+                border: 0;
+                border-bottom: 1px solid var(--rf1m-card-border);
+                border-radius: 0;
+                background: linear-gradient(180deg, #f3f7fc 0%, #edf2f8 100%);
+                font-size: 13px;
+                line-height: 1.3;
+                letter-spacing: 0.06em;
+                overflow-wrap: anywhere;
+            }
+
+            #reportFormat1Root .container-format1 .table-heading {
+                padding: 6px 46px;
+                border: 0;
+                border-top: 0;
+                border-bottom: 1px solid var(--rf1m-card-border);
+                border-radius: 0;
+                background: #ffffff;
+                font-size: 12.5px;
+                line-height: 1.3;
+                overflow-wrap: anywhere;
+            }
+
+            #reportFormat1Root .container-format1 .headings .delete-btn {
+                right: 6px;
+                width: 34px;
+                height: 34px;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                border-radius: 8px;
+            }
+
+            #reportFormat1Root .container-format1 .headings .delete-btn i {
+                padding: 0;
+                font-size: 15px;
+            }
+
+            /* ── Results table → stacked result rows ──
+               [x] Test name ................ Result [H]
+                   Ref: 13.0 – 17.0                g/dL   */
+            #reportFormat1Root .container-format1 table.test-table {
+                display: block;
+                width: 100%;
+                border: 0;
+            }
+
+            #reportFormat1Root .container-format1 table.test-table thead {
+                display: block;
+                background: #f8fafc;
+            }
+
+            #reportFormat1Root .container-format1 table.test-table thead tr,
+            #reportFormat1Root .container-format1 table.test-table tbody tr {
+                display: grid;
+                grid-template-columns: 24px minmax(0, 1fr) fit-content(48%);
+                column-gap: 10px;
+                align-items: start;
+            }
+
+            #reportFormat1Root .container-format1 table.test-table thead tr {
+                padding: 0 14px 0 6px;
+                border-bottom: 1px solid var(--rf1m-card-border);
+            }
+
+            #reportFormat1Root .container-format1 table.test-table thead th {
+                display: block;
+                width: auto;
+                padding: 7px 0 !important;
+                border: 0;
+                background: transparent;
+                color: var(--rf1m-muted);
+                font-size: 10.5px;
+                letter-spacing: 0.06em;
+            }
+
+            #reportFormat1Root .container-format1 table.test-table thead th.deletion {
+                grid-column: 1;
+            }
+
+            #reportFormat1Root .container-format1 table.test-table thead th.col-test {
+                grid-column: 2;
+            }
+
+            #reportFormat1Root .container-format1 table.test-table thead th.col-val {
+                grid-column: 3;
+                text-align: right;
+            }
+
+            #reportFormat1Root .container-format1 table.test-table thead th.col-unit,
+            #reportFormat1Root .container-format1 table.test-table thead th.col-ref {
+                display: none;
+            }
+
+            #reportFormat1Root .container-format1 table.test-table tbody {
+                display: block;
+                border-bottom: 0;
+            }
+
+            #reportFormat1Root .container-format1 table.test-table tbody tr {
+                row-gap: 3px;
+                padding: 11px 14px 11px 6px;
+                border-bottom: 1px solid var(--rf1m-divider);
+            }
+
+            #reportFormat1Root .container-format1 table.test-table tbody tr:last-child {
+                border-bottom: 0;
+            }
+
+            #reportFormat1Root .container-format1 table.test-table tbody td {
+                display: block;
+                width: auto !important;
+                min-width: 0;
+                padding: 0 !important;
+                border: 0 !important;
+                background: transparent;
+                overflow-wrap: anywhere;
+            }
+
+            #reportFormat1Root .container-format1 table.test-table tbody td.wrong {
+                grid-column: 1;
+                grid-row: 1 / span 2;
+                padding-top: 2px !important;
+                text-align: center;
+            }
+
+            #reportFormat1Root .container-format1 table.test-table tbody td.wrong i {
+                font-size: 14px;
+            }
+
+            #reportFormat1Root .container-format1 table.test-table tbody tr > td:nth-child(2) {
+                grid-column: 2;
+                grid-row: 1;
+                font-size: 14px;
+                line-height: 1.4;
+                font-weight: 600;
+                color: #0f172a;
+            }
+
+            #reportFormat1Root .container-format1 table.test-table tbody tr > td[colspan] {
+                grid-column: 2 / -1;
+                font-size: 13px;
+                font-weight: 400;
+                color: #334155;
+            }
+
+            #reportFormat1Root .container-format1 table.test-table tbody td.parameter-name-cell {
+                padding-left: 10px !important;
+                font-weight: 500;
+            }
+
+            #reportFormat1Root .container-format1 table.test-table tbody td.high-low {
+                grid-column: 3;
+                grid-row: 1;
+                justify-self: end;
+                text-align: right;
+            }
+
+            #reportFormat1Root .container-format1 table.test-table tbody td.reference-cell {
+                grid-column: 2;
+                grid-row: 2;
+                font-size: 12px;
+                line-height: 1.4;
+                color: var(--rf1m-muted);
+            }
+
+            #reportFormat1Root .container-format1 table.test-table tbody td.parameter-name-cell ~ td.reference-cell {
+                padding-left: 10px !important;
+            }
+
+            #reportFormat1Root .container-format1 table.test-table tbody td.reference-cell:not(:empty)::before {
+                content: "Ref: ";
+                font-weight: 600;
+                color: #94a3b8;
+            }
+
+            #reportFormat1Root .container-format1 table.test-table tbody td.unit-cell {
+                grid-column: 3;
+                grid-row: 2;
+                justify-self: end;
+                text-align: right;
+                font-size: 12px;
+                line-height: 1.4;
+                color: var(--rf1m-muted);
+            }
+
+            #reportFormat1Root .container-format1 table.test-table tbody td.reference-cell:empty,
+            #reportFormat1Root .container-format1 table.test-table tbody td.unit-cell:empty {
+                display: none;
+            }
+
+            #reportFormat1Root .container-format1 .rf1-result-wrap {
+                display: inline-flex;
+                align-items: center;
+                justify-content: flex-end;
+                gap: 6px;
+                width: auto !important;
+                max-width: none;
+            }
+
+            #reportFormat1Root .container-format1 .rf1-result-wrap .result-value {
+                text-align: right;
+                font-size: 15px;
+                line-height: 1.35;
+                font-weight: 700;
+                color: #0f172a;
+                font-variant-numeric: tabular-nums;
+            }
+
+            #reportFormat1Root .container-format1 .rf1-result-wrap .HL {
+                width: auto !important;
+                min-width: 0 !important;
+            }
+
+            #reportFormat1Root .container-format1 .rf1-result-wrap .high-low-marker:not(:empty) {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                min-width: 20px;
+                padding: 1px 6px;
+                border-radius: 999px;
+                background: #fee2e2;
+                color: #b91c1c;
+                font-size: 10.5px;
+                font-weight: 800;
+                line-height: 1.5;
+            }
+
+            /* Abnormal emphasis (colour, weight, H/L chip) comes from #rf1ResultRowStyles —
+               same calm look as the PDF: no row fill, no side stripe. */
+
+            /* Multi-parameter group heading (e.g. "Differential Count") */
+            #reportFormat1Root .container-format1 table.test-table tbody tr.multi-parameter-heading-row {
+                padding-top: 10px;
+                padding-bottom: 6px;
+                background: #f8fafc;
+            }
+
+            #reportFormat1Root .container-format1 table.test-table tbody tr.multi-parameter-heading-row > td:nth-child(2) {
+                grid-column: 2 / -1;
+            }
+
+            #reportFormat1Root .container-format1 table.test-table tbody tr.multi-parameter-heading-row td.high-low,
+            #reportFormat1Root .container-format1 table.test-table tbody tr.multi-parameter-heading-row td.unit-cell,
+            #reportFormat1Root .container-format1 table.test-table tbody tr.multi-parameter-heading-row td.reference-cell {
+                display: none;
+            }
+
+            #reportFormat1Root .container-format1 .multi-parameter-heading-text {
+                border-bottom: 0;
+                padding-bottom: 0;
+                font-size: 12.5px;
+                letter-spacing: 0.03em;
+                color: #1e3a5f;
+            }
+
+            /* Method / remark rows hug the result they describe */
+            #reportFormat1Root .container-format1 table.test-table tbody tr:has(+ tr > td.details-row),
+            #reportFormat1Root .container-format1 table.test-table tbody tr:has(+ tr > td.remark-row) {
+                border-bottom: 0;
+                padding-bottom: 4px;
+            }
+
+            #reportFormat1Root .container-format1 table.test-table tbody tr:has(> td.details-row),
+            #reportFormat1Root .container-format1 table.test-table tbody tr:has(> td.remark-row) {
+                padding-top: 0;
+            }
+
+            #reportFormat1Root .container-format1 .details-row .documented-content {
+                padding-left: 0;
+            }
+
+            #reportFormat1Root .container-format1 .details-row .methods,
+            #reportFormat1Root .container-format1 .details-row .methods * {
+                font-size: 11.5px !important;
+                line-height: 1.35;
+            }
+
+            #reportFormat1Root .container-format1 .rf1-callout,
+            #reportFormat1Root .container-format1 .interpretation {
+                font-size: 13px;
+                line-height: 1.5;
+                border-radius: 8px;
+            }
+
+            #reportFormat1Root .container-format1 .rf1-callout-label {
+                font-size: 11px;
+            }
+
+            #reportFormat1Root .container-format1 .documented-content {
+                max-width: 100%;
+                -webkit-overflow-scrolling: touch;
+            }
+
+            #reportFormat1Root .container-format1 .moreDetails {
+                margin: 0 0 12px;
+                padding: 12px 14px;
+                border-radius: 12px;
+                font-size: 13px;
+                line-height: 1.5;
+                box-shadow: var(--rf1m-card-shadow);
+            }
+
+            #reportFormat1Root .container-format1 .rf1-end-report {
+                margin: 16px 0 12px;
+                font-size: 10.5px;
+            }
+
+            #reportFormat1Root .container-format1 .rf1-end-report::before,
+            #reportFormat1Root .container-format1 .rf1-end-report::after {
+                width: 32px;
+                margin: 0 10px;
+            }
+
+            /* ── Signature block ── */
+            #reportFormat1Root .signed-off-div {
+                margin: 0 0 12px;
+                padding: 14px 12px;
+                font-family: var(--rf1-font-family, 'Segoe UI', Arial, Helvetica, sans-serif);
+                background: #ffffff;
+                border: 1px solid var(--rf1m-card-border);
+                border-radius: 14px;
+                box-shadow: var(--rf1m-card-shadow);
+                overflow-x: auto;
+            }
+
+            /* No visible signature configured → don't show an empty card */
+            #reportFormat1Root .signed-off-div:not(:has(.left-sign:not([style*="display:none"]):not([style*="display: none"]))) {
+                display: none;
+            }
+
+            #reportFormat1Root .signed-off-div2 {
+                flex-wrap: wrap;
+                justify-content: space-around;
+                align-items: flex-end;
+                gap: 14px 10px;
+            }
+
+            #reportFormat1Root .signed-off-div2 .left-sign {
+                flex: 1 1 96px;
+                min-width: 0;
+                max-width: 100%;
+            }
+
+            #reportFormat1Root .signed-off-div2 .textspan {
+                font-size: 11px;
+            }
+
+            /* Custom (absolutely positioned) signature designs keep their proportions */
+            #reportFormat1Root .signed-off-div2[style*="position: relative"] {
+                min-width: 520px;
+            }
+
+            /* ── Share sheet ── */
+            #reportFormat1Root .popup-modal {
+                padding: 0;
+            }
+
+            #reportFormat1Root .popup-content {
+                max-width: none;
+                height: 100vh;
+                height: 100dvh;
+                border-radius: 0;
+                padding: calc(12px + env(safe-area-inset-top, 0px)) 14px calc(12px + env(safe-area-inset-bottom, 0px));
+            }
+
+            #reportFormat1Root .popup-header-actions {
+                align-items: center;
+            }
+
+            #reportFormat1Root .share-mode-switch {
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+            }
+
+            #reportFormat1Root .share-mode-button {
+                justify-content: center;
+                min-height: 42px;
+            }
+
+            #reportFormat1Root .close-button {
+                width: 40px;
+                height: 40px;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                line-height: 1;
+            }
+
+            #reportFormat1Root .input-container button {
+                min-height: 46px;
+            }
+
+            #reportFormat1Root .pdf-viewer {
+                min-height: 240px;
+            }
+
+            /* ── Boot skeleton ── */
+            #reportFormat1Root .page-boot-loader {
+                background: #f1f5f9;
+            }
+
+            #reportFormat1Root .page-boot-shell {
+                padding: 12px;
+                border-radius: 14px;
+            }
+
+            #reportFormat1Root .page-boot-pill {
+                width: 110px;
             }
         }
     </style>
@@ -1857,8 +2844,8 @@
                     <div class="table-div" id="tables-container">
                         <div class="spinner-grow" role="status"><span class="sr-only">Loading...</span></div>
                     </div>
+                    <h3 class="rf1-end-report">End of Report</h3>
                 </div>
-                <h3 class="rf1-end-report">End of Report</h3>
             </div>
         </div>
 
@@ -1885,6 +2872,13 @@
                 <div id="loadingOverlay">
                     <div class="format-loader"></div>
                 </div>
+            </div>
+
+            <!-- PDF with Letterhead -->
+            <div class="downloadDiv">
+                <button id="viewPDFLetterhead" class="sign click" title="PDF with letterhead">
+                    <i class="fa-solid fa-file-invoice"></i><span>PDF (Letterhead)</span>
+                </button>
             </div>
 
             <!-- Download -->

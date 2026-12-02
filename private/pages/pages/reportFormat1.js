@@ -10,6 +10,16 @@
     let isBootPhase = true;
     let cachedPanelMethodHelpers = null;
 
+    // Declared up front on purpose: the boot sequence awaits signoffdivfunction(), which for
+    // 1-layer labs immediately runs persistSignoff → collectPdfPayload → countLines. Anything
+    // those read must already be initialised (a later `const` would throw a TDZ ReferenceError).
+    const compactPdfSpacingCss = `
+        .report-details { margin-bottom: 8px !important; }
+        .section { margin-bottom: 10px !important; }
+        .headings { gap: 0 !important; margin-bottom: 0 !important; }
+    `;
+    const RF1_DESKTOP_HEADER_WIDTH_PX = 892; // .container-format1 max-width 960 - 2 × 34px padding
+
     function fetchWithTopLoaderControl(input, init = {}, { silent = false } = {}) {
         return fetch(input, silent ? { ...init, __topLoaderSilent: true } : init);
     }
@@ -39,6 +49,128 @@
             normalizeLookupPart(testName),
         ].join("::");
     }
+
+    // Row padding scale — keep in sync with computeFormat1RowPadY() in src/utils/pdfFormat1Helpers.js
+    function computeRf1RowPadY(rowSpacingValue) {
+        const parsed = Number.parseFloat(rowSpacingValue);
+        const units = Number.isFinite(parsed) ? parsed : 7;
+        if (units <= 0) return 1.5;
+        if (units <= 5) return Number((2 + (units - 1) * 0.85).toFixed(2));
+        return Number(Math.max(2.4, Math.min(7, units / 2.4)).toFixed(2));
+    }
+
+    // Centres each table's "Biological Ref. Interval" content as one block while every
+    // line keeps a common left edge (same as alignFormat1ReferenceColumns on the server).
+    // Self-contained on purpose: it is also injected into the browser-print window.
+    function rf1AlignReferenceColumnsIn(root) {
+        const doc = root.ownerDocument || root;
+        const view = doc.defaultView || window;
+        const tables = Array.from(root.querySelectorAll('table.test-table'));
+        tables.forEach((table) => {
+            table.style.removeProperty('--rf1-ref-pad');
+            table.style.removeProperty('--rf1-val-w');
+        });
+
+        // H/L chips on one vertical line across the report: each result slot takes the
+        // width of the widest *flagged* value (capped so the chip always fits the column).
+        const flagged = Array.from(root.querySelectorAll('table.test-table tbody td.high-low'))
+            .map((cell) => {
+                const marker = cell.querySelector('.HL .high-low-marker');
+                const value = cell.querySelector('.rf1-result-wrap .result-value');
+                if (!marker || !value || !marker.textContent.trim()) return null;
+                if (view.getComputedStyle(cell).display !== 'table-cell') return null; // phone card layout
+                if (view.getComputedStyle(marker).display === 'none') return null;
+                return { cell, value, marker };
+            })
+            .filter(Boolean);
+        if (flagged.length) {
+            const widestValue = Math.ceil(Math.max(...flagged.map((item) => item.value.getBoundingClientRect().width)));
+            const sampleStyle = view.getComputedStyle(flagged[0].cell);
+            const cellInner = flagged[0].cell.getBoundingClientRect().width
+                - (Number.parseFloat(sampleStyle.paddingLeft) || 0)
+                - (Number.parseFloat(sampleStyle.paddingRight) || 0);
+            const chipRoom = Math.ceil(Math.max(...flagged.map((item) => item.marker.getBoundingClientRect().width))) + 6;
+            const slot = Math.min(widestValue, Math.floor(cellInner - chipRoom));
+            if (slot > 0) tables.forEach((table) => table.style.setProperty('--rf1-val-w', `${slot}px`));
+        }
+
+        tables.forEach((table) => {
+            const cell = table.querySelector('tbody td.reference-cell');
+            const spans = Array.from(table.querySelectorAll('tbody td.reference-cell > .rf1-ref-text'));
+            if (!cell || !spans.length) return;
+            const cellStyle = view.getComputedStyle(cell);
+            if (cellStyle.display !== 'table-cell') return; // phone card layout
+            const gutter = Number.parseFloat(cellStyle.paddingRight) || 8;
+            const colWidth = cell.getBoundingClientRect().width;
+            const widest = Math.ceil(Math.max(...spans.map((span) => span.getBoundingClientRect().width))) + 1;
+            const pad = Math.floor((colWidth - widest) / 2);
+            if (colWidth > 0 && pad > gutter && pad + widest + gutter <= colWidth) {
+                table.style.setProperty('--rf1-ref-pad', `${pad}px`);
+            }
+        });
+    }
+
+    function alignRf1ReferenceColumns() {
+        const tablesRoot = document.getElementById('tables-container');
+        if (tablesRoot) rf1AlignReferenceColumnsIn(tablesRoot);
+    }
+
+    // Format 1 result-row look (mirrors the server PDF engine): no row fill or side stripe
+    // on abnormal results — bold value in the clinical colour plus a compact H/L chip.
+    // Layered over the shared legacy styles from reportAction.shared.js (other formats keep theirs).
+    function buildRf1ResultRowCss({ HLinred = true, BoldRow = true, HighLow = true } = {}, scope = '.container2', chipFont = 'max(7.5px, calc(var(--rf1-body-font-size, 13px) - 3.5px))') {
+        const T = `${scope} table.test-table tbody`;
+        const rows = (suffix) => `${T} tr.abnormal-result-row${suffix}, ${T} tr.BoldRow${suffix}`;
+        const abnWeight = BoldRow ? 700 : 400;
+        return `
+            ${T} tr > td:nth-child(2), ${T} td.is-first-visible-col { border-left: 0 !important; padding-left: 10px !important; }
+            ${T} tr > td.parameter-name-cell { padding-left: 22px !important; }
+            ${rows(' td:not(.wrong)')}, ${rows(' td:not(.wrong) *')} { background-color: transparent !important; color: #0f172a !important; font-weight: ${BoldRow ? 500 : 400} !important; }
+            ${rows(' td.wrong')} { background-color: transparent !important; }
+            ${T} tr td.wrong i { font-weight: 900 !important; color: #94a3b8 !important; }
+            ${rows(' > td:nth-child(2)')}, ${rows(' > td:nth-child(2) *')} { font-weight: ${abnWeight} !important; }
+            ${rows(' td.high-low .result-value')} { color: ${HLinred ? '#c0262d' : '#0f172a'} !important; font-weight: ${abnWeight} !important; }
+            ${T} tr td.high-low .HL .high-low-marker {
+                display: ${HighLow ? 'inline-block' : 'none'} !important;
+                height: auto !important;
+                min-width: 0 !important;
+                margin: 0 !important;
+                padding: 2px 3.5px 1.5px !important;
+                border: 0 !important;
+                border-radius: 2.5px !important;
+                background-color: ${HLinred ? '#fde8e8' : '#e8edf4'} !important;
+                color: ${HLinred ? '#b42318' : '#1e293b'} !important;
+                font-size: ${chipFont} !important;
+                font-weight: 800 !important;
+                line-height: 1 !important;
+                letter-spacing: 0.03em !important;
+                vertical-align: middle !important;
+            }
+            ${T} tr td.high-low .HL .high-low-marker:empty { display: none !important; }
+        `;
+    }
+
+    function applyRf1ResultRowStyles(prefs = {}) {
+        let styleEl = document.getElementById('rf1ResultRowStyles');
+        if (!styleEl) {
+            styleEl = document.createElement('style');
+            styleEl.id = 'rf1ResultRowStyles';
+            (pageRootEl || document.body).appendChild(styleEl);
+        }
+        styleEl.textContent = buildRf1ResultRowCss({
+            HLinred: prefs.HLinred !== false,
+            BoldRow: prefs.BoldRow !== false,
+            HighLow: prefs.HighLow !== false,
+        }, '#reportFormat1Root .container2');
+    }
+
+    applyRf1ResultRowStyles();
+    let rf1RefAlignTimer = null;
+    window.addEventListener('resize', () => {
+        clearTimeout(rf1RefAlignTimer);
+        rf1RefAlignTimer = setTimeout(alignRf1ReferenceColumns, 150);
+    });
+    document.fonts?.ready?.then(() => alignRf1ReferenceColumns()).catch(() => {});
 
     async function ensureReportActionHelpersLoaded() {
         if (window.ReportActionHelpers) {
@@ -184,16 +316,16 @@
             pageRootEl.style.setProperty('--rf1-body-font-size', `${safeBodyFont}px`);
         }
         if (prefs.hasUserSavedPrintSettings && Number.isFinite(Number(prefs.RowSpacing))) {
-            const rs = Number(prefs.RowSpacing);
-            const padY = rs <= 5 ? (3.5 + Math.max(0, rs - 1) * 1.4) : Math.max(4, Math.min(10, rs / 2));
-            pageRootEl.style.setProperty('--rf1-row-pad-y', `${padY.toFixed(1)}px`);
+            pageRootEl.style.setProperty('--rf1-row-pad-y', `${computeRf1RowPadY(prefs.RowSpacing)}px`);
         }
+        applyRf1ResultRowStyles(prefs);
         const investRow = document.getElementById('investDiv');
         if (investRow) {
             const shouldShowInvest = prefs.showInvestExplicit
                 ? (prefs.showInvest !== false)
                 : true;
-            investRow.style.display = shouldShowInvest ? 'flex' : 'none';
+            // Shown → let the stylesheet decide (it is a row of the patient-details grid)
+            investRow.style.display = shouldShowInvest ? '' : 'none';
         }
         document.querySelectorAll('.headings .category-heading').forEach((el) => {
             el.style.display = prefs.hideCategories ? 'none' : '';
@@ -219,6 +351,7 @@
                 },
             });
         }
+        alignRf1ReferenceColumns();
     }
     const legacyPrefsPromise = window.ReportActionHelpers?.fetchAndApplyLegacyPrintSettings?.(value1)
         ?.then((prefs) => {
@@ -253,6 +386,7 @@
     let prewarmWithLetterheadInFlight = false;
     let prefetchedWithLetterheadBlob = null;
     let prefetchedWithLetterheadBlobUrl = null;
+    let prefetchedWithLetterheadKey = "";
     let activeSendPdfBlobUrl = null;
     let activeSendPdfBlob = null;
     let doctorsSignCache = null;
@@ -805,12 +939,6 @@
         await Promise.all(Array.from(imgs).map((img) => waitForImageReady(img)));
     }
 
-    const compactPdfSpacingCss = `
-        .report-details { margin-bottom: 8px !important; }
-        .section { margin-bottom: 12px !important; }
-        .headings { gap: 6px !important; margin-bottom: 6px !important; }
-    `;
-
     // ─── PDF data helper ─────────────────────────────────────────────────────
     // withBackground: true  → download PDF (background image include hogi)
     // withBackground: false → view/prewarm PDF (background hamesha null rahegi)
@@ -989,8 +1117,8 @@
                 margin-right: auto !important;
             }
             #viewPdfRoot .report-details { margin-bottom: 8px !important; }
-            #viewPdfRoot .section { margin-bottom: 12px !important; }
-            #viewPdfRoot .headings { gap: 6px !important; margin-bottom: 6px !important; }
+            #viewPdfRoot .section { margin-bottom: 10px !important; }
+            #viewPdfRoot .headings { gap: 0 !important; margin-bottom: 0 !important; }
             #viewPdfRoot .container22 { min-width: 0 !important; }
             #viewPdfRoot .signed-off-div {
                 margin: 20px 0 0 0 !important;
@@ -1096,6 +1224,78 @@
         }
     });
 
+    // ─── VIEW PDF WITH LETTERHEAD ────────────────────────────────────────────
+    // Same as View PDF, lekin withBackground:true → letterhead/background image include hogi
+    document.getElementById('viewPDFLetterhead')?.addEventListener('click', async (e) => {
+        const button = e.currentTarget;
+        setButtonBusy(button, true, 'Opening...');
+        setActionFeedback('Letterhead PDF prepare ho rahi hai...', 'info', { autoHideMs: 0 });
+
+        const shouldUseBrowserPopup = !window.LabFlowDesktopShell?.saveAndOpenPdf;
+        const newTab = shouldUseBrowserPopup ? window.open('', '_blank') : null;
+        if (shouldUseBrowserPopup && !newTab) {
+            alert('Popup blocked! Please allow popups for this site and try again.');
+            setActionFeedback('Popup blocked hai. Please allow popups and try again.', 'error');
+            setButtonBusy(button, false);
+            return;
+        }
+
+        if (newTab) {
+            newTab.document.write(`<!DOCTYPE html><html><head><title>Opening PDF...</title>
+            <style>
+                *{margin:0;padding:0;box-sizing:border-box;}
+                body{display:flex;flex-direction:column;align-items:center;justify-content:center;
+                     height:100vh;background:#f0f4ff;font-family:Arial,sans-serif;}
+                .spinner{width:56px;height:56px;border:6px solid #c7d9ff;
+                         border-top:6px solid #1a73e8;border-radius:50%;
+                         animation:spin 0.85s linear infinite;margin-bottom:22px;}
+                @keyframes spin{to{transform:rotate(360deg);}}
+                p{font-size:16px;color:#555;}
+            </style></head><body>
+                <div class="spinner"></div>
+                <p>Opening PDF with letterhead, please wait...</p>
+            </body></html>`);
+            newTab.document.close();
+        }
+
+        try {
+            const payload = await collectPdfPayload({}, { skipImagePrep: true, withBackground: true });
+            const payloadKey = buildViewPayloadKey(payload);
+            if (!prefetchedWithLetterheadBlob || payloadKey !== prefetchedWithLetterheadKey) {
+                const blob = await fetchServerPdfBlob(payload);
+                if (prefetchedWithLetterheadBlobUrl) URL.revokeObjectURL(prefetchedWithLetterheadBlobUrl);
+                prefetchedWithLetterheadBlob = blob.type === 'application/pdf'
+                    ? blob
+                    : new Blob([await blob.arrayBuffer()], { type: 'application/pdf' });
+                prefetchedWithLetterheadBlobUrl = URL.createObjectURL(prefetchedWithLetterheadBlob);
+                prefetchedWithLetterheadKey = payloadKey;
+            }
+
+            const openedInDesktop = await openPdfInDesktopShell(prefetchedWithLetterheadBlob);
+            if (!openedInDesktop && newTab) {
+                newTab.location.href = prefetchedWithLetterheadBlobUrl;
+            }
+            const trackedViewAction = await trackSuccessfulAction('viewPdf');
+            setActionFeedback(
+                trackedViewAction?.queued
+                    ? 'Letterhead PDF open ho gayi. Count locally save ho gaya, backend sync automatic hoga.'
+                    : 'Letterhead PDF open ho gayi aur count update ho gaya.',
+                trackedViewAction?.queued ? 'info' : 'success'
+            );
+        } catch (error) {
+            console.error('Error viewing letterhead PDF:', error);
+            if (newTab) {
+                newTab.document.open();
+                newTab.document.write(`<html><body style="display:flex;align-items:center;justify-content:center;height:100vh;font-family:Arial;font-size:17px;color:red;">
+                ❌ PDF generation failed. Please close this tab and try again.</body></html>`);
+                newTab.document.close();
+            }
+            setActionFeedback('Letterhead PDF open nahi ho paayi. Please try again.', 'error');
+        } finally {
+            setButtonBusy(button, false);
+        }
+    });
+
     // ─── Send Report ─────────────────────────────────────────────────────────
     window.addEventListener('beforeunload', () => {
         if (actionStatsIntervalId) {
@@ -1108,6 +1308,9 @@
         }
         if (prefetchedViewBlobUrl) URL.revokeObjectURL(prefetchedViewBlobUrl);
         if (activeSendPdfBlobUrl) URL.revokeObjectURL(activeSendPdfBlobUrl);
+        if (prefetchedWithLetterheadBlobUrl) URL.revokeObjectURL(prefetchedWithLetterheadBlobUrl);
+        prefetchedWithLetterheadBlob = null;
+        prefetchedWithLetterheadBlobUrl = null;
         prefetchedViewBlob = null;
         prefetchedViewBlobUrl = null;
         activeSendPdfBlobUrl = null;
@@ -1553,6 +1756,10 @@
             <div class="format1-infor-div fixedheightdiv"><div class="format1-tags">Referred By:</div><div class="value">${resolvedDoctorName}</div></div>
             <div class="format1-infor-div fixedheightdiv"><div class="format1-tags">Reg. no:</div><div class="value">${regDisplayValue}</div></div>
             <div class="format1-infor-div forhide fixedheightdiv"><div class="format1-tags">Lab Name:</div><div class="value">${report.labName || bookingData?.labName || ''}</div></div>
+            <div class="rf1-header-invest" id="investDiv">
+                <span class="rf1-invest-label">Investigations:</span>
+                <span class="rf1-invest-value" id="investigationarray">${investigationsText}</span>
+            </div>
         </div>
         <div class="format1-right2">
             <div class="rf1-barcode-band">
@@ -1577,16 +1784,12 @@
                 <div class="format1-registeration-tag2">Reported on:</div>
                 <div class="format1-time-div">${formatDateTime(report.reportedOn)}</div>
             </div>
-            <div class="rf1-header-invest" id="investDiv">
-                <span class="rf1-invest-label">Investigations:</span>
-                <span class="rf1-invest-value" id="investigationarray">${investigationsText}</span>
-            </div>
         </div>
         <div class="sign click qr-div">
             <img id="qrimg" src="" style="display:none;" loading="eager" decoding="sync">
             <div class="branding">
                 <strong class="poweredby">Powered By</strong>
-                <span class="occusoft">www.LabFlow</span>
+                <span class="occusoft">www.labflowlis.com</span>
             </div>
         </div>`;
 
@@ -1871,7 +2074,14 @@
 
                         const referenceCell = document.createElement("td");
                         referenceCell.className = "reference-cell";
-                        referenceCell.textContent = test.reference || '';
+                        const referenceText = String(test.reference ?? '').replace(/^\s+|\s+$/g, '');
+                        if (referenceText) {
+                            // Shrink-to-fit wrapper: lets the column centre as one left-aligned block
+                            const referenceSpan = document.createElement("span");
+                            referenceSpan.className = "rf1-ref-text";
+                            referenceSpan.textContent = referenceText;
+                            referenceCell.appendChild(referenceSpan);
+                        }
 
                         testRow.appendChild(createDeleteCell());
                         testRow.appendChild(testNameCell);
@@ -1995,6 +2205,8 @@
 
         if (activePrintPrefs) {
             applyFormat1PrintPreferences(activePrintPrefs);
+        } else {
+            alignRf1ReferenceColumns();
         }
     }
 
@@ -2006,8 +2218,44 @@
         } catch (error) { console.error('Error fetching template images:', error); }
     }
 
+    // Header height is sent to the PDF engine as `investigationmargin` (PDF top margin).
+    // On laptops (> 956px) it is measured live, exactly as before. On phones/tablets the
+    // on-screen header is restyled, so it is measured from an off-screen clone laid out
+    // at the desktop width instead — keeping the PDF identical whichever device makes it.
+    // (RF1_DESKTOP_HEADER_WIDTH_PX is declared with the boot-time state above.)
+
     function countLines() {
-        return document.querySelector(".report-details").offsetHeight;
+        const headerEl = document.querySelector(".report-details");
+        if (!headerEl) return 0;
+        const isDesktopLayout = window.matchMedia
+            ? window.matchMedia("(min-width: 957px)").matches
+            : true;
+        if (isDesktopLayout) return headerEl.offsetHeight;
+        return measureDesktopHeaderHeight(headerEl) || headerEl.offsetHeight;
+    }
+
+    function measureDesktopHeaderHeight(headerEl) {
+        const host = document.createElement("div");
+        host.className = "rf1-measure-host";
+        host.setAttribute("aria-hidden", "true");
+        host.style.cssText = [
+            "position:absolute",
+            "left:-10000px",
+            "top:0",
+            `width:${RF1_DESKTOP_HEADER_WIDTH_PX}px`,
+            "visibility:hidden",
+            "pointer-events:none",
+            "font-family:var(--rf1-font-family, 'Segoe UI', Arial, Helvetica, sans-serif)",
+        ].join(";");
+        // Clone carries the same ids (#qrimg, #barcodeImage) so their sizing rules apply;
+        // it lives only for this synchronous measurement and is removed right away.
+        host.appendChild(headerEl.cloneNode(true));
+        (pageRootEl || document.body).appendChild(host);
+        try {
+            return host.firstElementChild?.offsetHeight || 0;
+        } finally {
+            host.remove();
+        }
     }
 
     async function signoffdivfunction() {
@@ -2207,10 +2455,8 @@
                 ? Math.max(8, Math.min(20, Number(activePrintPrefs.selectedFontSize)))
                 : 12;
             const printRowPadY = (activePrintPrefs?.hasUserSavedPrintSettings && Number.isFinite(Number(activePrintPrefs?.RowSpacing)))
-                ? (Number(activePrintPrefs.RowSpacing) <= 5
-                    ? Number((2.8 + Math.max(0, Number(activePrintPrefs.RowSpacing) - 1) * 1.15).toFixed(2))
-                    : Number(Math.max(3.5, Math.min(10, Number(activePrintPrefs.RowSpacing) / 2)).toFixed(2)))
-                : 5;
+                ? computeRf1RowPadY(activePrintPrefs.RowSpacing)
+                : computeRf1RowPadY(7);
             const hidePrintCats = Boolean(activePrintPrefs?.hideCategories);
             const hidePrintThead = Boolean(activePrintPrefs?.hideTableHeadings);
             const showPrintInvest = activePrintPrefs?.showInvestExplicit
@@ -2287,7 +2533,7 @@
                 .report-details-innerDiv2,
                 .report-details-innerDiv2 * {
                     font-size: 10px !important;
-                    line-height: 1.32 !important;
+                    line-height: 1.22 !important;
                     font-family: ${printFontFamily} !important;
                 }
 
@@ -2304,15 +2550,42 @@
                     overflow: hidden !important;
                 }
 
+                /* Patient details: label/value grid (label column = longest label, fixed 10px gap) */
                 .format1left2 {
                     flex: 1.4 1 0 !important;
                     min-width: 0 !important;
                     width: auto !important;
-                    padding: 8px 12px !important;
-                    display: flex !important;
-                    flex-direction: column !important;
-                    justify-content: center !important;
-                    gap: 3px !important;
+                    padding: 5px 12px !important;
+                    display: grid !important;
+                    grid-template-columns: max-content minmax(0, 1fr) !important;
+                    column-gap: 10px !important;
+                    row-gap: 1.5px !important;
+                    align-items: baseline !important;
+                    align-content: center !important;
+                }
+
+                .format1left2 > .format1-infor-div {
+                    display: contents !important;
+                }
+
+                /* Rows hidden for 1-layer labs / by settings stay hidden inside the grid */
+                .format1left2 > [style*="display: none"],
+                .format1left2 > [style*="display:none"] {
+                    display: none !important;
+                }
+
+                .format1left2 .format1-tags,
+                .format1left2 .rf1-invest-label {
+                    width: auto !important;
+                    min-width: 0 !important;
+                    white-space: nowrap !important;
+                }
+
+                .report-details-innerDiv2 .format1left2 .rf1-patient-name {
+                    font-size: 11px !important;
+                    font-weight: 800 !important;
+                    color: #0b1f3a !important;
+                    letter-spacing: 0.02em !important;
                 }
 
                 .format1-infor-div {
@@ -2352,12 +2625,28 @@
                     flex: 0.9 0 220px !important;
                     max-width: 44% !important;
                     border-left: 1px solid #cbd5e1 !important;
-                    padding: 8px 12px !important;
-                    display: flex !important;
-                    flex-direction: column !important;
-                    justify-content: center !important;
-                    gap: 3px !important;
+                    padding: 5px 12px !important;
+                    display: grid !important;
+                    grid-template-columns: max-content minmax(0, 1fr) !important;
+                    column-gap: 10px !important;
+                    row-gap: 1.5px !important;
+                    align-items: baseline !important;
+                    align-content: center !important;
                     background: #ffffff !important;
+                }
+
+                /* Timestamp rows share one label column (fixed 10px gap in any font) */
+                .format1-right2 > .format1-registered-div2 {
+                    display: contents !important;
+                }
+
+                .format1-right2 > :not(.format1-registered-div2) {
+                    grid-column: 1 / -1 !important;
+                }
+
+                .format1-right2 > [style*="display: none"],
+                .format1-right2 > [style*="display:none"] {
+                    display: none !important;
                 }
 
                 .rf1-barcode-band {
@@ -2365,14 +2654,14 @@
                     align-items: center !important;
                     justify-content: space-between !important;
                     gap: 8px !important;
-                    padding-bottom: 4px !important;
-                    margin-bottom: 2px !important;
+                    padding-bottom: 3px !important;
+                    margin-bottom: 1px !important;
                     border-bottom: 1px dashed #cbd5e1 !important;
                 }
 
                 #barcodeImage {
                     width: 112px !important;
-                    height: 22px !important;
+                    height: 20px !important;
                     object-fit: fill !important;
                     display: block !important;
                 }
@@ -2392,8 +2681,9 @@
                 }
 
                 .format1-registeration-tag2 {
-                    width: 76px !important;
-                    min-width: 76px !important;
+                    width: auto !important;
+                    min-width: 0 !important;
+                    white-space: nowrap !important;
                     flex-shrink: 0 !important;
                     font-weight: 600 !important;
                     color: #475569 !important;
@@ -2408,11 +2698,11 @@
 
                 .rf1-header-invest {
                     width: 100% !important;
-                    display: ${showPrintInvest ? 'flex' : 'none'} !important;
+                    display: ${showPrintInvest ? 'contents' : 'none'} !important;
                     align-items: flex-start !important;
                     gap: 6px !important;
-                    padding-top: 4px !important;
-                    margin-top: 2px !important;
+                    padding-top: 3px !important;
+                    margin-top: 1px !important;
                     border-top: 1px dashed #cbd5e1 !important;
                 }
 
@@ -2436,9 +2726,9 @@
 
                 .click.qr-div {
                     position: static !important;
-                    flex: 0 0 90px !important;
+                    flex: 0 0 88px !important;
                     border-left: 1px solid #cbd5e1 !important;
-                    padding: 6px !important;
+                    padding: 4px 6px !important;
                     display: flex !important;
                     flex-direction: column !important;
                     align-items: center !important;
@@ -2452,52 +2742,67 @@
                 }
 
                 #qrimg {
-                    width: 56px !important;
-                    height: 56px !important;
+                    width: 52px !important;
+                    height: 52px !important;
                     object-fit: contain !important;
+                }
+
+                .report-details-innerDiv2 .qr-div .branding,
+                .report-details-innerDiv2 .qr-div .branding * {
+                    font-size: 7px !important;
+                    line-height: 1.2 !important;
+                    white-space: nowrap !important;
                 }
 
                 /* Headings */
                 .section {
-                    margin-bottom: 12px !important;
+                    margin-bottom: 10px !important;
                 }
 
+                /* Compact title block — same design as the server PDF engine */
                 .headings {
                     display: flex !important;
                     flex-direction: column !important;
-                    gap: 6px !important;
-                    margin: 0 0 6px 0 !important;
+                    gap: 0 !important;
+                    margin: 0 !important;
                     text-align: center !important;
+                    break-inside: avoid !important;
+                    page-break-inside: avoid !important;
+                    break-after: avoid !important;
+                    page-break-after: avoid !important;
                 }
 
                 .category-heading {
                     display: ${hidePrintCats ? 'none' : 'block'} !important;
-                    font-size: ${(printBodyFontSize + 2).toFixed(1)}px !important;
+                    font-size: ${(printBodyFontSize + 1.5).toFixed(1)}px !important;
+                    line-height: 1.25 !important;
                     font-weight: 700 !important;
                     color: #1e3a5f !important;
-                    background: #eff4fa !important;
-                    border-top: 1.5px solid #1e3a5f !important;
-                    border-bottom: 1px solid #cbd5e1 !important;
-                    border-radius: 3px !important;
-                    padding: 5px 14px !important;
+                    background: #eef3f9 !important;
+                    border: 0 !important;
+                    border-top: 2px solid #1e3a5f !important;
+                    border-bottom: 1px solid #d5deea !important;
+                    border-radius: 3px 3px 0 0 !important;
+                    padding: 3px 12px !important;
                     text-align: center !important;
                     margin: 0 !important;
-                    letter-spacing: 0.08em !important;
+                    letter-spacing: 0.1em !important;
                     text-transform: uppercase !important;
                 }
 
                 .table-heading {
                     display: ${hidePrintThead ? 'none' : 'block'} !important;
-                    font-size: ${(printBodyFontSize + 0.8).toFixed(1)}px !important;
+                    font-size: ${(printBodyFontSize + 0.3).toFixed(1)}px !important;
+                    line-height: 1.25 !important;
                     font-weight: 700 !important;
                     color: #0f766e !important;
-                    background: #f8fafc !important;
-                    border: 1px solid #e2e8f0 !important;
-                    border-bottom: 1.5px solid #0f766e !important;
-                    border-radius: 3px !important;
-                    padding: 4px 14px !important;
+                    background: #fafbfd !important;
+                    border: 0 !important;
+                    ${hidePrintCats ? 'border-top: 1px solid #e2e8f0 !important; border-radius: 3px 3px 0 0 !important;' : 'border-radius: 0 !important;'}
+                    padding: 2px 12px 2.5px !important;
                     text-align: center !important;
                     margin: 0 !important;
+                    letter-spacing: 0.06em !important;
                     text-transform: uppercase !important;
                 }
 
@@ -2538,7 +2843,7 @@
 
                 table.test-table th:nth-child(2),
                 table.test-table td.test-name {
-                    width: 37% !important;
+                    width: 36% !important;
                     text-align: left !important;
                     word-break: break-word !important;
                 }
@@ -2546,26 +2851,32 @@
                 table.test-table th:nth-child(3),
                 table.test-table th.valuecell,
                 table.test-table td.high-low {
-                    width: 22% !important;
+                    width: 20% !important;
                     text-align: left !important;
                     padding-left: 8px !important;
                 }
 
+                /* Result value with its H/L chip directly beside it */
                 .rf1-result-wrap {
-                    display: grid !important;
-                    grid-template-columns: minmax(0, 1fr) 24px !important;
-                    align-items: center !important;
-                    column-gap: 6px !important;
-                    width: 100% !important;
-                    max-width: 145px !important;
+                    display: inline-flex !important;
+                    align-items: baseline !important;
+                    gap: 5px !important;
+                    width: auto !important;
+                    max-width: 100% !important;
+                    vertical-align: baseline !important;
+                }
+
+                .rf1-result-wrap .result-value {
+                    display: inline-block !important;
+                    min-width: var(--rf1-val-w, 0px) !important;
+                    overflow-wrap: anywhere !important;
                 }
 
                 .rf1-result-wrap .HL {
-                    width: 22px !important;
-                    min-width: 22px !important;
+                    width: auto !important;
+                    min-width: 0 !important;
                     display: inline-flex !important;
-                    align-items: center !important;
-                    justify-content: center !important;
+                    align-self: center !important;
                 }
 
                 table.test-table th:nth-child(4),
@@ -2579,12 +2890,32 @@
                 table.test-table th:nth-child(5),
                 table.test-table td:nth-child(5),
                 table.test-table td.reference-cell {
-                    width: 27% !important;
+                    width: 30% !important;
+                    text-align: left !important;
+                    word-break: break-word !important;
+                    font-size: ${Math.max(9, printBodyFontSize - 0.4).toFixed(1)}px !important;
+                }
+
+                table.test-table thead th:nth-child(5),
+                table.test-table thead th.col-ref {
+                    text-align: center !important;
+                    font-size: ${Math.max(9.5, printBodyFontSize - 0.5).toFixed(1)}px !important;
+                }
+
+                table.test-table td.reference-cell {
+                    white-space: pre-line !important;
+                }
+
+                .container2 table.test-table tbody td.reference-cell {
+                    padding-left: var(--rf1-ref-pad, 8px) !important;
+                }
+
+                .rf1-ref-text {
+                    display: inline-block !important;
+                    vertical-align: top !important;
+                    max-width: 100% !important;
                     text-align: left !important;
                     white-space: pre-line !important;
-                    word-break: break-word !important;
-                    line-height: 1.3 !important;
-                    font-size: ${Math.max(9, printBodyFontSize - 0.4).toFixed(1)}px !important;
                 }
 
                 table.test-table tbody {
@@ -2598,8 +2929,8 @@
                 table.test-table td {
                     font-size: ${printBodyFontSize}px !important;
                     padding: ${printRowPadY}px 8px !important;
-                    line-height: 1.32 !important;
-                    vertical-align: top !important;
+                    line-height: 1.25 !important;
+                    vertical-align: middle !important;
                     border-bottom: 1px solid #edf2f7 !important;
                     color: #1e293b !important;
                 }
@@ -2608,12 +2939,47 @@
                     padding-left: 20px !important;
                 }
 
+                .multi-parameter-heading-row td {
+                    padding-top: ${(printRowPadY + 2).toFixed(2)}px !important;
+                    padding-bottom: 1px !important;
+                }
+
+                table.test-table tbody tr.multi-parameter-heading-row > td {
+                    border-bottom-color: transparent !important;
+                }
+
+                /* Method / Instrument line tucked directly under its test */
+                .container2 table.test-table tbody tr:has(+ tr > td.details-row) > td {
+                    border-bottom-color: transparent !important;
+                    padding-bottom: 0.5px !important;
+                }
+
+                .container2 table.test-table tbody td.details-row:not(#rf1-x) {
+                    padding: 0 8px ${Math.max(1.5, printRowPadY).toFixed(2)}px 8px !important;
+                    vertical-align: top !important;
+                    line-height: 1.2 !important;
+                }
+
+                .details-row .documented-content {
+                    padding-left: 0 !important;
+                }
+
+                .details-row .documented-content p,
+                .details-row .methods {
+                    margin: 0 !important;
+                }
+
+                .details-row .documented-content > .methods {
+                    display: block !important;
+                }
+
                 .details-row .methods,
                 .details-row .methods * {
                     font-size: ${Math.max(6, printBodyFontSize - 4).toFixed(1)}px !important;
                     color: #64748b !important;
                     font-style: italic !important;
                     font-weight: 400 !important;
+                    line-height: 1.2 !important;
                 }
 
                 .rf1-end-report {
@@ -2663,6 +3029,27 @@
                     });
                 })()}
                 ${document.getElementById('labflowLegacyAbnormalStyles')?.textContent || ''}
+                ${buildRf1ResultRowCss({
+                    HLinred: activePrintPrefs?.HLinred !== false,
+                    BoldRow: activePrintPrefs?.BoldRow !== false,
+                    HighLow: activePrintPrefs?.HighLow !== false,
+                }, '.print-wrapper .container2', `${Math.max(7.5, printBodyFontSize - 3.5).toFixed(1)}px`)}
+                .print-wrapper .container2 table.test-table tbody tr > td:nth-child(2),
+                .print-wrapper .container2 table.test-table tbody td.is-first-visible-col {
+                    padding-left: 8px !important;
+                }
+                .print-wrapper .container2 table.test-table tbody tr > td.parameter-name-cell {
+                    padding-left: 20px !important;
+                }
+
+                /* Lay the preview out at the A4 printable width (210mm - 2 × 10mm) so the
+                   reference-column measurement below matches the printed page. */
+                @media screen {
+                    .print-wrapper {
+                        width: 190mm !important;
+                        margin: 0 auto !important;
+                    }
+                }
             `;
 
             const printWindow = window.open('', '_blank');
@@ -2670,7 +3057,15 @@
             printWindow.document.open();
             printWindow.document.write(`<!DOCTYPE html><html><head><title>Print Report</title>
                 <style>${printStyles}</style></head>
-                <body onload="setTimeout(function(){ window.print(); window.close(); }, 350);">${printHtml}</body></html>`);
+                <body>${printHtml}<script>
+                    window.addEventListener('load', function () {
+                        setTimeout(function () {
+                            try { (${rf1AlignReferenceColumnsIn.toString()})(document); } catch (e) {}
+                            window.print();
+                            window.close();
+                        }, 350);
+                    });
+                </script></body></html>`);
             printWindow.document.close();
             const trackedPrintAction = await trackSuccessfulAction('printDialog');
             setActionFeedback(
