@@ -108,6 +108,10 @@ Use the exact test names and parameter names from this lab catalog.
 When the user asks to build/create formulas for CBC panel or tests, ALWAYS formulate an accurate BATCH_CREATE_FORMULAS (or CREATE_FORMULA) action with mathematically valid expressions, display expressions, dependencies, precision, and notes according to standard clinical pathology rules! Ensure ZERO syntax errors.`);
   }
 
+  if (contextData?.resultValuesContext) {
+    contextNotes.push(contextData.resultValuesContext);
+  }
+
   if (contextNotes.length > 0) {
     enrichedPrompt = `[LAB CONTEXT]:\n${contextNotes.join("\n")}\n\n[USER REQUEST]:\n${userPrompt}`;
   }

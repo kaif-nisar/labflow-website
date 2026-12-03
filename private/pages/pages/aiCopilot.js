@@ -3,6 +3,10 @@
   let copilotHistory = [];
   let currentProposal = null;
   let attachedImages = [];
+  const RESULT_VALUES_ACTION = "MANAGE_RESULT_VALUES";
+  const RESULT_VALUES_APPLY_ACTION = "APPLY_RESULT_VALUES"; // "haan, save kar do" in chat
+  const RESULT_VALUES_OPS = ["create", "update", "delete"];
+  let lastResultValuesCard = null;
 
   const chatStream = document.getElementById("copilotChatStream");
   const chatForm = document.getElementById("copilotChatForm");
@@ -336,7 +340,331 @@
       const fList = Array.isArray(data.formulas) ? data.formulas : (Array.isArray(data) ? data : []);
       if (fList.length === 0) return false;
     }
+    if (type === RESULT_VALUES_ACTION) {
+      if (countResultValueChanges(data) === 0 && !data.applied) return false;
+    }
     return true;
+  }
+
+  /* ---------------- Result Values (Enter Result picker library) ---------------- */
+  // Changes still waiting for the user (deletes, or anything not auto-saved).
+  function countResultValueChanges(plan) {
+    return RESULT_VALUES_OPS.reduce((n, op) => n + (Array.isArray(plan?.[op]) ? plan[op].length : 0), 0);
+  }
+
+  // What goes back to the server as currentProposal: only the pending part.
+  function pendingResultValuesProposal(plan) {
+    if (countResultValueChanges(plan) === 0) return null;
+    const { applied, ...pending } = plan;
+    return { type: RESULT_VALUES_ACTION, data: pending };
+  }
+
+  function rvStatusPill(isAbnormal) {
+    return `<span class="rvc-pill ${isAbnormal ? "is-abnormal" : "is-normal"}">${isAbnormal ? "Abnormal" : "Normal"}</span>`;
+  }
+
+  function rvGroupChip(group) {
+    return `<span class="rvc-group${group ? "" : " is-empty"}">${escapeHtml(group || "No group")}</span>`;
+  }
+
+  function renderResultValuesCard(data) {
+    const creates = Array.isArray(data.create) ? data.create : [];
+    const updates = Array.isArray(data.update) ? data.update : [];
+    const deletes = Array.isArray(data.delete) ? data.delete : [];
+    const skipped = Array.isArray(data.skipped) ? data.skipped : [];
+    const total = creates.length + updates.length + deletes.length;
+    const applied = data.applied || null;
+    const savedCreates = Array.isArray(applied?.create) ? applied.create : [];
+    const savedUpdates = Array.isArray(applied?.update) ? applied.update : [];
+    const savedSummary = applied?.summary || {};
+    const savedFailed = Array.isArray(savedSummary.failed) ? savedSummary.failed : [];
+    const arrow = '<i class="fa-solid fa-arrow-right rvc-arrow"></i>';
+
+    // readOnly: rows that are already saved (no checkboxes)
+    const section = (op, icon, title, items, renderItem, { readOnly = false } = {}) => {
+      if (!items.length) return "";
+      const rows = items.map((item) => {
+        const searchText = [item.valueName, item.after?.valueName, item.group, item.after?.group]
+          .filter(Boolean).join(" ").toLowerCase();
+        return readOnly
+          ? `<div class="rvc-row is-saved" data-search="${escapeHtml(searchText)}"><i class="fa-solid fa-check rvc-saved-tick"></i>${renderItem(item)}</div>`
+          : `
+          <label class="rvc-row" data-search="${escapeHtml(searchText)}">
+            <input type="checkbox" class="rvc-check" data-op="${op}" data-key="${escapeHtml(item.key)}" checked />
+            ${renderItem(item)}
+          </label>`;
+      }).join("");
+      const head = readOnly
+        ? `<div class="rvc-section-head"><i class="fa-solid ${icon}"></i><span>${title}</span><span class="rvc-section-count">${items.length}</span></div>`
+        : `
+          <label class="rvc-section-head">
+            <input type="checkbox" class="rvc-check-all" data-op="${op}" checked aria-label="Select all: ${title}" />
+            <i class="fa-solid ${icon}"></i>
+            <span>${title}</span>
+            <span class="rvc-section-count"><span class="rvc-sel">${items.length}</span> / ${items.length}</span>
+          </label>`;
+      return `
+        <div class="rvc-section rvc-section--${op}" data-op="${op}">
+          ${head}
+          <div class="rvc-list">${rows}</div>
+        </div>`;
+    };
+
+    const createRow = (item) => `
+      <span class="rvc-name">${escapeHtml(item.valueName)}</span>
+      <span class="rvc-meta">${rvGroupChip(item.group)}${rvStatusPill(item.isAbnormal)}${item.isSystem ? '<span class="rvc-tag">Built-in</span>' : item.origin === "library" ? '<span class="rvc-tag">Clinical library</span>' : ""}</span>`;
+
+    const updateRow = (item) => {
+      const before = item.before || {};
+      const after = item.after || {};
+      const changes = [];
+      if (after.valueName !== before.valueName) {
+        changes.push(`<span class="rvc-change"><span class="rvc-old">${escapeHtml(before.valueName)}</span>${arrow}<strong>${escapeHtml(after.valueName)}</strong></span>`);
+      }
+      if (Boolean(after.isAbnormal) !== Boolean(before.isAbnormal)) {
+        changes.push(`<span class="rvc-change">${rvStatusPill(before.isAbnormal)}${arrow}${rvStatusPill(after.isAbnormal)}</span>`);
+      }
+      if ((after.group || "") !== (before.group || "")) {
+        changes.push(`<span class="rvc-change">${rvGroupChip(before.group)}${arrow}${rvGroupChip(after.group)}</span>`);
+      }
+      return `
+        <span class="rvc-name">${escapeHtml(before.valueName || item.valueName)}</span>
+        <span class="rvc-meta">${changes.join("")}</span>`;
+    };
+
+    const deleteRow = (item) => `
+      <span class="rvc-name rvc-name--deleted">${escapeHtml(item.valueName)}</span>
+      <span class="rvc-meta">${rvGroupChip(item.group)}${rvStatusPill(item.isAbnormal)}${item.isSystem ? '<span class="rvc-tag">Built-in</span>' : '<span class="rvc-tag rvc-tag--custom">Your lab</span>'}</span>`;
+
+    const stat = (op, icon, count) => count
+      ? `<span class="rvc-stat rvc-stat--${op}"><i class="fa-solid ${icon}"></i>${count}</span>`
+      : "";
+
+    const savedRows = savedCreates.length + savedUpdates.length;
+    const savedParts = [
+      savedSummary.created ? `${savedSummary.created} added` : "",
+      savedSummary.updated ? `${savedSummary.updated} updated` : "",
+    ].filter(Boolean).join(" · ") || "nothing new";
+    const appliedHtml = applied ? `
+      <div class="rvc-applied">
+        <div class="rvc-applied-head">
+          <span class="rvc-applied-title"><i class="fa-solid fa-circle-check"></i> Saved to database — ${escapeHtml(savedParts)}</span>
+          <span class="rvc-applied-actions">
+            <button type="button" class="rvc-open" onclick="if(window.loadPage) window.loadPage('resultValues')"><i class="fa-solid fa-list-check"></i> Open Result Values</button>
+            ${applied.undo ? '<button type="button" class="rvc-undo rvc-undo-applied"><i class="fa-solid fa-rotate-left"></i> Undo</button>' : ""}
+          </span>
+        </div>
+        ${savedRows ? `
+          <details class="rvc-applied-details"${savedRows <= 12 ? " open" : ""}>
+            <summary>Show saved values (${savedRows})</summary>
+            ${section("create", "fa-plus", "Added", savedCreates, createRow, { readOnly: true })}
+            ${section("update", "fa-pen", "Updated", savedUpdates, updateRow, { readOnly: true })}
+          </details>` : ""}
+        ${savedFailed.length ? `
+          <ul class="rvc-failed">${savedFailed.slice(0, 8).map((f) => `<li><strong>${escapeHtml(f.valueName)}</strong> — ${escapeHtml(f.reason)}</li>`).join("")}</ul>` : ""}
+      </div>` : "";
+
+    const title = applied && total ? "Saved · deletes need confirmation" : applied ? "Saved to database" : "Review changes";
+
+    return `
+      <div class="copilot-action-card rvc-card">
+        <div class="card-top-bar">
+          <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+            <span class="card-badge rvc-badge"><i class="fa-solid fa-list-check"></i> RESULT VALUES</span>
+            <h3 class="card-title">${title}</h3>
+          </div>
+          <div class="rvc-stats">
+            ${stat("create", "fa-plus", savedCreates.length + creates.length)}
+            ${stat("update", "fa-pen", savedUpdates.length + updates.length)}
+            ${stat("delete", "fa-trash-can", deletes.length)}
+          </div>
+        </div>
+
+        ${total + savedRows > 12 ? `
+          <div class="rvc-filter-wrap">
+            <i class="fa-solid fa-magnifying-glass"></i>
+            <input type="search" class="rvc-filter" placeholder="Filter values in this card…" aria-label="Filter values" />
+          </div>` : ""}
+
+        ${appliedHtml}
+
+        ${total ? `
+          ${applied ? '<div class="rvc-pending-title"><i class="fa-solid fa-hand"></i> Needs your confirmation</div>' : ""}
+          ${section("create", "fa-plus", "Add", creates, createRow)}
+          ${section("update", "fa-pen", "Edit", updates, updateRow)}
+          ${section("delete", "fa-trash-can", "Delete", deletes, deleteRow)}` : ""}
+
+        ${deletes.length ? `
+          <div class="rvc-warning">
+            <i class="fa-solid fa-triangle-exclamation"></i>
+            <span>Deleted values disappear from the Enter Result picker. Results already saved in reports do not change, and you can undo right after applying.</span>
+          </div>` : ""}
+
+        ${skipped.length ? `
+          <details class="rvc-skipped">
+            <summary><i class="fa-solid fa-circle-info"></i> ${skipped.length} item${skipped.length === 1 ? "" : "s"} not included</summary>
+            <ul>${skipped.map((s) => `<li><strong>${escapeHtml(s.valueName)}</strong> — ${escapeHtml(s.reason)}</li>`).join("")}</ul>
+          </details>` : ""}
+
+        ${total ? `
+          <div class="card-footer">
+            <span class="footer-hint"><i class="fa-solid fa-square-check" style="color: #0d9488;"></i> Untick anything you don't want, then apply</span>
+            <button class="btn-copilot-save btn-copilot-confirm rvc-apply" data-action="${RESULT_VALUES_ACTION}">
+              <i class="fa-solid fa-check"></i> Apply ${total} change${total === 1 ? "" : "s"}
+            </button>
+          </div>` : ""}
+      </div>
+    `;
+  }
+
+  // Keeps section counters, "select all" boxes and the Apply button in sync.
+  function syncResultValuesCard(card, confirmBtn) {
+    let total = 0;
+    card.querySelectorAll(".rvc-section").forEach((section) => {
+      const checks = Array.from(section.querySelectorAll(".rvc-check"));
+      const selected = checks.filter((c) => c.checked).length;
+      total += selected;
+      checks.forEach((c) => c.closest(".rvc-row")?.classList.toggle("is-off", !c.checked));
+      const all = section.querySelector(".rvc-check-all");
+      if (all) {
+        all.checked = selected === checks.length;
+        all.indeterminate = selected > 0 && selected < checks.length;
+      }
+      const counter = section.querySelector(".rvc-sel");
+      if (counter) counter.textContent = selected;
+    });
+    confirmBtn.disabled = total === 0;
+    confirmBtn.classList.toggle("is-empty", total === 0);
+    confirmBtn.innerHTML = `<i class="fa-solid fa-check"></i> Apply ${total} change${total === 1 ? "" : "s"}`;
+  }
+
+  function bindResultValuesCard(container, confirmBtn) {
+    const card = container.querySelector(".rvc-card");
+    if (!card) return;
+
+    card.addEventListener("change", (event) => {
+      const target = event.target;
+      if (target.classList.contains("rvc-check-all")) {
+        // Only the rows the filter shows, so "filter + untick all" works.
+        target.closest(".rvc-section").querySelectorAll(".rvc-row").forEach((row) => {
+          if (row.hidden) return;
+          const check = row.querySelector(".rvc-check");
+          if (check && !check.disabled) check.checked = target.checked;
+        });
+      }
+      if (target.classList.contains("rvc-check") || target.classList.contains("rvc-check-all")) {
+        syncResultValuesCard(card, confirmBtn);
+      }
+    });
+
+    bindResultValuesFilter(container);
+  }
+
+  function bindResultValuesFilter(container) {
+    const card = container.querySelector(".rvc-card");
+    const filter = card?.querySelector(".rvc-filter");
+    if (!filter) return;
+    filter.addEventListener("input", () => {
+      const query = filter.value.trim().toLowerCase();
+      card.querySelectorAll(".rvc-row").forEach((row) => {
+        row.hidden = Boolean(query) && !String(row.dataset.search || "").includes(query);
+      });
+      // Show matches inside the collapsed "saved values" list too.
+      if (query) card.querySelectorAll(".rvc-applied-details").forEach((d) => { d.open = true; });
+    });
+  }
+
+  function collectResultValuesSelection(container, plan) {
+    const keys = new Set(
+      Array.from(container.querySelectorAll(".rvc-check:checked")).map((el) => el.dataset.key)
+    );
+    const selection = {};
+    RESULT_VALUES_OPS.forEach((op) => {
+      selection[op] = (Array.isArray(plan?.[op]) ? plan[op] : []).filter((item) => keys.has(item.key));
+    });
+    return selection;
+  }
+
+  function lockResultValuesCard(container) {
+    container.querySelectorAll(".rvc-check, .rvc-check-all, .rvc-filter").forEach((el) => { el.disabled = true; });
+  }
+
+  async function postCopilotAction(actionType, data, summary) {
+    const res = await fetch("/api/v1/copilot/execute-action", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ actionType, summary, data })
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok && body.success !== false) body.success = false;
+    if (!body.message && !res.ok) body.message = `Request failed (${res.status})`;
+    return body;
+  }
+
+  // Success message + "Open Result Values" + a one-click Undo for what was just applied.
+  function appendResultValuesOutcome(respData) {
+    const openPageBtn = `<button type="button" onclick="if(window.loadPage) window.loadPage('resultValues')" style="display:inline-flex; align-items:center; gap:8px; margin-top:8px; padding:8px 16px; background:#0d9488; color:#ffffff; font-weight:600; font-size:13px; border:none; border-radius:6px; cursor:pointer; box-shadow: 0 2px 4px rgba(13,148,136,0.2);"><i class="fa-solid fa-list-check"></i> Open Result Values page</button>`;
+    appendAssistantResponse(`✅ **Success:** ${respData.message}\n\n${openPageBtn}`);
+    copilotHistory.push({ role: "assistant", content: `[Result values change applied] ${respData.message}` });
+
+    const failed = respData.data?.summary?.failed || [];
+    const bubble = chatStream.lastElementChild?.querySelector(".msg-ai-bubble");
+    if (!bubble) return;
+
+    if (failed.length) {
+      const list = document.createElement("ul");
+      list.className = "rvc-failed";
+      failed.slice(0, 8).forEach((f) => {
+        const li = document.createElement("li");
+        li.textContent = `${f.valueName} — ${f.reason}`;
+        list.appendChild(li);
+      });
+      bubble.appendChild(list);
+    }
+
+    const undo = respData.data?.undo;
+    if (!hasUndoData(undo)) return;
+
+    const undoBtn = document.createElement("button");
+    undoBtn.type = "button";
+    undoBtn.className = "rvc-undo";
+    // Next to the "Open Result Values page" button.
+    (bubble.firstElementChild || bubble).appendChild(undoBtn);
+    bindUndoButton(undoBtn, undo, "Undo these changes");
+    scrollToBottom();
+  }
+
+  function hasUndoData(undo) {
+    return Boolean(undo && ((undo.createdIds || []).length || (undo.updated || []).length || (undo.deleted || []).length));
+  }
+
+  // One-click undo of a result-values change (auto-saved or applied from a card).
+  function bindUndoButton(undoBtn, undo, label = "Undo") {
+    const idleHtml = `<i class="fa-solid fa-rotate-left"></i> ${label}`;
+    undoBtn.innerHTML = idleHtml;
+    undoBtn.addEventListener("click", async () => {
+      if (undoBtn.disabled) return;
+      if (!confirm("Undo the result value changes that were just saved?")) return;
+      undoBtn.disabled = true;
+      undoBtn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Undoing…';
+      try {
+        const result = await postCopilotAction("UNDO_RESULT_VALUES", undo, "Undo result value changes");
+        if (result.success) {
+          undoBtn.classList.add("is-done");
+          undoBtn.innerHTML = '<i class="fa-solid fa-circle-check"></i> Changes undone';
+          appendAssistantResponse(`↩️ **Undo:** ${result.message}`);
+          copilotHistory.push({ role: "assistant", content: `[Result values change undone] ${result.message}` });
+        } else {
+          undoBtn.disabled = false;
+          undoBtn.innerHTML = idleHtml;
+          alert("Error: " + (result.message || "Undo failed."));
+        }
+      } catch (err) {
+        undoBtn.disabled = false;
+        undoBtn.innerHTML = idleHtml;
+        alert("Network Error: " + err.message);
+      }
+    });
   }
 
   // Append assistant message bubble with optional action card
@@ -348,7 +676,9 @@
 
     let actionCardHtml = "";
     if (action && action.type && action.type !== "NONE" && action.data && isValidActionProposal(action)) {
-      currentProposal = { type: action.type, data: action.data };
+      currentProposal = action.type === RESULT_VALUES_ACTION
+        ? pendingResultValuesProposal(action.data) // auto-saved parts are not a proposal any more
+        : { type: action.type, data: action.data };
       actionCardHtml = renderActionCard(action.type, action.summary || "Ready for Action", action.data);
     }
 
@@ -368,10 +698,32 @@
     chatStream.appendChild(row);
     scrollToBottom();
     bindCardEvents(row, action);
+    if (actionCardHtml && action.type === RESULT_VALUES_ACTION && countResultValueChanges(action.data) > 0) {
+      lastResultValuesCard = row;
+    }
+  }
+
+  // Chat confirmation ("haan, save kar do") → press Apply on the open result-values card.
+  function applyPendingResultValuesCard() {
+    const btn = lastResultValuesCard?.querySelector(".btn-copilot-confirm");
+    if (!btn || btn.classList.contains("btn-copilot-saved")) {
+      appendAssistantResponse("⚠️ Koi unsaved Result Values card nahi mila. Jo badlav chahiye wo dobara batayein.");
+      return;
+    }
+    if (btn.disabled) {
+      appendAssistantResponse("⚠️ Card me koi value select nahi hai — kam se kam ek value tick karke Apply dabayein.");
+      return;
+    }
+    btn.scrollIntoView({ block: "center", behavior: "smooth" });
+    btn.click();
   }
 
   // Render Action Cards
   function renderActionCard(type, summary, data) {
+    if (type === RESULT_VALUES_ACTION) {
+      return renderResultValuesCard(data);
+    }
+
     if (type === "CREATE_TEST") {
       const params = data.parameters || [];
       const rows = params.map((p, i) => {
@@ -891,17 +1243,42 @@
 
   // Bind Confirm Buttons inside rendered card
   function bindCardEvents(container, action) {
+    const isResultValues = action?.type === RESULT_VALUES_ACTION;
+    if (isResultValues) {
+      // Auto-saved part: Undo + filter work even when nothing waits for confirmation.
+      const appliedUndoBtn = container.querySelector(".rvc-undo-applied");
+      if (appliedUndoBtn && hasUndoData(action.data?.applied?.undo)) {
+        bindUndoButton(appliedUndoBtn, action.data.applied.undo, "Undo");
+      }
+    }
+
     const confirmBtn = container.querySelector(".btn-copilot-confirm");
-    if (!confirmBtn) return;
+    if (!confirmBtn) {
+      if (isResultValues) bindResultValuesFilter(container);
+      return;
+    }
+
+    if (isResultValues) bindResultValuesCard(container, confirmBtn);
 
     confirmBtn.addEventListener("click", async function () {
+      if (this.disabled) return;
+
+      // Result values: send only the ticked items; extra confirm for big deletes.
+      let resultValuesSelection = null;
+      if (isResultValues) {
+        resultValuesSelection = collectResultValuesSelection(container, action.data);
+        if (countResultValueChanges(resultValuesSelection) === 0) return;
+        const deleteCount = resultValuesSelection.delete.length;
+        if (deleteCount >= 10 && !confirm(`${deleteCount} result values will be deleted from the Enter Result picker. Continue?`)) return;
+      }
+
       this.disabled = true;
       const originalHtml = this.innerHTML;
       this.innerHTML = `<i class="fa-solid fa-circle-notch fa-spin"></i> Applying Changes...`;
 
       try {
-        const payloadData = { ...(action.data || {}) };
-        if (action.summary && !payloadData.summary) {
+        const payloadData = resultValuesSelection || { ...(action.data || {}) };
+        if (!isResultValues && action.summary && !payloadData.summary) {
           payloadData.summary = action.summary;
         }
 
@@ -936,7 +1313,10 @@
           this.innerHTML = `<i class="fa-solid fa-circle-check"></i> Updated Successfully!`;
           currentProposal = null; // Clear proposal since it's committed
 
-          if (action.type === "CREATE_BOOKING") {
+          if (isResultValues) {
+            lockResultValuesCard(container);
+            appendResultValuesOutcome(respData);
+          } else if (action.type === "CREATE_BOOKING") {
             appendAssistantResponse(`✅ **Success:** ${respData.message}\n\n<button type="button" onclick="if(window.loadPage) window.loadPage('allcases')" style="display:inline-flex; align-items:center; gap:8px; margin-top:8px; padding:8px 16px; background:#2563eb; color:#ffffff; font-weight:600; font-size:13px; border:none; border-radius:6px; cursor:pointer; box-shadow: 0 2px 4px rgba(37,99,235,0.2);"><i class="fa-solid fa-folder-open"></i> Go to Cases Page (केस देखें)</button>`);
           } else if (action.type === "CREATE_FORMULA" || action.type === "BATCH_CREATE_FORMULAS" || action.type === "SAVE_FORMULAS" || action.type === "SAVE_FORMULA") {
             appendAssistantResponse(`✅ **Success:** ${respData.message}\n\n<button type="button" onclick="if(window.loadPage) window.loadPage('formulaBuilder')" style="display:inline-flex; align-items:center; gap:8px; margin-top:8px; padding:8px 16px; background:#0284c7; color:#ffffff; font-weight:600; font-size:13px; border:none; border-radius:6px; cursor:pointer; box-shadow: 0 2px 4px rgba(2,132,199,0.2);"><i class="fa-solid fa-square-root-variable"></i> Open Formula Builder Page (फ़ॉर्मूला बिल्डर देखें)</button>`);
@@ -994,7 +1374,12 @@
         const data = await res.json();
         if (data.success) {
           copilotHistory.push({ role: "assistant", content: data.message });
-          appendAssistantResponse(data.message, data.action);
+          if (data.action?.type === RESULT_VALUES_APPLY_ACTION) {
+            appendAssistantResponse(data.message);
+            applyPendingResultValuesCard();
+          } else {
+            appendAssistantResponse(data.message, data.action);
+          }
         } else {
           appendAssistantResponse(`⚠️ Error: ${data.message || "Kuch dikkat aayi, kripya dobara try karein."}`);
         }

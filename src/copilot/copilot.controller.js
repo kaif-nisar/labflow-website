@@ -25,6 +25,34 @@ import {
   transformFormulaExpression,
   getTenantTestsForFormulas
 } from "./copilot.tools.js";
+import {
+  RESULT_VALUES_ACTION,
+  RESULT_VALUES_UNDO_ACTION,
+  isResultValuesActionType,
+  detectResultValuesIntent,
+  buildResultValuesContext,
+  planResultValueChanges,
+  countPlanChanges,
+  summarizePlan,
+  describeSkipped,
+  executeResultValuesPlan,
+  undoResultValuesChanges,
+  resolveResultValuesTenantId,
+  messageLanguage,
+  detectFillLibraryIntent,
+  isResultValuesWriteRequest,
+  noChangeNote,
+  libraryCompleteMessage,
+  detectFixIntent,
+  allCorrectMessage,
+  permissionNote,
+  autoApplyPlan,
+  composeResultValuesMessage,
+  isApplyCommand,
+  isApplyActionType,
+  applyingMessage,
+  APPLY_PROPOSAL_ACTION
+} from "./copilot.resultValues.js";
 import { categorydb } from "../models/category.model.js";
 import { testSchema } from "../models/newTest.model.js";
 import { addPannel } from "../models/AddPannel.model.js";
@@ -43,6 +71,20 @@ export const chatWithCopilot = asyncHandler(async (req, res) => {
   }
 
   const { tenantId, userId, role } = getScopeContext(req);
+  const replyLanguage = messageLanguage(message);
+
+  // "haan / save kar do" while a result-values card is open: apply that card.
+  // The AI cannot save anything itself, so asking it would only produce a
+  // "done!" reply with nothing saved.
+  const hasImages = Array.isArray(images) && images.length > 0;
+  if (!hasImages && isResultValuesActionType(currentProposal?.type) && isApplyCommand(message, currentProposal?.data)) {
+    return res.status(200).json({
+      success: true,
+      message: applyingMessage(replyLanguage, countPlanChanges(currentProposal.data)),
+      action: { type: APPLY_PROPOSAL_ACTION },
+      modelUsed: "none"
+    });
+  }
 
   // Quick context preparation (sample existing categories, tests & panels)
   let contextCategories = [];
@@ -58,6 +100,11 @@ export const chatWithCopilot = asyncHandler(async (req, res) => {
   const isPanelShortNameIntent = /(short\s*name|short_name|shortcode|short\s*code|शॉर्ट\s*नेम|शॉर्ट\s*कोड|शार्ट\s*नाम|शॉर्ट\s*नाम|शार्ट\s*कोड|छोटा\s*नाम)/i.test(message || "") && /(panel|pannel|पैनल|all|sab|sabhi|सभी|unke|unka|inme|inhe|इन्हे|उनका|इनके)/i.test(message || "");
   const isFormulaIntent = /(formula|formulas|kalkulet|calculate|calculation|फॉर्मूला|फार्मूला|सूत्र|गणित|mcv|mch|mchc|pcv|hematocrit|vldl|a\/g ratio|anion gap|mentzer|absolute neutrophil|anc|alc|aec|formula builder)/i.test(message || "");
   const isAuditIntent = isMethodInstrumentIntent || /(audit|check|review|kami|chuti|missing|galat|fix|database|sudhar|sahi|error|inspect)/i.test(message || "");
+  // Result Values library (text results in the Enter Result picker)
+  const resultValuesIntent = detectResultValuesIntent({ message, history, currentProposal });
+  const isResultValuesIntent = resultValuesIntent.strong;
+  const resultValuesTenantId = resolveResultValuesTenantId(req.user);
+  let resultValuesContext = null;
   let formulaContext = null;
 
   try {
@@ -85,18 +132,25 @@ export const chatWithCopilot = asyncHandler(async (req, res) => {
     contextPanels = panelDocs.map(p => p.Short_name ? `${p.name} (Short: ${p.Short_name})` : p.name).filter(Boolean);
 
     // If user is asking which tests are missing, run catalog gap analysis
-    if (isMissingTestsIntent) {
+    // (its context tells the AI to return NONE — never for result-value requests)
+    if (isMissingTestsIntent && !isResultValuesIntent) {
       missingCatalogTests = await findMissingStandardTests({ tenantId, userId });
     }
 
     // If user is asking to audit/check/fix the database or methods/instruments, run actual audit
-    if (isAuditIntent && !isMissingTestsIntent) {
+    // ("result values check karo" is about the value library, not the test catalog)
+    if (isAuditIntent && !isMissingTestsIntent && !isResultValuesIntent) {
       databaseAudit = await auditTestsInDatabase({ tenantId, userId, role });
     }
 
     // If user is asking to add/fix short names on panels, run panel audit
-    if (isPanelShortNameIntent) {
+    if (isPanelShortNameIntent && !isResultValuesIntent) {
       panelAudit = await auditPanelsInDatabase({ tenantId, userId, role });
+    }
+
+    // Give the AI the lab's real result value list so it edits/deletes exact names
+    if (resultValuesIntent.context) {
+      resultValuesContext = await buildResultValuesContext({ tenantId: resultValuesTenantId, userId: req.user?._id });
     }
 
     // If user is asking about or building formulas, prepare formula context
@@ -118,10 +172,72 @@ export const chatWithCopilot = asyncHandler(async (req, res) => {
       databaseAudit,
       panelAudit,
       missingCatalogTests,
-      formulaContext
+      formulaContext,
+      resultValuesContext
     },
     images
   });
+
+  // AI recognised a confirmation of the open result-values card → apply it in the browser.
+  if (isApplyActionType(response.action?.type)) {
+    const pendingCount = isResultValuesActionType(currentProposal?.type) ? countPlanChanges(currentProposal.data) : 0;
+    response.action = pendingCount > 0 ? { type: APPLY_PROPOSAL_ACTION } : { type: "NONE" };
+    if (pendingCount > 0) response.message = applyingMessage(replyLanguage, pendingCount);
+  }
+
+  // "Add all possible result values" / "result values theek karo" always run the
+  // server's library fill / fix — never only the AI's "already there" answer.
+  const fillIntent = isResultValuesIntent ? detectFillLibraryIntent(message) : null;
+  const fixIntent = isResultValuesIntent && !fillIntent && detectFixIntent(message);
+  if ((fillIntent || fixIntent) && !isResultValuesActionType(response.action?.type)) {
+    response.action = { type: RESULT_VALUES_ACTION, data: {} };
+  }
+
+  // Result Values: verify the AI's request against the database. When the user
+  // asked for a change, adds + edits are saved right away (undo available);
+  // deletes wait for one confirmation click. The server writes the status line
+  // itself, so the chat never claims a save that did not happen.
+  if (isResultValuesActionType(response.action?.type)) {
+    try {
+      const planInput = { ...(response.action.data || {}) };
+      if (fillIntent) planInput.fillLibrary = { groups: fillIntent.groups };
+      if (fixIntent) planInput.fixLibrary = true;
+      let plan = await planResultValueChanges({
+        tenantId: resultValuesTenantId,
+        userId: req.user?._id,
+        data: planInput,
+        actionType: response.action.type
+      });
+      const canManage = !(req.user?.role === "staff" && !req.user?.permissions?.canManageTest);
+
+      if (countPlanChanges(plan) === 0) {
+        response.action = { type: "NONE" };
+        response.message = fillIntent
+          ? `${libraryCompleteMessage(plan, replyLanguage)}\n\n${noChangeNote(replyLanguage)}`
+          : fixIntent
+            ? `${allCorrectMessage(plan, replyLanguage)}\n\n${noChangeNote(replyLanguage)}`
+            : `${response.message || ""}\n\n${noChangeNote(replyLanguage, describeSkipped(plan.skipped))}`.trim();
+      } else if (!canManage) {
+        response.action = { type: "NONE" };
+        response.message = `${permissionNote(replyLanguage)}\n\n${noChangeNote(replyLanguage)}`;
+      } else {
+        const autoApply = Boolean(fillIntent || fixIntent || isResultValuesWriteRequest(message));
+        if (autoApply) {
+          plan = await autoApplyPlan({ plan, tenantId: resultValuesTenantId, userId: req.user?._id });
+        }
+        const aiMessage = response.message || "";
+        response.action = { type: RESULT_VALUES_ACTION, summary: summarizePlan(plan), data: plan };
+        response.message = composeResultValuesMessage({ plan, language: replyLanguage, aiMessage, fillIntent, fixIntent });
+      }
+    } catch (err) {
+      console.warn("Result values plan error:", err.message);
+      response.action = { type: "NONE" };
+      response.message = `${response.message || ""}\n\n⚠️ ${err.message}\n${noChangeNote(replyLanguage)}`.trim();
+    }
+  } else if (isResultValuesIntent && isResultValuesWriteRequest(message) && (!response.action || response.action.type === "NONE")) {
+    // The AI answered a change request without proposing anything: say so plainly.
+    response.message = `${response.message || ""}\n\n${noChangeNote(replyLanguage)}`.trim();
+  }
 
   // Action Sanitizer: Never let dummy, placeholder, or invalid actions reach the frontend
   if (response.action && response.action.type && response.action.type !== "NONE") {
@@ -159,7 +275,9 @@ export const chatWithCopilot = asyncHandler(async (req, res) => {
 
   // Panel Short Name Batch Fix Guarantee:
   // If user asked to add short names to panels and we found panels needing short names
-  if (panelAudit && panelAudit.fixes && panelAudit.fixes.length > 0 && isPanelShortNameIntent) {
+  if (response.action?.type === RESULT_VALUES_ACTION) {
+    // A verified result-values plan is never replaced by the catalog audits below.
+  } else if (panelAudit && panelAudit.fixes && panelAudit.fixes.length > 0 && isPanelShortNameIntent) {
     response.action = {
       type: "BATCH_FIX_PANELS",
       summary: "Add Short Names to All Pathology Panels",
@@ -184,7 +302,7 @@ export const chatWithCopilot = asyncHandler(async (req, res) => {
   }
 
   // Database Method / Instrument Audit Guarantee
-  if (databaseAudit && !isPanelShortNameIntent) {
+  if (databaseAudit && !isPanelShortNameIntent && response.action?.type !== RESULT_VALUES_ACTION) {
     if (
       databaseAudit.fixes &&
       databaseAudit.fixes.length > 0 &&
@@ -366,6 +484,25 @@ export const executeCopilotAction = asyncHandler(async (req, res) => {
   }
 
   const { tenantId, userId, role } = getScopeContext(req);
+
+  // Result Values: same tenant + permission rules as the Result Values page.
+  if (isResultValuesActionType(actionType) || actionType === RESULT_VALUES_UNDO_ACTION) {
+    if (req.user?.role === "staff" && !req.user?.permissions?.canManageTest) {
+      return res.status(403).json({
+        success: false,
+        message: "You don't have permission to manage result values (needs 'Manage Tests' permission)."
+      });
+    }
+    const rvTenantId = resolveResultValuesTenantId(req.user);
+    const rvResult = actionType === RESULT_VALUES_UNDO_ACTION
+      ? await undoResultValuesChanges({ undo: data, tenantId: rvTenantId, userId: req.user?._id })
+      : await executeResultValuesPlan({ plan: data, tenantId: rvTenantId, userId: req.user?._id });
+    return res.status(200).json({
+      success: rvResult.success !== false,
+      message: rvResult.message,
+      data: { summary: rvResult.summary || null, undo: rvResult.undo || null }
+    });
+  }
 
   let result;
   switch (actionType) {

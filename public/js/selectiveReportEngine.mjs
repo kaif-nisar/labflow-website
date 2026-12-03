@@ -21,20 +21,36 @@
 
 const STORAGE_PREFIX = "labflow.selectiveManifest.v1.";
 
-export function normalizeSelText(raw) {
+// The API's xss-clean middleware stores `<` as `&lt;`, so saved test names look
+// like `&lt;td class="test-name">Hemoglobin&lt;/td>`. Decode before stripping
+// tags so labels compare as plain text.
+function decodeAngleEntities(raw) {
   return String(raw ?? "")
-    .replace(/<[^>]*>/g, " ")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">");
+}
+
+function decodeTextEntities(raw) {
+  return String(raw ?? "")
     .replace(/&nbsp;/gi, " ")
+    .replace(/&quot;/gi, "\"")
+    .replace(/&#0?39;/gi, "'")
+    .replace(/&amp;/gi, "&");
+}
+
+export function normalizeSelText(raw) {
+  return decodeTextEntities(decodeAngleEntities(raw).replace(/<[^>]*>/g, " "))
     .replace(/\s+/g, " ")
     .trim()
     .toLowerCase();
 }
 
 export function stripHtmlPlain(raw) {
-  return String(raw ?? "")
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<[^>]*>/g, " ")
-    .replace(/&nbsp;/gi, " ")
+  return decodeTextEntities(
+    decodeAngleEntities(raw)
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<[^>]*>/g, " ")
+  )
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -290,8 +306,14 @@ export function filterReportBySelection(fullReport, manifest, barcodeMeta = null
   const tree = buildReportSelectionTree(fullReport, barcodeMeta);
   const selectedItemKeys = new Set(Array.isArray(manifest.selectedItemKeys) ? manifest.selectedItemKeys : []);
   const selectedSectionKeys = new Set(Array.isArray(manifest.selectedSectionKeys) ? manifest.selectedSectionKeys : []);
+  // Safety net for key-only manifests: if none of the keys exist in this report
+  // (it was edited after the manifest was built), match by label instead of
+  // printing an empty report.
+  const anyKeyKnown = tree.sections.some((sec) => sec.items.some((it) => selectedItemKeys.has(it.key)));
+  const keyManifestFallback = manifest.matchBy === "keys" && !anyKeyKnown;
   const selectedLabels = new Set(
     (Array.isArray(manifest.selectedLabels) ? manifest.selectedLabels : [])
+      .concat(keyManifestFallback && Array.isArray(manifest.displayLabels) ? manifest.displayLabels : [])
       .map(normalizeSelText)
       .filter(Boolean)
   );
@@ -301,8 +323,14 @@ export function filterReportBySelection(fullReport, manifest, barcodeMeta = null
       .filter(Boolean)
   );
 
+  // `matchBy: "keys"` = exact selection (Enter Result page maps every row by
+  // position). Label/panel-name fallbacks would re-include unchecked items that
+  // merely share a name with a checked one, so they are disabled in that mode.
+  const keysOnly = manifest.matchBy === "keys" && !keyManifestFallback;
+
   const isKeyMatch = (item, sec) => {
     if (selectedItemKeys.has(item.key)) return true;
+    if (keysOnly) return false;
     if (selectedSectionKeys.has(sec.sectionKey)) return true;
     const normSecPanel = normalizeSelText(sec.panelTitle);
     if (normSecPanel && selectedPanelNames.has(normSecPanel)) return true;

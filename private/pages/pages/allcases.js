@@ -22,6 +22,156 @@ async function allcases() {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2
     });
+    const countFormatter = new Intl.NumberFormat("en-IN");
+
+    // "Showing 1–100 of 1,234 · Page 1 of 13" + disabled state on Prev/Next
+    function updatePagination(total, shownCount) {
+        const pageCounterEl = document.getElementById("pagecounter");
+        const prevBtn = document.getElementById("previous");
+        const nextBtn = document.getElementById("next");
+        const safeTotal = Number(total) || 0;
+        if (pageCounterEl) {
+            if (!safeTotal) {
+                pageCounterEl.textContent = "No results";
+            } else {
+                const from = (currentPage - 1) * limit + 1;
+                const to = Math.min(safeTotal, from + Math.max(0, (Number(shownCount) || 0) - 1));
+                pageCounterEl.textContent = `Showing ${countFormatter.format(from)}–${countFormatter.format(to)} of ${countFormatter.format(safeTotal)} · Page ${currentPage} of ${totalPages}`;
+            }
+        }
+        if (prevBtn) prevBtn.disabled = currentPage <= 1;
+        if (nextBtn) nextBtn.disabled = currentPage >= totalPages;
+    }
+
+    // ---------- Horizontal scroll assist ----------
+    // The table's own scrollbar sits after the last row, so mouse users never find it.
+    // A sticky handle (track + ‹ › buttons) mirrors the table's horizontal scroll at the
+    // bottom of the screen, and edge fades show that more columns are off-screen.
+    let refreshCasesHorizontalScroll = () => {};
+
+    function setupCasesHorizontalScroll() {
+        const scroller = document.querySelector(".cases-table-scroll");
+        const frame = document.getElementById("casesTableFrame");
+        const bar = document.getElementById("casesHScroll");
+        const track = document.getElementById("casesHScrollTrack");
+        const thumb = document.getElementById("casesHScrollThumb");
+        if (!scroller || !bar || !track || !thumb) return;
+        if (scroller.dataset.hscrollBound === "true") {
+            refreshCasesHorizontalScroll();
+            return;
+        }
+        scroller.dataset.hscrollBound = "true";
+        const [prevBtn, nextBtn] = bar.querySelectorAll(".hscroll-btn");
+        const MIN_THUMB_PX = 40;
+
+        const maxScroll = () => Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+        const thumbWidth = () => Math.max(
+            MIN_THUMB_PX,
+            Math.round(track.clientWidth * (scroller.clientWidth / Math.max(1, scroller.scrollWidth)))
+        );
+        const thumbTravel = () => Math.max(1, track.clientWidth - thumbWidth());
+
+        // Thumb, edge fades and ‹ › state always follow the table's real scroll position
+        const paint = () => {
+            const max = maxScroll();
+            const left = scroller.scrollLeft;
+            const hasOverflow = max > 2;
+            const progress = max ? left / max : 0;
+            thumb.style.width = `${thumbWidth()}px`;
+            thumb.style.transform = `translateX(${Math.round(progress * thumbTravel())}px)`;
+            track.setAttribute("aria-valuenow", String(Math.round(progress * 100)));
+            frame?.classList.toggle("can-scroll-left", hasOverflow && left > 2);
+            frame?.classList.toggle("can-scroll-right", hasOverflow && left < max - 2);
+            if (prevBtn) prevBtn.disabled = left <= 2;
+            if (nextBtn) nextBtn.disabled = left >= max - 2;
+        };
+
+        refreshCasesHorizontalScroll = () => {
+            const hasOverflow = maxScroll() > 2;
+            bar.hidden = !hasOverflow;
+            scroller.classList.toggle("has-hscroll-assist", hasOverflow);
+            paint();
+        };
+
+        scroller.addEventListener("scroll", paint, { passive: true });
+
+        // Drag the thumb
+        let drag = null;
+        thumb.addEventListener("pointerdown", (event) => {
+            if (event.button !== 0) return;
+            event.preventDefault();
+            event.stopPropagation();
+            drag = { startX: event.clientX, startLeft: scroller.scrollLeft, pointerId: event.pointerId };
+            thumb.setPointerCapture(event.pointerId);
+            bar.classList.add("is-dragging");
+        });
+        thumb.addEventListener("pointermove", (event) => {
+            if (!drag || event.pointerId !== drag.pointerId) return;
+            const pxPerThumbPx = maxScroll() / thumbTravel();
+            scroller.scrollLeft = drag.startLeft + (event.clientX - drag.startX) * pxPerThumbPx;
+        });
+        const endDrag = (event) => {
+            if (!drag || event.pointerId !== drag.pointerId) return;
+            drag = null;
+            bar.classList.remove("is-dragging");
+        };
+        thumb.addEventListener("pointerup", endDrag);
+        thumb.addEventListener("pointercancel", endDrag);
+
+        // Click on the track: bring that part of the table into view
+        track.addEventListener("pointerdown", (event) => {
+            if (event.target === thumb || event.button !== 0) return;
+            const rect = track.getBoundingClientRect();
+            const ratio = (event.clientX - rect.left - thumbWidth() / 2) / thumbTravel();
+            scroller.scrollTo({ left: Math.min(1, Math.max(0, ratio)) * maxScroll(), behavior: "smooth" });
+        });
+
+        // Mouse wheel over the handle scrolls the table sideways
+        bar.addEventListener("wheel", (event) => {
+            const delta = Math.abs(event.deltaY) > Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
+            if (!delta) return;
+            event.preventDefault();
+            scroller.scrollLeft += delta;
+        }, { passive: false });
+
+        bar.querySelectorAll(".hscroll-btn").forEach((btn) => {
+            btn.addEventListener("click", () => {
+                const dir = Number(btn.dataset.dir) || 1;
+                scroller.scrollBy({ left: dir * Math.max(160, scroller.clientWidth * 0.6), behavior: "smooth" });
+            });
+        });
+
+        if (typeof ResizeObserver === "function") {
+            const observer = new ResizeObserver(() => refreshCasesHorizontalScroll());
+            observer.observe(scroller);
+            observer.observe(track);
+            const table = scroller.querySelector("table");
+            if (table) observer.observe(table);
+        } else {
+            window.addEventListener("resize", () => refreshCasesHorizontalScroll());
+        }
+        refreshCasesHorizontalScroll();
+    }
+
+    function toValidDate(value) {
+        if (!value) return null;
+        const date = new Date(value);
+        return Number.isNaN(date.getTime()) ? null : date;
+    }
+
+    // Compact "2h 14m" / "3d 4h" / "12m" duration
+    function formatDuration(ms) {
+        const minutes = Math.max(0, Math.round(ms / 60000));
+        if (minutes < 60) return `${minutes}m`;
+        const hours = Math.floor(minutes / 60);
+        if (hours < 24) return `${hours}h ${minutes % 60}m`;
+        const days = Math.floor(hours / 24);
+        return `${days}d ${hours % 24}h`;
+    }
+
+    function formatShortDateTime(date) {
+        return `${date.toLocaleDateString("en-GB", { day: "2-digit", month: "short" })}, ${date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true })}`;
+    }
 
     // Safe DOM updates with null checks
     const labelForChange = document.getElementById('labelforchange');
@@ -34,6 +184,11 @@ async function allcases() {
     // Single-layer labs don't use received barcodes; amount now lives in the Payment column.
     if (tableColFive) tableColFive.style.display = islayerone ? "none" : "";
     if (layeredInput) layeredInput.style.display = islayerone ? "none" : "";
+    // Single-layer labs search this box by referring doctor, not franchisee.
+    const franchiseeInput = document.getElementById("franchisee");
+    if (franchiseeInput) franchiseeInput.placeholder = islayerone ? "Search by doctor" : "Search by franchisee";
+    const kpiBarcodes = document.getElementById("kpiBarcodes");
+    if (kpiBarcodes) kpiBarcodes.hidden = islayerone;
 
     let currentPage = 1;
     let totalPages = 1;
@@ -688,6 +843,8 @@ async function allcases() {
                 countBadge.style.display = 'none';
             }
         }
+        const toolbarHint = document.getElementById('casesToolbarHint');
+        if (toolbarHint) toolbarHint.style.display = selectedCount > 0 ? 'none' : '';
 
         // Update Download button label
         const downloadLabel = document.getElementById('downloadSelectedCasesLabel');
@@ -926,23 +1083,20 @@ async function allcases() {
 
             const totalBookingsEl = document.getElementById("totalbookings");
             const totalBarcodesEl = document.getElementById("totalbarcodes");
-            const pageCounterEl = document.getElementById("pagecounter");
 
-            if (totalBookingsEl) totalBookingsEl.innerText = `Total bookings received : ${total}`;
-            if (pageCounterEl) pageCounterEl.innerHTML = `Page ${currentPage} of ${totalPages}`;
+            if (totalBookingsEl) totalBookingsEl.innerText = countFormatter.format(total);
+            updatePagination(total, bookings.length);
             if (totalBarcodesEl) {
-                const barcodeCount = islayerone
-                    ? ""
-                    : `Barcodes in current view : ${bookings.reduce((count, booking) => {
-                        if (Array.isArray(booking.barcodeDetails) && booking.barcodeDetails.length > 0) {
-                            return count + booking.barcodeDetails.length;
-                        }
-                        if (Array.isArray(booking.acceptedbarcode)) {
-                            return count + booking.acceptedbarcode.length;
-                        }
-                        return count;
-                    }, 0)}`;
-                totalBarcodesEl.innerText = barcodeCount;
+                const barcodeCount = bookings.reduce((count, booking) => {
+                    if (Array.isArray(booking.barcodeDetails) && booking.barcodeDetails.length > 0) {
+                        return count + booking.barcodeDetails.length;
+                    }
+                    if (Array.isArray(booking.acceptedbarcode)) {
+                        return count + booking.acceptedbarcode.length;
+                    }
+                    return count;
+                }, 0);
+                totalBarcodesEl.innerText = islayerone ? "" : countFormatter.format(barcodeCount);
             }
 
             renderPaymentSummary(result.paymentSummary);
@@ -954,11 +1108,10 @@ async function allcases() {
 
             const totalBookingsEl = document.getElementById("totalbookings");
             const totalBarcodesEl = document.getElementById("totalbarcodes");
-            const pageCounterEl = document.getElementById("pagecounter");
 
-            if (totalBookingsEl) totalBookingsEl.innerText = "Total bookings received : 0";
-            if (totalBarcodesEl) totalBarcodesEl.innerText = "";
-            if (pageCounterEl) pageCounterEl.innerHTML = "Page 1 of 1";
+            if (totalBookingsEl) totalBookingsEl.innerText = "0";
+            if (totalBarcodesEl) totalBarcodesEl.innerText = islayerone ? "" : "0";
+            updatePagination(0, 0); // "No results" + resets Prev/Next
             renderPaymentSummary(null);
 
             setTableState(error.message || "Unable to load bookings right now.", "table-state-row error-state");
@@ -1559,21 +1712,68 @@ async function allcases() {
         return '<span class="barcode-empty">No barcode</span>';
     }
 
+    // Compact icon actions (labels live in tooltips / aria-labels) — keeps the column narrow.
     function buildActionCell(booking) {
-        const primaryAction = `<a data-page="labreport" class="case-action-btn case-action-primary view-bill"><i class="fa-solid fa-flask-vial"></i><span>Enter Result</span></a>`;
+        const primaryAction = `<a data-page="labreport" class="case-icon-btn is-primary view-bill" role="button" tabindex="0" title="Enter Result" aria-label="Enter result"><i class="fa-solid fa-flask-vial"></i></a>`;
         const secondaryAction = booking.isreportready
-            ? `<a data-page="reportFormat" class="case-action-btn case-action-secondary edit-report"><i class="fa-solid fa-file-lines"></i><span>View Report</span></a>`
-            : "";
+            ? `<a data-page="reportFormat" class="case-icon-btn is-report edit-report" role="button" tabindex="0" title="View Report" aria-label="View report"><i class="fa-solid fa-file-lines"></i></a>`
+            : `<span class="case-icon-btn is-placeholder" title="Report not generated yet" aria-hidden="true"><i class="fa-solid fa-file-lines"></i></span>`;
 
         return `
             <div class="case-action-group">
                 ${primaryAction}
                 ${secondaryAction}
-                <button type="button" class="more-options" title="More Actions" aria-label="More Actions" aria-haspopup="true" aria-expanded="false">
-                    <i class="fas fa-ellipsis-h"></i>
+                <button type="button" class="more-options case-icon-btn" title="More Actions" aria-label="More actions" aria-haspopup="true" aria-expanded="false">
+                    <i class="fas fa-ellipsis-v"></i>
                 </button>
             </div>
         `;
+    }
+
+    // Tests ordered in the booking + sample types (from the booking's tube rows)
+    function buildTestsCell(testNames, tableData) {
+        if (!testNames.length) return '<span class="cell-muted">—</span>';
+        const sampleTypes = [...new Set(tableData
+            .map((row) => String(row?.typeOfSample || "").trim())
+            .filter(Boolean))];
+        const shown = testNames.slice(0, 2).join(", ");
+        const more = testNames.length - 2;
+        return `
+            <div class="tests-cell" title="${escapeHtml(testNames.join("\n"))}">
+                <div class="tests-line">
+                    <span class="tests-count" aria-label="${testNames.length} tests">${testNames.length}</span>
+                    <span class="tests-names">${escapeHtml(shown)}</span>
+                    ${more > 0 ? `<span class="tests-more">+${more}</span>` : ""}
+                </div>
+                ${sampleTypes.length ? `<div class="cell-sub"><i class="fa-solid fa-vial"></i> ${escapeHtml(sampleTypes.join(" · "))}</div>` : ""}
+            </div>`;
+    }
+
+    // Status badge + turnaround: TAT once reported, otherwise how long the case has been open
+    function buildStatusCell(booking, statusMeta) {
+        const statusKey = normalizeBookingStatus(booking.status);
+        const startedAt = toValidDate(booking.registeredOn) || toValidDate(booking.createdAt) || toValidDate(booking.date);
+        const reportedAt = toValidDate(booking.reportedOn);
+        let timing = "";
+        if (reportedAt && (statusKey === "completed" || statusKey === "partially completed")) {
+            const reportedLabel = formatShortDateTime(reportedAt);
+            timing = startedAt && reportedAt >= startedAt
+                ? `<div class="cell-sub" title="Reported on ${escapeHtml(reportedLabel)} — turnaround from registration"><i class="fa-solid fa-circle-check"></i> TAT ${formatDuration(reportedAt - startedAt)}</div>`
+                : `<div class="cell-sub" title="Reported on ${escapeHtml(reportedLabel)}"><i class="fa-solid fa-circle-check"></i> ${escapeHtml(reportedLabel)}</div>`;
+        } else if (startedAt && statusKey !== "completed") {
+            timing = `<div class="cell-sub" title="Time since registration"><i class="fa-regular fa-hourglass-half"></i> Open ${formatDuration(Date.now() - startedAt)}</div>`;
+        }
+        const lisChip = booking.isLisPresent
+            ? '<span class="lis-chip" title="Machine (LIS) results received for this booking">LIS</span>'
+            : "";
+        return `
+            <div class="status-cell">
+                <div class="status-line">
+                    <span class="status-btn" style="background:${statusMeta.badge}14;color:${statusMeta.badge};box-shadow:inset 0 0 0 1px ${statusMeta.badge}38;" title="Report status: ${escapeHtml(statusMeta.label)}">${escapeHtml(statusMeta.label)}</span>
+                    ${lisChip}
+                </div>
+                ${timing}
+            </div>`;
     }
 
     function displayBookings(bookings) {
@@ -1622,24 +1822,30 @@ async function allcases() {
             row.setAttribute("data-booking", JSON.stringify(booking));
 
             const statusMeta = getBookingStatusMeta(booking.status);
-            const baseColor = statusMeta.color;
-
-            if (booking.isLisPresent) {
-                row.style.background = `linear-gradient(to right, rgba(59, 130, 246, 0.18) 0%, rgba(59, 130, 246, 0.06) 8px, ${baseColor} 8px)`;
-            } else {
-                row.style.backgroundColor = baseColor;
-            }
+            // Calm white rows; status shows as a slim left accent + badge (no full-row tint).
+            row.style.setProperty("--row-accent", statusMeta.badge);
 
             const bookingDateTime = formatBookingDateTime(
                 booking.createdAt || booking.date,
                 booking.createdAt ? "" : booking.time
             );
 
-            const barcodeCell = islayerone
+            // Sample barcodes sit under the booking number (they belong to it) — saves a whole column.
+            const barcodeBlock = islayerone
                 ? ""
-                : `<td class="barcode-cell">${buildBarcodeHtml(booking)}</td>`;
-            const referrer = islayerone ? (booking.doctorName || booking.savedDoctor || "") : (booking.createdbyuser || "");
+                : `<div class="booking-barcodes">${buildBarcodeHtml(booking)}</div>`;
+            const bookedAt = toValidDate(booking.createdAt || booking.date);
+            const bookingWhen = bookedAt && bookedAt.getFullYear() === new Date().getFullYear() && (booking.createdAt || /T\d{2}:\d{2}/.test(String(booking.date || "")))
+                ? formatShortDateTime(bookedAt)
+                : bookingDateTime;
+            const doctorLabel = String(booking.doctorName || booking.savedDoctor || "").trim();
+            const franchiseeLabel = islayerone ? "" : String(booking.createdbyuser || "").trim();
             const patientMeta = [booking.year, booking.gender].filter(Boolean).join(" · ");
+            const referralBits = [
+                franchiseeLabel ? `<span title="Franchisee"><i class="fa-solid fa-store"></i> ${escapeHtml(franchiseeLabel)}</span>` : "",
+                doctorLabel && !/^self$/i.test(doctorLabel) ? `<span title="Referring doctor"><i class="fa-solid fa-user-doctor"></i> ${escapeHtml(doctorLabel)}</span>` : "",
+            ].filter(Boolean).join("");
+            const clinicalNote = String(booking.clinicalHistory || "").trim();
 
             row.innerHTML = `
                 <td style="text-align: center;">
@@ -1657,18 +1863,17 @@ async function allcases() {
                         ${escapeHtml(booking.bookingId || '--')}
                         ${eligible ? '' : '<span class="not-ready-tooltip" title="Only Completed and Partially Completed reports can be downloaded"><i class="fas fa-circle-info"></i></span>'}
                     </span>
-                    <div class="cell-sub"><i class="fa-regular fa-clock"></i> ${escapeHtml(bookingDateTime)}</div>
+                    <div class="cell-sub" title="Booked on ${escapeHtml(bookingDateTime)}"><i class="fa-regular fa-clock"></i> ${escapeHtml(bookingWhen)}</div>
+                    ${barcodeBlock}
                 </td>
                 <td class="patient-cell">
-                    <div class="patient-cell-name">${escapeHtml(booking.patientName || '--')}</div>
-                    ${patientMeta || booking.patientPhone ? `<div class="cell-sub">${escapeHtml(patientMeta)}${patientMeta && booking.patientPhone ? ' · ' : ''}${booking.patientPhone ? `<i class="fa-solid fa-phone"></i> ${escapeHtml(booking.patientPhone)}` : ''}</div>` : ''}
-                    ${referrer ? `<div class="cell-sub cell-ref" title="${islayerone ? 'Referring doctor' : 'Franchisee'}"><i class="fa-solid ${islayerone ? 'fa-user-doctor' : 'fa-store'}"></i> ${escapeHtml(referrer)}</div>` : ''}
+                    <div class="patient-cell-name">${escapeHtml(booking.patientName || '--')}${clinicalNote ? `<i class="fa-solid fa-notes-medical clinical-flag" title="Clinical history: ${escapeHtml(clinicalNote)}" aria-label="Has clinical history"></i>` : ''}</div>
+                    ${patientMeta || booking.patientPhone ? `<div class="cell-sub">${escapeHtml(patientMeta)}${patientMeta && booking.patientPhone ? '<span class="cell-dot">·</span>' : ''}${booking.patientPhone ? `<i class="fa-solid fa-phone"></i> ${escapeHtml(booking.patientPhone)}` : ''}</div>` : ''}
+                    ${referralBits ? `<div class="cell-sub cell-ref">${referralBits}</div>` : ''}
                 </td>
-                <td>
-                    <span class="status-btn" style="background:${statusMeta.badge}1a;color:${statusMeta.badge};box-shadow:inset 0 0 0 1px ${statusMeta.badge}40;" title="Report status: ${escapeHtml(statusMeta.label)}">${escapeHtml(statusMeta.label)}</span>
-                </td>
-                <td class="payment-cell">${buildPaymentCell(booking)}</td>
-                ${barcodeCell}`;
+                <td class="tests-td">${buildTestsCell(testNamesArray, tableData)}</td>
+                <td class="status-td">${buildStatusCell(booking, statusMeta)}</td>
+                <td class="payment-cell">${buildPaymentCell(booking)}</td>`;
 
             tableBody.appendChild(row);
             renderedRows += 1;
@@ -1678,6 +1883,7 @@ async function allcases() {
             setTableState("No bookings found for selected filters.");
         }
         updateCasesSelectionState();
+        refreshCasesHorizontalScroll();
     }
 
     // Event delegation for table actions
@@ -1807,6 +2013,13 @@ async function allcases() {
                 if (badge) {
                     e.preventDefault();
                     await downloadSingleReport(badge);
+                    return;
+                }
+                // Icon actions are anchors without href — make them keyboard-operable
+                const iconAction = e.target.closest("a.case-icon-btn");
+                if (iconAction) {
+                    e.preventDefault();
+                    iconAction.click();
                 }
             }
         });
@@ -3736,6 +3949,7 @@ async function allcases() {
 
     function setupEventListeners() {
         bindPaymentSummaryEvents();
+        setupCasesHorizontalScroll();
         const nextBtn = document.getElementById("next");
         const prevBtn = document.getElementById("previous");
         const searchBtn = document.getElementById("search-btn");

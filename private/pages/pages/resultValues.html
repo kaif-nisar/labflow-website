@@ -1,0 +1,861 @@
+<style>
+    /* =====================================================================
+       RESULT VALUES — library of text-type results used in Enter Result.
+       Namespaced under .rv-page (the admin shell keeps class selectors global).
+       ===================================================================== */
+    .rv-page {
+        --rv-text: #0f172a;
+        --rv-text-2: #334155;
+        --rv-muted: #64748b;
+        --rv-faint: #94a3b8;
+        --rv-border: #e2e8f0;
+        --rv-border-strong: #cbd5e1;
+        --rv-line: #eef2f6;
+        --rv-surface-2: #f8fafc;
+        --rv-surface-3: #f1f5f9;
+        --rv-primary: #2563eb;
+        --rv-primary-600: #1d4ed8;
+        --rv-primary-50: #eff6ff;
+        --rv-ok: #15803d;
+        --rv-ok-50: #dcfce7;
+        --rv-bad: #b91c1c;
+        --rv-bad-50: #fee2e2;
+        font-family: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+        font-size: 13px;
+        line-height: 1.45;
+        color: var(--rv-text);
+    }
+
+    .rv-page *,
+    .rv-page *::before,
+    .rv-page *::after {
+        box-sizing: border-box;
+    }
+
+    .rv-page :is(button, input, select) {
+        font-family: inherit;
+    }
+
+    /* ---------- Header ---------- */
+    .rv-page .rv-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 12px 24px;
+        margin: 0 0 14px;
+    }
+
+    .rv-page .rv-title {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin: 0 0 4px;
+        font-size: 20px;
+        font-weight: 750;
+        letter-spacing: -0.01em;
+        color: var(--rv-text);
+    }
+
+    .rv-page .rv-title i {
+        width: 34px;
+        height: 34px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 10px;
+        background: var(--rv-primary-50);
+        color: var(--rv-primary);
+        font-size: 15px;
+    }
+
+    .rv-page .rv-sub {
+        max-width: 720px;
+        margin: 0;
+        color: var(--rv-muted);
+        font-size: 13px;
+    }
+
+    .rv-page .rv-head-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+    }
+
+    /* ---------- Buttons ---------- */
+    .rv-page .rv-btn,
+    .rv-modal .rv-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        height: 36px;
+        padding: 0 14px;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 1;
+        white-space: nowrap;
+        cursor: pointer;
+        transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+
+    .rv-page .rv-btn i,
+    .rv-modal .rv-btn i {
+        font-size: 12px;
+        color: inherit;
+    }
+
+    .rv-page .rv-btn:disabled,
+    .rv-modal .rv-btn:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+    }
+
+    .rv-page .rv-btn--primary,
+    .rv-modal .rv-btn--primary {
+        background: var(--rv-primary);
+        border-color: var(--rv-primary);
+        color: #fff;
+    }
+
+    .rv-page .rv-btn--primary:hover:not(:disabled),
+    .rv-modal .rv-btn--primary:hover:not(:disabled) {
+        background: var(--rv-primary-600);
+    }
+
+    .rv-page .rv-btn--secondary,
+    .rv-modal .rv-btn--secondary {
+        background: #fff;
+        border-color: var(--rv-border-strong);
+        color: var(--rv-text);
+    }
+
+    .rv-page .rv-btn--secondary:hover:not(:disabled),
+    .rv-modal .rv-btn--secondary:hover:not(:disabled) {
+        background: var(--rv-surface-2);
+    }
+
+    .rv-page .rv-btn--sm {
+        height: 30px;
+        padding: 0 11px;
+        font-size: 12px;
+    }
+
+    .rv-page .rv-btn--ok {
+        background: var(--rv-ok-50);
+        border-color: #bbf7d0;
+        color: var(--rv-ok);
+    }
+
+    .rv-page .rv-btn--bad {
+        background: var(--rv-bad-50);
+        border-color: #fecaca;
+        color: var(--rv-bad);
+    }
+
+    .rv-page .rv-btn--danger {
+        background: #fff;
+        border-color: #fecaca;
+        color: var(--rv-bad);
+    }
+
+    .rv-page .rv-btn--danger:hover:not(:disabled) {
+        background: var(--rv-bad-50);
+    }
+
+    /* ---------- Stat cards (click to filter) ---------- */
+    .rv-page .rv-stats {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 10px;
+        margin: 0 0 14px;
+    }
+
+    .rv-page .rv-stat {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 12px 14px;
+        border: 1px solid var(--rv-border);
+        border-radius: 12px;
+        background: #fff;
+        text-align: left;
+        cursor: pointer;
+        transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .rv-page .rv-stat:hover {
+        border-color: var(--rv-border-strong);
+    }
+
+    .rv-page .rv-stat.is-active {
+        border-color: var(--rv-primary);
+        box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+    }
+
+    .rv-page .rv-stat__icon {
+        width: 36px;
+        height: 36px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: 0 0 auto;
+        border-radius: 10px;
+        font-size: 14px;
+    }
+
+    .rv-page .rv-stat__icon--all { background: var(--rv-primary-50); color: var(--rv-primary); }
+    .rv-page .rv-stat__icon--ok { background: var(--rv-ok-50); color: var(--rv-ok); }
+    .rv-page .rv-stat__icon--bad { background: var(--rv-bad-50); color: var(--rv-bad); }
+    .rv-page .rv-stat__icon--custom { background: #f3e8ff; color: #7e22ce; }
+
+    .rv-page .rv-stat__value {
+        display: block;
+        font-size: 20px;
+        font-weight: 750;
+        line-height: 1.1;
+        color: var(--rv-text);
+        font-variant-numeric: tabular-nums;
+    }
+
+    .rv-page .rv-stat__label {
+        display: block;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--rv-muted);
+    }
+
+    /* ---------- Main card ---------- */
+    .rv-page .rv-card {
+        border: 1px solid var(--rv-border);
+        border-radius: 12px;
+        background: #fff;
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+    }
+
+    .rv-page .rv-toolbar {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+        padding: 12px 14px;
+        border-bottom: 1px solid var(--rv-border);
+    }
+
+    .rv-page .rv-search {
+        position: relative;
+        flex: 1 1 260px;
+        max-width: 380px;
+    }
+
+    .rv-page .rv-search i {
+        position: absolute;
+        top: 50%;
+        left: 11px;
+        transform: translateY(-50%);
+        font-size: 12px;
+        color: var(--rv-faint);
+        pointer-events: none;
+    }
+
+    .rv-page .rv-input,
+    .rv-page .rv-select,
+    .rv-modal .rv-input,
+    .rv-modal .rv-select {
+        width: 100%;
+        height: 36px;
+        padding: 0 10px;
+        border: 1px solid var(--rv-border-strong);
+        border-radius: 8px;
+        background: #fff;
+        color: var(--rv-text);
+        font-size: 13px;
+    }
+
+    .rv-page .rv-search .rv-input {
+        padding-left: 32px;
+    }
+
+    .rv-page .rv-select,
+    .rv-modal .rv-select {
+        cursor: pointer;
+    }
+
+    .rv-page .rv-toolbar .rv-select {
+        width: auto;
+        min-width: 170px;
+    }
+
+    .rv-page .rv-input:focus,
+    .rv-page .rv-select:focus,
+    .rv-modal .rv-input:focus,
+    .rv-modal .rv-select:focus {
+        outline: none;
+        border-color: var(--rv-primary);
+        box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+    }
+
+    .rv-page .rv-seg,
+    .rv-modal .rv-seg {
+        display: inline-flex;
+        padding: 3px;
+        border: 1px solid var(--rv-border);
+        border-radius: 9px;
+        background: var(--rv-surface-3);
+    }
+
+    .rv-page .rv-seg button,
+    .rv-modal .rv-seg button {
+        height: 28px;
+        padding: 0 12px;
+        border: none;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--rv-muted);
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+    }
+
+    .rv-page .rv-seg button.is-active,
+    .rv-modal .rv-seg button.is-active {
+        background: #fff;
+        color: var(--rv-text);
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
+    }
+
+    .rv-modal .rv-seg button.is-active[data-value="normal"] { color: var(--rv-ok); }
+    .rv-modal .rv-seg button.is-active[data-value="abnormal"] { color: var(--rv-bad); }
+
+    .rv-page .rv-count {
+        margin-left: auto;
+        font-size: 12px;
+        color: var(--rv-muted);
+        white-space: nowrap;
+    }
+
+    /* ---------- Bulk bar ---------- */
+    .rv-page .rv-bulkbar {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+        padding: 8px 14px;
+        border-bottom: 1px solid #bfdbfe;
+        background: var(--rv-primary-50);
+    }
+
+    .rv-page .rv-bulkbar[hidden] {
+        display: none;
+    }
+
+    .rv-page .rv-bulkbar__count {
+        margin-right: 6px;
+        font-size: 12.5px;
+        font-weight: 700;
+        color: var(--rv-primary-600);
+    }
+
+    .rv-page .rv-bulkbar .rv-select {
+        width: auto;
+        min-width: 150px;
+        height: 30px;
+        font-size: 12px;
+    }
+
+    /* ---------- Table ---------- */
+    .rv-page .rv-table-wrap {
+        max-height: calc(100vh - var(--lf-topbar-height, 64px) - 320px);
+        min-height: 260px;
+        overflow: auto;
+    }
+
+    .rv-page .rv-table {
+        width: 100%;
+        border-collapse: separate;
+        border-spacing: 0;
+        table-layout: fixed;
+    }
+
+    .rv-page .rv-table col.rv-col-check { width: 44px; }
+    .rv-page .rv-table col.rv-col-group { width: 22%; }
+    .rv-page .rv-table col.rv-col-status { width: 150px; }
+    .rv-page .rv-table col.rv-col-source { width: 110px; }
+    .rv-page .rv-table col.rv-col-actions { width: 96px; }
+
+    .rv-page .rv-table th {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        height: 36px;
+        padding: 0 12px;
+        border-bottom: 1px solid var(--rv-border);
+        background: var(--rv-surface-2);
+        color: var(--rv-muted);
+        font-size: 10.5px;
+        font-weight: 700;
+        letter-spacing: 0.07em;
+        text-align: left;
+        text-transform: uppercase;
+        white-space: nowrap;
+    }
+
+    .rv-page .rv-table td {
+        height: 40px;
+        padding: 4px 12px;
+        border-bottom: 1px solid var(--rv-line);
+        vertical-align: middle;
+        color: var(--rv-text);
+    }
+
+    .rv-page .rv-table tbody tr.rv-row:hover td {
+        background: #fafcff;
+    }
+
+    .rv-page .rv-table tbody tr.rv-row.is-selected td {
+        background: var(--rv-primary-50);
+    }
+
+    .rv-page .rv-table input[type="checkbox"] {
+        width: 15px;
+        height: 15px;
+        margin: 0;
+        accent-color: var(--rv-primary);
+        cursor: pointer;
+    }
+
+    .rv-page .rv-group-row td {
+        position: sticky;
+        top: 36px;
+        z-index: 1;
+        height: 32px;
+        padding: 0 12px;
+        border-bottom: 1px solid var(--rv-border);
+        background: #fff;
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: #1e3a8a;
+    }
+
+    .rv-page .rv-group-row .rv-group-count {
+        margin-left: 8px;
+        padding: 1px 7px;
+        border-radius: 999px;
+        background: var(--rv-surface-3);
+        color: var(--rv-muted);
+        font-size: 10.5px;
+        letter-spacing: 0;
+    }
+
+    .rv-page .rv-value {
+        font-weight: 600;
+        overflow-wrap: anywhere;
+    }
+
+    .rv-page .rv-row.is-abnormal .rv-value {
+        color: var(--rv-bad);
+    }
+
+    .rv-page .rv-chip {
+        display: inline-flex;
+        align-items: center;
+        max-width: 100%;
+        height: 22px;
+        padding: 0 9px;
+        border-radius: 999px;
+        background: var(--rv-surface-3);
+        color: var(--rv-text-2);
+        font-size: 11.5px;
+        font-weight: 600;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .rv-page .rv-chip--custom {
+        background: #f3e8ff;
+        color: #7e22ce;
+    }
+
+    /* Interpretation toggle: click to flip Normal <-> Abnormal */
+    .rv-page .rv-status {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 26px;
+        padding: 0 10px;
+        border: 1px solid transparent;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        cursor: pointer;
+        transition: filter 0.12s ease, border-color 0.12s ease;
+    }
+
+    .rv-page .rv-status i {
+        font-size: 9px;
+        color: inherit;
+        opacity: 0.7;
+    }
+
+    .rv-page .rv-status.is-normal {
+        background: var(--rv-ok-50);
+        border-color: #bbf7d0;
+        color: var(--rv-ok);
+    }
+
+    .rv-page .rv-status.is-abnormal {
+        background: var(--rv-bad-50);
+        border-color: #fecaca;
+        color: var(--rv-bad);
+    }
+
+    .rv-page .rv-status:hover {
+        filter: brightness(0.97);
+        border-color: currentColor;
+    }
+
+    .rv-page .rv-status:disabled {
+        opacity: 0.6;
+        cursor: progress;
+    }
+
+    .rv-page .rv-source {
+        font-size: 12px;
+        color: var(--rv-muted);
+    }
+
+    .rv-page .rv-source i {
+        margin-right: 5px;
+        font-size: 11px;
+        color: var(--rv-faint);
+    }
+
+    .rv-page .rv-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 4px;
+    }
+
+    .rv-page .rv-icon-btn {
+        width: 30px;
+        height: 30px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+        border: 1px solid var(--rv-border);
+        border-radius: 7px;
+        background: #fff;
+        color: var(--rv-muted);
+        cursor: pointer;
+    }
+
+    .rv-page .rv-icon-btn i {
+        font-size: 11px;
+        color: inherit;
+    }
+
+    .rv-page .rv-icon-btn:hover {
+        border-color: #93c5fd;
+        background: var(--rv-primary-50);
+        color: var(--rv-primary);
+    }
+
+    .rv-page .rv-icon-btn.is-danger:hover {
+        border-color: #fecaca;
+        background: var(--rv-bad-50);
+        color: var(--rv-bad);
+    }
+
+    .rv-page .rv-empty {
+        padding: 48px 16px;
+        text-align: center;
+        color: var(--rv-muted);
+    }
+
+    .rv-page .rv-empty i {
+        display: block;
+        margin-bottom: 10px;
+        font-size: 26px;
+        color: var(--rv-faint);
+    }
+
+    .rv-page .rv-loading {
+        padding: 48px 16px;
+        text-align: center;
+        color: var(--rv-muted);
+    }
+
+    /* ---------- Modal ---------- */
+    .rv-modal {
+        position: fixed;
+        inset: 0;
+        z-index: 2147483000;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+        background: rgba(15, 23, 42, 0.45);
+        font-family: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+        font-size: 13px;
+        color: #0f172a;
+    }
+
+    .rv-modal[hidden] {
+        display: none;
+    }
+
+    .rv-modal__dialog {
+        width: min(480px, 100%);
+        border-radius: 14px;
+        background: #fff;
+        box-shadow: 0 30px 60px rgba(15, 23, 42, 0.28);
+    }
+
+    .rv-modal__head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 16px 18px 10px;
+    }
+
+    .rv-modal__title {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 750;
+    }
+
+    .rv-modal__close {
+        width: 32px;
+        height: 32px;
+        border: none;
+        border-radius: 8px;
+        background: transparent;
+        color: #64748b;
+        cursor: pointer;
+    }
+
+    .rv-modal__close:hover {
+        background: #f1f5f9;
+        color: #0f172a;
+    }
+
+    .rv-modal__body {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        padding: 4px 18px 6px;
+    }
+
+    .rv-field {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+    }
+
+    .rv-field__label {
+        margin: 0;
+        font-size: 12px;
+        font-weight: 700;
+        color: #334155;
+    }
+
+    .rv-field__hint {
+        margin: 0;
+        font-size: 11.5px;
+        color: #64748b;
+    }
+
+    .rv-field__error {
+        margin: 0;
+        font-size: 12px;
+        font-weight: 600;
+        color: #b91c1c;
+    }
+
+    .rv-modal__foot {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+        padding: 14px 18px 18px;
+    }
+
+    /* ---------- Toast ---------- */
+    .rv-toasts {
+        position: fixed;
+        top: 84px;
+        right: 16px;
+        z-index: 2147483001;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        max-width: 360px;
+    }
+
+    .rv-toast {
+        padding: 10px 14px;
+        border-left: 4px solid #2563eb;
+        border-radius: 8px;
+        background: #fff;
+        box-shadow: 0 10px 24px rgba(15, 23, 42, 0.16);
+        font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+        font-size: 13px;
+        font-weight: 600;
+        color: #1e293b;
+    }
+
+    .rv-toast.is-success { border-left-color: #16a34a; }
+    .rv-toast.is-error { border-left-color: #dc2626; color: #991b1b; }
+
+    @media screen and (max-width: 900px) {
+        .rv-page .rv-stats {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        .rv-page .rv-table col.rv-col-source,
+        .rv-page .rv-table .rv-cell-source {
+            display: none;
+        }
+
+        .rv-page .rv-count {
+            margin-left: 0;
+        }
+    }
+</style>
+
+<div class="rv-page" id="rvPage">
+    <header class="rv-head">
+        <div>
+            <h1 class="rv-title"><i class="fa-solid fa-list-check"></i> Result Values</h1>
+            <p class="rv-sub">Text results offered in the Enter Result value picker — Negative, Present, Pale Yellow, Not Seen and so on. Mark each one Normal or Abnormal: abnormal results are printed bold and counted as abnormal.</p>
+        </div>
+        <div class="rv-head-actions">
+            <button type="button" class="rv-btn rv-btn--secondary" id="rvRestoreBtn" title="Add back any built-in value that was deleted">
+                <i class="fa-solid fa-rotate-left"></i> Restore built-in values
+            </button>
+            <button type="button" class="rv-btn rv-btn--primary" id="rvAddBtn">
+                <i class="fa-solid fa-plus"></i> Add value
+            </button>
+        </div>
+    </header>
+
+    <div class="rv-stats">
+        <button type="button" class="rv-stat is-active" data-stat="all">
+            <span class="rv-stat__icon rv-stat__icon--all"><i class="fa-solid fa-layer-group"></i></span>
+            <span><span class="rv-stat__value" id="rvStatAll">0</span><span class="rv-stat__label">All values</span></span>
+        </button>
+        <button type="button" class="rv-stat" data-stat="normal">
+            <span class="rv-stat__icon rv-stat__icon--ok"><i class="fa-solid fa-circle-check"></i></span>
+            <span><span class="rv-stat__value" id="rvStatNormal">0</span><span class="rv-stat__label">Normal</span></span>
+        </button>
+        <button type="button" class="rv-stat" data-stat="abnormal">
+            <span class="rv-stat__icon rv-stat__icon--bad"><i class="fa-solid fa-triangle-exclamation"></i></span>
+            <span><span class="rv-stat__value" id="rvStatAbnormal">0</span><span class="rv-stat__label">Abnormal</span></span>
+        </button>
+        <button type="button" class="rv-stat" data-stat="custom">
+            <span class="rv-stat__icon rv-stat__icon--custom"><i class="fa-solid fa-user-pen"></i></span>
+            <span><span class="rv-stat__value" id="rvStatCustom">0</span><span class="rv-stat__label">Added by your lab</span></span>
+        </button>
+    </div>
+
+    <div class="rv-card">
+        <div class="rv-toolbar">
+            <label class="rv-search">
+                <i class="fa-solid fa-magnifying-glass"></i>
+                <input type="search" class="rv-input" id="rvSearch" placeholder="Search values…" autocomplete="off" />
+            </label>
+            <select class="rv-select" id="rvGroupFilter" title="Filter by group">
+                <option value="">All groups</option>
+            </select>
+            <div class="rv-seg" id="rvStatusFilter" role="group" aria-label="Interpretation filter">
+                <button type="button" data-value="" class="is-active">All</button>
+                <button type="button" data-value="normal">Normal</button>
+                <button type="button" data-value="abnormal">Abnormal</button>
+            </div>
+            <span class="rv-count" id="rvCount"></span>
+        </div>
+
+        <div class="rv-bulkbar" id="rvBulkBar" hidden>
+            <span class="rv-bulkbar__count" id="rvBulkCount">0 selected</span>
+            <button type="button" class="rv-btn rv-btn--sm rv-btn--ok" data-bulk="normal"><i class="fa-solid fa-circle-check"></i> Mark normal</button>
+            <button type="button" class="rv-btn rv-btn--sm rv-btn--bad" data-bulk="abnormal"><i class="fa-solid fa-triangle-exclamation"></i> Mark abnormal</button>
+            <select class="rv-select" id="rvBulkGroup" title="Move selected values to a group">
+                <option value="">Move to group…</option>
+            </select>
+            <button type="button" class="rv-btn rv-btn--sm rv-btn--danger" data-bulk="delete"><i class="fa-solid fa-trash"></i> Delete</button>
+            <button type="button" class="rv-btn rv-btn--sm rv-btn--secondary" data-bulk="clear">Clear selection</button>
+        </div>
+
+        <div class="rv-table-wrap" id="rvTableWrap">
+            <table class="rv-table">
+                <colgroup>
+                    <col class="rv-col-check">
+                    <col class="rv-col-value">
+                    <col class="rv-col-group">
+                    <col class="rv-col-status">
+                    <col class="rv-col-source">
+                    <col class="rv-col-actions">
+                </colgroup>
+                <thead>
+                    <tr>
+                        <th><input type="checkbox" id="rvSelectAll" title="Select all shown" /></th>
+                        <th>Value</th>
+                        <th>Group</th>
+                        <th>Interpretation</th>
+                        <th class="rv-cell-source">Source</th>
+                        <th style="text-align:right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="rvTableBody">
+                    <tr><td colspan="6" class="rv-loading"><i class="fa-solid fa-spinner fa-spin"></i> Loading values…</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Add / edit dialog -->
+<div class="rv-modal" id="rvModal" hidden role="dialog" aria-modal="true" aria-labelledby="rvModalTitle">
+    <div class="rv-modal__dialog">
+        <div class="rv-modal__head">
+            <h2 class="rv-modal__title" id="rvModalTitle">Add value</h2>
+            <button type="button" class="rv-modal__close" data-modal-close title="Close"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <form class="rv-modal__body" id="rvForm" autocomplete="off">
+            <div class="rv-field">
+                <label class="rv-field__label" for="rvFormName">Value</label>
+                <input type="text" class="rv-input" id="rvFormName" maxlength="120" placeholder="e.g. Present (+++)" required />
+                <p class="rv-field__error" id="rvFormError" hidden></p>
+            </div>
+            <div class="rv-field">
+                <label class="rv-field__label" for="rvFormGroup">Group</label>
+                <select class="rv-select" id="rvFormGroup"></select>
+                <input type="text" class="rv-input" id="rvFormGroupNew" maxlength="60" placeholder="New group name" hidden />
+                <p class="rv-field__hint">Groups decide where the value appears in the picker (e.g. Colour values are suggested on Colour rows).</p>
+            </div>
+            <div class="rv-field">
+                <span class="rv-field__label">Interpretation</span>
+                <div class="rv-seg" id="rvFormStatus" role="radiogroup">
+                    <button type="button" data-value="normal" class="is-active"><i class="fa-solid fa-circle-check"></i> Normal</button>
+                    <button type="button" data-value="abnormal"><i class="fa-solid fa-triangle-exclamation"></i> Abnormal</button>
+                </div>
+                <p class="rv-field__hint">Abnormal results are printed bold. A result that matches the row's reference range is still treated as normal.</p>
+            </div>
+        </form>
+        <div class="rv-modal__foot">
+            <button type="button" class="rv-btn rv-btn--secondary" data-modal-close>Cancel</button>
+            <button type="button" class="rv-btn rv-btn--secondary" id="rvSaveAnother">Save &amp; add another</button>
+            <button type="button" class="rv-btn rv-btn--primary" id="rvSaveBtn"><i class="fa-solid fa-check"></i> Save</button>
+        </div>
+    </div>
+</div>
+
+<div class="rv-toasts" id="rvToasts" aria-live="polite"></div>

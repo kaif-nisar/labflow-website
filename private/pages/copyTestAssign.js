@@ -2,9 +2,21 @@
 (function () {
     'use strict';
 
-    const pageRoot =
-        Array.from(document.querySelectorAll('.spa-page-canvas[data-spa-page="copyTestAssign"]')).pop() ||
-        document;
+    // The SuperAdmin shell builds this page in a hidden staging box that sits
+    // BEFORE the live content. After a browser refresh (or re-opening this page)
+    // the live content still holds the old copy / refresh snapshot with the same
+    // element ids, which is thrown away once this page is shown. Bind to the copy
+    // being built, never to that old one — otherwise the admin dropdowns are
+    // filled in the discarded copy and the visible ones stay empty.
+    const pageRoot = (() => {
+        const canvases = Array.from(document.querySelectorAll('.spa-page-canvas[data-spa-page="copyTestAssign"]'));
+        return (
+            canvases.find((canvas) => canvas.closest('[data-staging-content-box="true"]')) ||
+            canvases.filter((canvas) => !canvas.closest('[data-lf-snapshot="true"]')).pop() ||
+            canvases.pop() ||
+            document
+        );
+    })();
 
     const getEl = (id) =>
         pageRoot instanceof HTMLElement
@@ -41,8 +53,20 @@
         packages: [],
         categories: [],
         units: [],
-        sampleTypes: []
+        sampleTypes: [],
+        resultValues: []
     });
+
+    // "overwrite" = re-send everything selected; existing target items are
+    // overwritten in place (ids kept). "missing" = copy only what is not there.
+    const isOverwriteMode = () => getEl('overwriteExisting')?.checked === true;
+
+    const valueKey = (value) => String(value?.valueName || '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+    function countMissingResultValues() {
+        const targetNames = new Set((targetAdminModels.resultValues || []).map(valueKey));
+        return (sourceAdminModels.resultValues || []).filter((v) => !targetNames.has(valueKey(v))).length;
+    }
 
     let allAdmins = [];
     let sourceAdminModels = emptyCatalog();
@@ -271,7 +295,8 @@
             packages: Array.isArray(data.packages) ? data.packages : [],
             categories: Array.isArray(data.categories) ? data.categories : [],
             units: Array.isArray(data.units) ? data.units : [],
-            sampleTypes: Array.isArray(data.sampleTypes) ? data.sampleTypes : []
+            sampleTypes: Array.isArray(data.sampleTypes) ? data.sampleTypes : [],
+            resultValues: Array.isArray(data.resultValues) ? data.resultValues : []
         };
     }
 
@@ -333,10 +358,13 @@
         if (panelEl) panelEl.innerHTML = formatBreakdown(models.panels);
         if (packageEl) packageEl.innerHTML = formatBreakdown(models.packages);
         if (addonEl) {
+            const values = models.resultValues || [];
+            const abnormal = values.filter((v) => v.isAbnormal).length;
             addonEl.innerHTML = `
                 <span><i class="fas fa-folder"></i> ${(models.categories || []).length} Categories</span>
                 <span><i class="fas fa-ruler"></i> ${(models.units || []).length} Units</span>
                 <span><i class="fas fa-vials"></i> ${(models.sampleTypes || []).length} Sample Types</span>
+                <span title="${values.length - abnormal} Normal · ${abnormal} Abnormal"><i class="fas fa-list-check"></i> ${values.length} Result Values</span>
             `;
         }
         previewEl.classList.add('is-visible');
@@ -450,6 +478,58 @@
         if (tMeta) tMeta.textContent = `${selectedTests.size} selected`;
         if (pMeta) pMeta.textContent = `${selectedPanels.size} selected`;
         if (pkMeta) pkMeta.textContent = `${selectedPackages.size} selected`;
+
+        // Result Values: everything in overwrite mode, only the missing ones otherwise.
+        const overwrite = isOverwriteMode();
+        const includeValues = getEl('includeResultValues')?.checked !== false;
+        const sourceValueCount = (sourceAdminModels.resultValues || []).length;
+        const hasTarget = Boolean(getEl('targetAdminSelect')?.value);
+        const missingValues = hasTarget ? countMissingResultValues() : sourceValueCount;
+        const elValues = getEl('selectedResultValuesSummary');
+        if (elValues) {
+            elValues.textContent = !includeValues
+                ? '0 Result Values'
+                : overwrite || !hasTarget
+                    ? `${sourceValueCount} Result Values`
+                    : `${missingValues} new Result Values`;
+        }
+        const optionCount = getEl('resultValuesOptionCount');
+        if (optionCount) {
+            optionCount.textContent = hasTarget && !overwrite
+                ? `${missingValues} missing of ${sourceValueCount}`
+                : `${sourceValueCount}`;
+        }
+
+        const modeEl = getEl('selectedModeSummary');
+        if (modeEl) {
+            modeEl.textContent = overwrite ? 'Mode: Overwrite & sync' : 'Mode: Add missing only';
+            modeEl.classList.toggle('is-overwrite', overwrite);
+        }
+    }
+
+    // Tag shown on source items the target already has.
+    function existingTag() {
+        return isOverwriteMode()
+            ? '<span class="aa-tag aa-tag--overwrite"><i class="fas fa-sync-alt"></i> Will be overwritten</span>'
+            : '<span class="aa-tag aa-tag--dup">Already in Target</span>';
+    }
+
+    function syncModeUi() {
+        const overwrite = isOverwriteMode();
+        const keepPrices = getEl('keepTargetPrices');
+        const keepBox = getEl('keepTargetPricesBox');
+        if (keepPrices) {
+            keepPrices.disabled = !overwrite;
+            if (!overwrite) keepPrices.checked = false;
+        }
+        if (keepBox) keepBox.classList.toggle('aa-option-box--muted', !overwrite);
+        const button = getEl('copyModelsBtn');
+        if (button && !isCopying) {
+            button.innerHTML = overwrite
+                ? '<i class="fas fa-sync-alt"></i> Assign &amp; Overwrite on Target Admin'
+                : '<i class="fas fa-paper-plane"></i> Assign Selected Catalog to Target Admin';
+        }
+        renderCatalogLists();
     }
 
     function renderCatalogLists() {
@@ -494,7 +574,7 @@
                                 <div class="aa-item-tags">
                                     <span class="aa-tag ${isCustom ? 'aa-tag--custom' : 'aa-tag--base'}">${isCustom ? 'Admin Custom' : 'SuperAdmin Base'}</span>
                                     ${catLabel ? `<span class="aa-tag" style="background:#f1f5f9;color:#475569;">${escapeHtml(catLabel)}</span>` : ''}
-                                    ${inTarget ? '<span class="aa-tag aa-tag--dup">Already in Target</span>' : ''}
+                                    ${inTarget ? existingTag() : ''}
                                 </div>
                             </div>
                             <span class="aa-item-price">₹${Number(test.Price ?? test.final_price ?? 0)}</span>
@@ -540,7 +620,7 @@
                                 <div class="aa-item-tags">
                                     <span class="aa-tag ${isCustom ? 'aa-tag--custom' : 'aa-tag--base'}">${isCustom ? 'Admin Custom' : 'SuperAdmin Base'}</span>
                                     ${childCount ? `<span class="aa-tag" style="background:#f1f5f9;color:#475569;">${childCount} tests</span>` : ''}
-                                    ${inTarget ? '<span class="aa-tag aa-tag--dup">Already in Target</span>' : ''}
+                                    ${inTarget ? existingTag() : ''}
                                 </div>
                             </div>
                             <span class="aa-item-price">₹${Number(panel.price ?? panel.final_price ?? 0)}</span>
@@ -584,7 +664,7 @@
                                 <div class="aa-item-title" title="${escapeHtml(pkg.packageName)}">${highlightText(pkg.packageName, packageSearchQuery)}</div>
                                 <div class="aa-item-tags">
                                     <span class="aa-tag ${isCustom ? 'aa-tag--custom' : 'aa-tag--base'}">${isCustom ? 'Admin Custom' : 'SuperAdmin Base'}</span>
-                                    ${inTarget ? '<span class="aa-tag aa-tag--dup">Already in Target</span>' : ''}
+                                    ${inTarget ? existingTag() : ''}
                                 </div>
                             </div>
                             <span class="aa-item-price">₹${Number(pkg.packageFee ?? pkg.final_price ?? 0)}</span>
@@ -699,32 +779,48 @@
         if (lblEl && label) lblEl.textContent = label;
     }
 
+    const COUNT_LABELS = {
+        tests: 'Tests',
+        panels: 'Panels',
+        packages: 'Packages',
+        categories: 'Categories',
+        units: 'Units',
+        sampleTypes: 'Sample Types',
+        resultValues: 'Result Values'
+    };
+    const zeroCounts = () => Object.fromEntries(Object.keys(COUNT_LABELS).map((key) => [key, 0]));
+    const addCounts = (into, from) => {
+        Object.keys(into).forEach((key) => {
+            into[key] += Number(from?.[key] || 0);
+        });
+    };
+
     async function assignModelsInBatches(payload, onProgress) {
-        const assignedCounts = {
-            tests: 0,
-            panels: 0,
-            packages: 0,
-            categories: 0,
-            units: 0,
-            sampleTypes: 0,
-            formulas: 0
-        };
-        const sentCounts = {
-            tests: 0,
-            panels: 0,
-            packages: 0,
-            categories: 0,
-            units: 0,
-            sampleTypes: 0
+        const assignedCounts = { ...zeroCounts(), formulas: 0 };
+        const updatedCounts = zeroCounts();
+        const skippedCounts = zeroCounts();
+        const sentCounts = zeroCounts();
+        // Sent with EVERY request: overwrite works item by item on the server.
+        const modeFields = {
+            overwriteExisting: payload.overwriteExisting === true,
+            keepTargetPrices: payload.overwriteExisting === true && payload.keepTargetPrices === true
         };
 
+        const resultValueUnits = payload.copyResultValues ? Math.max(1, Number(payload.resultValueCount) || 0) : 0;
         const totalItems = ASSIGN_STAGES.reduce((sum, stage) => {
             const arr = Array.isArray(payload[stage.key]) ? payload[stage.key] : [];
             return sum + arr.length;
-        }, 0);
+        }, 0) + resultValueUnits;
 
         let processedItems = 0;
-        let isFirstRequest = true;
+        const report = (label) => {
+            if (typeof onProgress === 'function') onProgress({ label, processed: processedItems, total: totalItems });
+        };
+        const collect = (result) => {
+            addCounts(assignedCounts, result.assignedCounts); // includes formulas
+            addCounts(updatedCounts, result.updatedCounts);
+            addCounts(skippedCounts, result.skippedCounts);
+        };
 
         for (const stage of ASSIGN_STAGES) {
             const stageIds = Array.isArray(payload[stage.key]) ? payload[stage.key] : [];
@@ -732,90 +828,84 @@
 
             for (let index = 0; index < stageIds.length; index += chunkSize) {
                 const chunk = stageIds.slice(index, index + chunkSize);
-
-                if (typeof onProgress === 'function') {
-                    onProgress({ label: stage.label, processed: processedItems, total: totalItems });
-                }
-
-                const requestBody = {
-                    franchiseeId: payload.franchiseeId,
-                    sourceAdminId: payload.sourceAdminId,
-                    [stage.key]: chunk
-                };
-                if (isFirstRequest && payload.overwriteExisting === true) {
-                    requestBody.overwriteExisting = true;
-                }
-                isFirstRequest = false;
+                report(stage.label);
 
                 const result = await requestJSON('/api/v1/user/assign-models', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(requestBody)
+                    body: JSON.stringify({
+                        franchiseeId: payload.franchiseeId,
+                        sourceAdminId: payload.sourceAdminId,
+                        [stage.key]: chunk,
+                        ...modeFields
+                    })
                 });
-
-                const chunkCounts = result.assignedCounts || {};
-                Object.keys(assignedCounts).forEach((key) => {
-                    assignedCounts[key] += Number(chunkCounts[key] || 0);
-                });
+                collect(result);
 
                 sentCounts[stage.countKey] += chunk.length;
                 processedItems += chunk.length;
-
-                if (typeof onProgress === 'function') {
-                    onProgress({ label: stage.label, processed: processedItems, total: totalItems });
-                }
+                report(stage.label);
             }
         }
 
-        // If user checked overwriteExisting and selected 0 items (only wipe), honor it explicitly
-        if (isFirstRequest && payload.overwriteExisting === true) {
-            await requestJSON('/api/v1/user/assign-models', {
+        // Result Values: the whole lab library in one request.
+        if (payload.copyResultValues) {
+            report('result values');
+            const result = await requestJSON('/api/v1/user/assign-models', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     franchiseeId: payload.franchiseeId,
                     sourceAdminId: payload.sourceAdminId,
-                    overwriteExisting: true
+                    copyResultValues: true,
+                    ...modeFields
                 })
             });
+            collect(result);
+            sentCounts.resultValues = Number(payload.resultValueCount) || 0;
+            processedItems += resultValueUnits;
+            report('result values');
         }
 
-        return { assignedCounts, sentCounts, totalItems };
+        return { assignedCounts, updatedCounts, skippedCounts, sentCounts, totalItems };
     }
 
-    function buildCopySummaryHtml(assignedCounts, sentCounts) {
-        const labelMap = {
-            tests: 'Tests',
-            panels: 'Panels',
-            packages: 'Packages',
-            categories: 'Categories',
-            units: 'Units',
-            sampleTypes: 'Sample Types'
-        };
-
-        const assignedTotal = Object.keys(sentCounts).reduce((sum, key) => sum + (assignedCounts[key] || 0), 0);
-        const skippedTotal = Object.keys(sentCounts).reduce(
-            (sum, key) => sum + Math.max((sentCounts[key] || 0) - (assignedCounts[key] || 0), 0),
-            0
+    function buildCopySummaryHtml({ assignedCounts, updatedCounts, skippedCounts }, overwrite) {
+        const keys = Object.keys(COUNT_LABELS).filter(
+            (key) => assignedCounts[key] || updatedCounts[key] || skippedCounts[key]
         );
+        const added = keys.reduce((sum, key) => sum + (assignedCounts[key] || 0), 0);
+        const updated = keys.reduce((sum, key) => sum + (updatedCounts[key] || 0), 0);
+        const unchanged = keys.reduce((sum, key) => sum + (skippedCounts[key] || 0), 0);
 
-        if (assignedTotal === 0) {
-            return `<strong>No new items added.</strong> All ${skippedTotal} selected item(s) already exist on the Target Admin.`;
+        if (!added && !updated) {
+            return overwrite
+                ? `<strong>Everything is already in sync.</strong> All ${unchanged} selected item(s) on the Target Admin already match the source.`
+                : `<strong>No new items added.</strong> All ${unchanged} selected item(s) already exist on the Target Admin. Choose <b>Overwrite &amp; sync</b> to re-send and overwrite them.`;
         }
 
-        const assignedParts = Object.keys(labelMap)
-            .filter((key) => (assignedCounts[key] || 0) > 0)
-            .map((key) => `<strong>${assignedCounts[key]}</strong> ${labelMap[key]}`);
-
-        if (assignedCounts.formulas > 0) {
-            assignedParts.push(`<strong>${assignedCounts.formulas}</strong> Formulas`);
-        }
-
-        let summary = `<strong>Assignment Complete!</strong> Copied ${assignedTotal} item(s): ${assignedParts.join(', ')}.`;
-        if (skippedTotal > 0) {
-            summary += `<br><span style="font-size:0.82rem;opacity:0.9;">Skipped ${skippedTotal} item(s) that were already assigned to this admin.</span>`;
-        }
-        return summary;
+        const headline = overwrite
+            ? `<strong>Sync complete!</strong> Added <strong>${added}</strong> new and overwrote <strong>${updated}</strong> existing item(s) on the Target Admin.`
+            : `<strong>Assignment complete!</strong> Added <strong>${added}</strong> new item(s) to the Target Admin.`;
+        const formulas = assignedCounts.formulas > 0
+            ? `<br><span style="font-size:0.82rem;">${assignedCounts.formulas} formula(s) synced for the copied tests.</span>`
+            : '';
+        const rows = keys.map((key) => `
+            <tr>
+                <td>${COUNT_LABELS[key]}</td>
+                <td>${assignedCounts[key] || 0}</td>
+                ${overwrite ? `<td>${updatedCounts[key] || 0}</td>` : ''}
+                <td>${skippedCounts[key] || 0}</td>
+            </tr>`).join('');
+        const table = `
+            <table class="aa-summary-table">
+                <thead><tr><th>Type</th><th>Added</th>${overwrite ? '<th>Overwritten</th>' : ''}<th>${overwrite ? 'Unchanged / skipped' : 'Already there'}</th></tr></thead>
+                <tbody>${rows}</tbody>
+            </table>`;
+        const hint = !overwrite && unchanged > 0
+            ? `<span style="font-size:0.8rem;opacity:0.9;">Items already on the target were not changed — use <b>Overwrite &amp; sync</b> to refresh them.</span>`
+            : '';
+        return `${headline}${formulas}${table}${hint}`;
     }
 
     function showMessage(type, messageHtmlOrText, isRawHtml = false) {
@@ -959,8 +1049,10 @@
             else selectedPackages.delete(target.dataset.id);
             updateSelectAllState('aa-package-cb', 'selectAllPackages');
             updateSelectionSummary();
-        } else if (target.id === 'includeAddOns') {
+        } else if (target.id === 'includeAddOns' || target.id === 'includeResultValues') {
             updateSelectionSummary();
+        } else if (target.name === 'assignMode') {
+            syncModeUi();
         }
     });
 
@@ -982,8 +1074,11 @@
         if (getEl('testsSearch')) getEl('testsSearch').value = '';
         if (getEl('panelsSearch')) getEl('panelsSearch').value = '';
         if (getEl('packagesSearch')) getEl('packagesSearch').value = '';
-        if (getEl('overwriteExisting')) getEl('overwriteExisting').checked = false;
+        if (getEl('modeMissingOnly')) getEl('modeMissingOnly').checked = true;
         if (getEl('includeAddOns')) getEl('includeAddOns').checked = true;
+        if (getEl('includeResultValues')) getEl('includeResultValues').checked = true;
+        if (getEl('keepTargetPrices')) getEl('keepTargetPrices').checked = false;
+        syncModeUi();
         selectAllFromSource();
     });
 
@@ -1023,7 +1118,10 @@
         }
 
         const includeAddOns = getEl('includeAddOns')?.checked !== false;
-        const overwriteExisting = getEl('overwriteExisting')?.checked === true;
+        const overwriteExisting = isOverwriteMode();
+        const keepTargetPrices = overwriteExisting && getEl('keepTargetPrices')?.checked === true;
+        const resultValueCount = (sourceAdminModels.resultValues || []).length;
+        const copyResultValues = getEl('includeResultValues')?.checked !== false && resultValueCount > 0;
 
         const chosenTestIds = Array.from(selectedTests);
         const chosenPanelIds = Array.from(selectedPanels);
@@ -1045,20 +1143,34 @@
             chosenPackageIds.length +
             categoryIdsToCopy.length +
             unitIdsToCopy.length +
-            sampleTypeIdsToCopy.length;
+            sampleTypeIdsToCopy.length +
+            (copyResultValues ? resultValueCount : 0);
 
-        if (totalSelected === 0 && !overwriteExisting) {
-            showMessage('error', 'Please select at least one test, panel, package, or add-on to assign.');
+        if (totalSelected === 0) {
+            showMessage('error', 'Please select at least one test, panel, package, add-on or result value to assign.');
             return;
         }
 
-        if (
-            overwriteExisting &&
-            !window.confirm(
-                'Replace previously assigned SuperAdmin catalog copies on the Target Admin with this selection? Target Admin’s custom-created items will stay safe. This cannot be undone.'
-            )
-        ) {
-            return;
+        if (overwriteExisting) {
+            const targetName = allAdmins.find((a) => String(a._id) === String(targetAdminId))?.name || 'the Target Admin';
+            const parts = [
+                chosenTestIds.length && `${chosenTestIds.length} tests`,
+                chosenPanelIds.length && `${chosenPanelIds.length} panels`,
+                chosenPackageIds.length && `${chosenPackageIds.length} packages`,
+                includeAddOns && 'categories / units / sample types',
+                copyResultValues && `${resultValueCount} result values`
+            ].filter(Boolean).join(', ');
+            const confirmed = window.confirm(
+                `Overwrite & sync on "${targetName}"?\n\n` +
+                `Selected: ${parts}.\n\n` +
+                `• Items the target already has are OVERWRITTEN with the source data` +
+                `${keepTargetPrices ? ' (the target keeps its own prices)' : ' (including prices)'}.\n` +
+                '• Missing items are added.\n' +
+                '• Existing records keep their IDs, so old bookings and reports stay linked.\n' +
+                '• Items that exist only on the target are not touched.\n\n' +
+                'Overwritten content cannot be undone automatically. Continue?'
+            );
+            if (!confirmed) return;
         }
 
         if (isCopying) return;
@@ -1080,18 +1192,22 @@
                 unitIds: unitIdsToCopy,
                 sampleTypeIds: sampleTypeIdsToCopy,
                 categoryIds: categoryIdsToCopy,
-                overwriteExisting
+                overwriteExisting,
+                keepTargetPrices,
+                copyResultValues,
+                resultValueCount
             };
 
-            const { assignedCounts, sentCounts } = await assignModelsInBatches(payload, ({ label, processed, total }) => {
+            const verb = overwriteExisting ? 'Syncing' : 'Copying';
+            const counts = await assignModelsInBatches(payload, ({ label, processed, total }) => {
                 const pct = total > 0 ? Math.max(8, Math.round((processed / total) * 100)) : 100;
-                setProgress(pct, `Copying ${label} (${processed}/${total})...`);
-                button.innerHTML = `<i class="fas fa-circle-notch fa-spin"></i> Copying ${label} (${processed}/${total})...`;
+                setProgress(pct, `${verb} ${label} (${processed}/${total})...`);
+                button.innerHTML = `<i class="fas fa-circle-notch fa-spin"></i> ${verb} ${label} (${processed}/${total})...`;
             });
 
             if (isDestroyed) return;
-            setProgress(100, 'Catalog assignment complete!');
-            showMessage('success', buildCopySummaryHtml(assignedCounts, sentCounts), true);
+            setProgress(100, overwriteExisting ? 'Catalog sync complete!' : 'Catalog assignment complete!');
+            showMessage('success', buildCopySummaryHtml(counts, overwriteExisting), true);
 
             try {
                 targetAdminModels = await getAdminModels(targetAdminId);

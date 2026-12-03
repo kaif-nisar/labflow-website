@@ -548,7 +548,7 @@
 
   .aa-options-grid {
     display: grid;
-    grid-template-columns: repeat(2, minmax(260px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
     gap: 12px;
     margin-bottom: 16px;
   }
@@ -581,6 +581,109 @@
 
   .aa-option-box--warn input[type="checkbox"] {
     accent-color: #d97706;
+  }
+
+  .aa-option-box--muted {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  /* Assignment mode (radio cards) */
+  .aa-mode-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(260px, 1fr));
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+
+  .aa-mode-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 13px 15px;
+    border-radius: 12px;
+    border: 2px solid #cbd5e1;
+    background: #ffffff;
+    cursor: pointer;
+    margin: 0;
+    transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  .aa-mode-card input[type="radio"] {
+    width: 17px;
+    height: 17px;
+    margin-top: 2px;
+    flex-shrink: 0;
+    accent-color: #2563eb;
+  }
+
+  .aa-mode-card strong {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 0.9rem;
+    color: #0f172a;
+    margin-bottom: 4px;
+  }
+
+  .aa-mode-card span {
+    display: block;
+    font-size: 0.78rem;
+    color: #475569;
+    line-height: 1.45;
+  }
+
+  .aa-mode-card:has(input:checked) {
+    border-color: #2563eb;
+    background: #eff6ff;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+  }
+
+  .aa-mode-card--overwrite input[type="radio"] {
+    accent-color: #d97706;
+  }
+
+  .aa-mode-card--overwrite:has(input:checked) {
+    border-color: #d97706;
+    background: #fffbeb;
+    box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.12);
+  }
+
+  .aa-tag--overwrite {
+    background: #fef3c7;
+    color: #92400e;
+  }
+
+  .aa-count-pill--mode {
+    background: #eff6ff;
+    border-color: #bfdbfe;
+    color: #1d4ed8;
+  }
+
+  .aa-count-pill--mode.is-overwrite {
+    background: #fffbeb;
+    border-color: #fcd34d;
+    color: #92400e;
+  }
+
+  .aa-summary-table {
+    margin-top: 8px;
+    border-collapse: collapse;
+    font-size: 0.82rem;
+    min-width: 320px;
+  }
+
+  .aa-summary-table th,
+  .aa-summary-table td {
+    padding: 4px 12px 4px 0;
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  .aa-summary-table th {
+    font-weight: 700;
+    color: #065f46;
+    border-bottom: 1px solid #a7f3d0;
   }
 
   .aa-progress-wrap {
@@ -689,7 +792,8 @@
     .aa-swap-btn:hover {
       transform: rotate(270deg);
     }
-    .aa-options-grid {
+    .aa-options-grid,
+    .aa-mode-grid {
       grid-template-columns: 1fr;
     }
   }
@@ -824,6 +928,8 @@
         <span class="aa-count-pill" id="selectedPanelsSummary">0 Panels</span>
         <span class="aa-count-pill" id="selectedPackagesSummary">0 Packages</span>
         <span class="aa-count-pill" id="selectedAddonsSummary">0 Add-ons</span>
+        <span class="aa-count-pill" id="selectedResultValuesSummary">0 Result Values</span>
+        <span class="aa-count-pill aa-count-pill--mode" id="selectedModeSummary">Mode: Add missing only</span>
       </div>
     </div>
 
@@ -901,20 +1007,50 @@
 
   <!-- Step 3: Options & Execute -->
   <div class="aa-card">
+    <div class="aa-section-heading">
+      <h2><i class="fas fa-sliders-h text-primary"></i> 3. Assignment Mode & Options</h2>
+    </div>
+
+    <div class="aa-mode-grid" role="radiogroup" aria-label="Assignment mode">
+      <label class="aa-mode-card" for="modeMissingOnly">
+        <input type="radio" name="assignMode" id="modeMissingOnly" value="missing" checked>
+        <div>
+          <strong><i class="fas fa-plus-circle"></i> Add missing only</strong>
+          <span>Copies only what the Target Admin does not have yet. Items already on the target are left exactly as they are.</span>
+        </div>
+      </label>
+
+      <label class="aa-mode-card aa-mode-card--overwrite" for="overwriteExisting">
+        <input type="radio" name="assignMode" id="overwriteExisting" value="overwrite">
+        <div>
+          <strong><i class="fas fa-sync-alt"></i> Overwrite &amp; sync</strong>
+          <span>Everything selected is re-sent: items already on the target are <b>overwritten with the source data</b> and missing items are added. Existing records keep their IDs, so old bookings, reports and formulas stay linked. Items that exist only on the target are never touched.</span>
+        </div>
+      </label>
+    </div>
+
     <div class="aa-options-grid">
       <label class="aa-option-box" for="includeAddOns">
         <input type="checkbox" id="includeAddOns" checked>
         <div>
-          <strong>Include Categories, Units, Sample Types & Formulas</strong><br>
-          <span style="font-size:0.78rem;color:#475569;">Automatically copies missing SuperAdmin base add-ons and source admin categories/units/sample types so tests stay properly organized.</span>
+          <strong>Include Categories, Units, Sample Types &amp; Formulas</strong><br>
+          <span style="font-size:0.78rem;color:#475569;">Copies SuperAdmin base add-ons and the source admin's categories / units / sample types so tests stay properly organized.</span>
         </div>
       </label>
 
-      <label class="aa-option-box aa-option-box--warn" for="overwriteExisting">
-        <input type="checkbox" id="overwriteExisting">
+      <label class="aa-option-box" for="includeResultValues">
+        <input type="checkbox" id="includeResultValues" checked>
         <div>
-          <strong>Replace previously assigned SuperAdmin catalog on Target Admin</strong><br>
-          <span style="font-size:0.78rem;">Removes Target Admin's older SuperAdmin-assigned copies first, then writes the current selection cleanly. Target's custom-created tests are preserved.</span>
+          <strong>Include Result Values</strong> <span class="aa-count-pill" id="resultValuesOptionCount" style="margin-left:4px;">0</span><br>
+          <span style="font-size:0.78rem;color:#475569;">Copies the source lab's Result Values library (Negative, Positive, Pale Yellow, Nil …) with each value's Normal/Abnormal flag and group. The target's own extra values are kept.</span>
+        </div>
+      </label>
+
+      <label class="aa-option-box aa-option-box--muted" for="keepTargetPrices" id="keepTargetPricesBox">
+        <input type="checkbox" id="keepTargetPrices" disabled>
+        <div>
+          <strong>Keep Target Admin's current prices</strong><br>
+          <span style="font-size:0.78rem;color:#475569;">Overwrite mode only: tests, panels and packages get the source content (parameters, ranges, interpretation …) but keep the prices the target already has.</span>
         </div>
       </label>
     </div>

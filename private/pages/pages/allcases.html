@@ -12,23 +12,142 @@
         }
 
         h1 {
-            font-size: clamp(20px, 2.1vw, 26px);
+            font-size: 20px;
             font-weight: 800;
             letter-spacing: -0.02em;
             color: #0f172a;
-            margin: 20px 20px 14px;
+            margin: 0;
+        }
+
+        /* ---------- Title, then a full-width row of KPI cards ---------- */
+        .cases-head {
+            margin: 14px 20px 10px;
+        }
+
+        .cases-head h1 {
+            margin: 0 0 10px;
+        }
+
+        .kpi-strip {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+            gap: 8px;
+        }
+
+        /* Payment KPIs join the same grid as Bookings / Barcodes */
+        .kpi-strip .pay-summary {
+            display: contents;
+        }
+
+        .kpi-strip .pay-summary[hidden],
+        .kpi-strip .kpi[hidden] {
+            display: none;
+        }
+
+        .kpi {
+            position: relative;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-width: 0;
+            padding: 8px 12px;
+            border: 1px solid #dbe4ef;
+            border-radius: 10px;
+            background: #ffffff;
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+            font: inherit;
+            text-align: left;
+            color: inherit;
+        }
+
+        .kpi-icon {
+            flex: 0 0 auto;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 32px;
+            height: 32px;
+            border-radius: 9px;
+            font-size: 14px;
+            background: #eff6ff;
+            color: #2563eb;
+        }
+
+        .kpi.is-barcodes .kpi-icon {
+            background: #eef2ff;
+            color: #4f46e5;
+        }
+
+        .kpi.is-billed .kpi-icon {
+            background: #f1f5f9;
+            color: #475569;
+        }
+
+        .kpi.is-collected .kpi-icon {
+            background: #f0fdf4;
+            color: #16a34a;
+        }
+
+        .kpi.is-due .kpi-icon {
+            background: #fef2f2;
+            color: #dc2626;
+        }
+
+        .kpi.is-due.is-clear .kpi-icon {
+            background: #f0fdf4;
+            color: #16a34a;
+        }
+
+        .kpi-body {
+            display: flex;
+            flex-direction: column;
+            gap: 1px;
+            min-width: 0;
+            flex: 1 1 auto;
+        }
+
+        .kpi-label {
+            font-size: 10.5px;
+            font-weight: 700;
+            color: #64748b;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .kpi-label small {
+            font-size: 9.5px;
+            font-weight: 600;
+            text-transform: none;
+            letter-spacing: 0;
+            color: #94a3b8;
+        }
+
+        .kpi-value {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 8px;
+            font-size: 17px;
+            font-weight: 800;
+            color: #0f172a;
+            letter-spacing: -0.01em;
+            white-space: nowrap;
+            font-variant-numeric: tabular-nums;
         }
 
         .filter-section {
             display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(222px, 1fr));
-            gap: 12px;
-            margin: 0 20px 14px;
-            padding: 16px;
+            grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+            gap: 8px;
+            margin: 0 20px 10px;
+            padding: 10px;
             border: 1px solid #dbe4ef;
-            border-radius: 14px;
+            border-radius: 10px;
             background: #ffffff;
-            box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
         }
 
         .filter-field {
@@ -49,11 +168,13 @@
             width: 100%;
             min-width: 0;
             max-width: 100%;
-            min-height: 40px;
-            padding: 8px 12px;
-            font-size: 13.5px;
-            border: 1px solid #cbd5e1;
-            border-radius: 10px;
+            height: 34px;
+            min-height: 34px;
+            padding: 0 10px;
+            font-size: 13px;
+            color: #0f172a;
+            border: 1px solid #d5dde8;
+            border-radius: 8px;
             background: #fff;
             box-sizing: border-box;
             transition: border-color 0.2s ease, box-shadow 0.2s ease;
@@ -76,12 +197,13 @@
 
         .buttons button {
             flex: 1 1 auto;
-            min-height: 40px;
-            padding: 0 14px;
+            height: 34px;
+            min-height: 34px;
+            padding: 0 12px;
             border: 0;
-            border-radius: 10px;
+            border-radius: 8px;
             cursor: pointer;
-            font-size: 13.5px;
+            font-size: 13px;
             font-weight: 600;
             white-space: nowrap;
             display: inline-flex;
@@ -91,8 +213,7 @@
         }
 
         .buttons button:hover {
-            transform: translateY(-1px);
-            box-shadow: 0 8px 18px rgba(15, 23, 42, 0.12);
+            box-shadow: 0 4px 10px rgba(15, 23, 42, 0.1);
         }
 
         #search-btn {
@@ -155,13 +276,145 @@
             -webkit-overflow-scrolling: touch;
             background: #ffffff;
             border: 1px solid #dbe4ef;
-            border-radius: 14px;
-            box-shadow: 0 2px 12px rgba(15, 23, 42, 0.04);
+            border-radius: 10px;
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+        }
+
+        /* ---------- Horizontal scrolling for mouse users ---------- */
+        .cases-table-frame {
+            position: relative;
+        }
+
+        /* Edge fades hint that more columns are off-screen */
+        .cases-table-frame::before,
+        .cases-table-frame::after {
+            content: "";
+            position: absolute;
+            top: 1px;
+            bottom: 1px;
+            width: 28px;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.15s ease;
+            z-index: 2;
+        }
+
+        .cases-table-frame::before {
+            left: 1px;
+            border-radius: 10px 0 0 10px;
+            background: linear-gradient(90deg, rgba(15, 23, 42, 0.12), rgba(15, 23, 42, 0));
+        }
+
+        .cases-table-frame::after {
+            right: 1px;
+            border-radius: 0 10px 10px 0;
+            background: linear-gradient(270deg, rgba(15, 23, 42, 0.12), rgba(15, 23, 42, 0));
+        }
+
+        .cases-table-frame.can-scroll-left::before,
+        .cases-table-frame.can-scroll-right::after {
+            opacity: 1;
+        }
+
+        /* The sticky handle replaces the table's own scrollbar (which sits after the last row) */
+        .cases-table-scroll.has-hscroll-assist {
+            scrollbar-width: none;
+        }
+
+        .cases-table-scroll.has-hscroll-assist::-webkit-scrollbar {
+            display: none;
+        }
+
+        .hscroll-bar {
+            position: sticky;
+            bottom: 0;
+            z-index: 6;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin-top: 6px;
+            padding: 5px 6px;
+            background: rgba(255, 255, 255, 0.96);
+            -webkit-backdrop-filter: blur(8px);
+            backdrop-filter: blur(8px);
+            border: 1px solid #dbe4ef;
+            border-radius: 10px;
+            box-shadow: 0 -4px 14px rgba(15, 23, 42, 0.06);
+        }
+
+        .hscroll-bar[hidden] {
+            display: none;
+        }
+
+        .hscroll-btn {
+            flex: 0 0 auto;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 28px;
+            height: 24px;
+            border: 1px solid #d5dde8;
+            border-radius: 7px;
+            background: #ffffff;
+            color: #334155;
+            font-size: 11px;
+            cursor: pointer;
+            transition: background-color 0.12s ease, border-color 0.12s ease;
+        }
+
+        .hscroll-btn:hover:not(:disabled) {
+            background: #f1f5f9;
+            border-color: #94a3b8;
+        }
+
+        .hscroll-btn:disabled {
+            opacity: 0.4;
+            cursor: default;
+        }
+
+        .hscroll-track {
+            position: relative;
+            flex: 1 1 auto;
+            min-width: 0;
+            height: 12px;
+            border-radius: 99px;
+            background: #eef2f6;
+            box-shadow: inset 0 0 0 1px #e2e8f0;
+            cursor: pointer;
+            touch-action: none;
+            user-select: none;
+        }
+
+        /* Own thumb (always visible — native overlay scrollbars auto-hide on macOS/trackpads) */
+        .hscroll-thumb {
+            position: absolute;
+            top: 2px;
+            bottom: 2px;
+            left: 0;
+            width: 40px;
+            border-radius: 99px;
+            background: #94a3b8;
+            cursor: grab;
+            transition: background-color 0.12s ease;
+        }
+
+        .hscroll-track:hover .hscroll-thumb {
+            background: #64748b;
+        }
+
+        .hscroll-bar.is-dragging .hscroll-thumb {
+            background: #475569;
+            cursor: grabbing;
+        }
+
+        .hscroll-bar.is-dragging,
+        .hscroll-bar.is-dragging * {
+            cursor: grabbing;
         }
 
         table {
             width: 100%;
-            min-width: 780px;
+            min-width: 940px;
             border-collapse: collapse;
             background: #fff;
             border: 0;
@@ -170,25 +423,38 @@
 
         table th,
         table td {
-            padding: 11px 12px;
+            padding: 7px 9px;
             text-align: left;
-            border-bottom: 1px solid rgba(203, 213, 225, 0.85);
+            border-bottom: 1px solid #edf1f6;
             vertical-align: middle;
-            font-size: 13.5px;
+            font-size: 13px;
         }
 
-        tbody td {
-            box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.32);
+        #bookings-table tbody tr {
+            background: #ffffff;
+            transition: background-color 0.12s ease;
+        }
+
+        #bookings-table tbody tr:hover {
+            background: #f8fafc;
+        }
+
+        /* Status shown as a slim left accent on each row (set per row via --row-accent) */
+        #bookings-table tbody tr > td:first-child {
+            box-shadow: inset 3px 0 0 var(--row-accent, transparent);
         }
 
         table th {
             background: #f8fafc;
-            color: #334155;
-            font-size: 12px;
+            color: #475569;
+            font-size: 10.5px;
             font-weight: 700;
             text-transform: uppercase;
-            letter-spacing: 0.045em;
+            letter-spacing: 0.05em;
             white-space: nowrap;
+            padding-top: 8px;
+            padding-bottom: 8px;
+            border-bottom: 1px solid #e2e8f0;
         }
 
         table tr:last-child td {
@@ -196,15 +462,97 @@
         }
 
         table td .status-btn {
-            padding: 5px 11px;
+            padding: 3px 9px;
             color: #fff;
             border: none;
             border-radius: 999px;
             background: #6b7280;
-            font-size: 11.5px;
+            font-size: 11px;
             font-weight: 700;
+            line-height: 1.35;
             text-transform: capitalize;
             white-space: nowrap;
+        }
+
+        .status-line {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            flex-wrap: nowrap;
+        }
+
+        .lis-chip {
+            display: inline-flex;
+            align-items: center;
+            padding: 1px 6px;
+            border-radius: 5px;
+            background: #eff6ff;
+            color: #1d4ed8;
+            border: 1px solid #bfdbfe;
+            font-size: 9.5px;
+            font-weight: 800;
+            letter-spacing: 0.05em;
+        }
+
+        /* ---------- Tests column ---------- */
+        .tests-td {
+            min-width: 170px;
+            max-width: 230px;
+        }
+
+        .tests-line {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            min-width: 0;
+        }
+
+        .tests-count {
+            flex: 0 0 auto;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 20px;
+            height: 20px;
+            padding: 0 5px;
+            border-radius: 6px;
+            background: #f1f5f9;
+            color: #334155;
+            font-size: 11px;
+            font-weight: 800;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .tests-names {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            color: #1e293b;
+            font-weight: 500;
+        }
+
+        .tests-more {
+            flex: 0 0 auto;
+            font-size: 11px;
+            font-weight: 700;
+            color: #2563eb;
+        }
+
+        .cell-muted {
+            color: #94a3b8;
+        }
+
+        .cell-dot {
+            margin: 0 5px;
+            color: #cbd5e1;
+        }
+
+        .clinical-flag {
+            margin-left: 6px;
+            font-size: 11px;
+            color: #b45309;
+            cursor: help;
         }
 
         .reg-no {
@@ -229,22 +577,40 @@
             color: #14532d;
         }
 
-        .barcode-cell {
-            min-width: 190px;
+        /* Sample barcodes listed under the booking number */
+        .booking-barcodes {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 3px;
+            margin-top: 4px;
+            max-width: 210px;
+        }
+
+        .booking-barcodes .barcode-pill {
+            margin: 0;
+            padding: 1px 6px;
+            font-size: 10.5px;
+        }
+
+        .booking-barcodes .barcode-empty {
+            font-size: 11px;
+            color: #94a3b8;
         }
 
         .barcode-pill {
             display: inline-flex;
             align-items: center;
-            gap: 6px;
-            margin: 2px 6px 2px 0;
-            padding: 4px 9px;
-            border-radius: 999px;
-            background: #eff6ff;
+            gap: 4px;
+            margin: 1px 4px 1px 0;
+            padding: 2px 7px;
+            border-radius: 6px;
+            background: #f1f5ff;
             color: #1d4ed8;
-            font-size: 12px;
+            border: 1px solid #dbe5ff;
+            font-size: 11.5px;
             font-weight: 600;
             white-space: nowrap;
+            font-variant-numeric: tabular-nums;
         }
 
         .barcode-empty {
@@ -311,10 +677,77 @@
             display: inline-flex;
             align-items: center;
             justify-content: flex-start;
-            gap: 6px;
+            gap: 4px;
             flex-wrap: nowrap;
             white-space: nowrap;
             position: relative;
+        }
+
+        /* Compact icon actions: Enter Result · View Report · More */
+        .case-icon-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 30px;
+            min-width: 30px;
+            height: 30px;
+            padding: 0;
+            border-radius: 8px;
+            border: 1px solid #e2e8f0;
+            background: #ffffff;
+            color: #475569;
+            font-size: 13px;
+            text-decoration: none;
+            cursor: pointer;
+            transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
+        }
+
+        .case-icon-btn:hover {
+            background: #f1f5f9;
+            border-color: #cbd5e1;
+            color: #0f172a;
+        }
+
+        .case-icon-btn:focus-visible {
+            outline: none;
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.25);
+        }
+
+        .case-icon-btn.is-primary {
+            background: #0f766e;
+            border-color: #0f766e;
+            color: #ffffff;
+        }
+
+        .case-icon-btn.is-primary:hover {
+            background: #0d6660;
+            border-color: #0d6660;
+            color: #ffffff;
+        }
+
+        .case-icon-btn.is-report {
+            background: #ecfeff;
+            border-color: #a5f3fc;
+            color: #0e7490;
+        }
+
+        .case-icon-btn.is-report:hover {
+            background: #cffafe;
+            border-color: #67e8f9;
+            color: #155e75;
+        }
+
+        .case-icon-btn.is-placeholder {
+            color: #cbd5e1;
+            background: #f8fafc;
+            border-style: dashed;
+            cursor: default;
+        }
+
+        .actions-th,
+        #bookings-table td.actions {
+            width: 1%;
+            white-space: nowrap;
         }
 
         .case-action-btn,
@@ -335,8 +768,7 @@
         }
 
         .case-action-btn:hover,
-        .action-btn:hover,
-        .more-options:hover {
+        .action-btn:hover {
             transform: translateY(-1px);
         }
 
@@ -355,11 +787,11 @@
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            width: 34px;
-            min-width: 34px;
-            height: 34px;
-            border: 1px solid #cbd5e1;
-            border-radius: 9px;
+            width: 30px;
+            min-width: 30px;
+            height: 30px;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
             background: #fff;
             color: #334155;
             cursor: pointer;
@@ -543,28 +975,52 @@
         }
 
         .preNext {
-            margin: 18px 0 0;
+            margin: 10px 0 0;
             display: flex;
-            justify-content: center;
+            justify-content: space-between;
             align-items: center;
-            gap: 12px;
+            gap: 10px;
+        }
+
+        .preNext span {
+            order: -1;
+            font-size: 12.5px;
+            font-weight: 600;
+            color: #64748b;
+            font-variant-numeric: tabular-nums;
         }
 
         .preNext button {
-            min-height: 36px;
-            padding: 0 14px;
-            border: 1px solid #cbd5e1;
-            border-radius: 10px;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            height: 30px;
+            padding: 0 12px;
+            border: 1px solid #d5dde8;
+            border-radius: 8px;
             background: #fff;
-            font-size: 14px;
+            color: #334155;
+            font-size: 12.5px;
             font-weight: 600;
             cursor: pointer;
         }
 
-        .preNext span {
-            font-size: 14px;
-            font-weight: 600;
-            color: #334155;
+        .preNext button i {
+            font-size: 10px;
+        }
+
+        .preNext #previous {
+            margin-left: auto;
+        }
+
+        .preNext button:hover:not(:disabled) {
+            background: #f8fafc;
+            border-color: #cbd5e1;
+        }
+
+        .preNext button:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
         }
 
         #messagePopup {
@@ -659,20 +1115,17 @@
         }
 
         @media (max-width: 900px) {
-            h1 {
-                font-size: 22px;
-                margin: 16px 16px 10px;
+            .cases-head {
+                margin: 12px 16px 10px;
             }
 
             .filter-section {
-                grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-                margin: 0 16px 12px;
-                padding: 14px;
-                gap: 10px;
+                grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+                margin: 0 16px 10px;
             }
 
             .cases-action-toolbar {
-                margin: 0 16px 12px;
+                margin: 0 16px 10px;
             }
 
             .container-allcases {
@@ -682,23 +1135,19 @@
 
         @media (max-width: 640px) {
             h1 {
-                font-size: 19px;
-                margin: 12px 10px 10px;
+                font-size: 18px;
             }
 
             .filter-section {
                 grid-template-columns: repeat(2, minmax(0, 1fr));
-                gap: 8px;
-                margin: 0 10px 12px;
-                padding: 12px;
-                border-radius: 12px;
+                gap: 6px;
+                margin: 0 10px 10px;
+                padding: 8px;
             }
 
             .filter-field input,
             .filter-field select {
-                min-height: 38px;
-                padding: 7px 10px;
-                font-size: 13px;
+                font-size: 16px; /* prevents iOS zoom on focus */
                 width: 100%;
                 min-width: 0;
                 box-sizing: border-box;
@@ -713,16 +1162,14 @@
 
             .buttons button {
                 flex: 1 1 0;
-                min-height: 38px;
                 font-size: 13px;
                 padding: 0 10px;
             }
 
             .cases-action-toolbar {
-                margin: 0 10px 12px;
-                padding: 10px 12px;
-                gap: 10px;
-                border-radius: 12px;
+                margin: 0 10px 10px;
+                padding: 8px;
+                gap: 8px;
             }
 
             .cases-action-toolbar .toolbar-left,
@@ -766,17 +1213,9 @@
                 max-width: 100%;
             }
 
-            .cases-table-scroll {
-                border-radius: 12px;
-            }
-
-            table {
-                min-width: 740px;
-            }
-
             table th,
             table td {
-                padding: 9px 9px;
+                padding: 7px 8px;
                 font-size: 12.5px;
             }
 
@@ -792,12 +1231,26 @@
             }
 
             .preNext {
-                margin: 14px 0 20px;
+                margin: 10px 0 20px;
+                flex-wrap: wrap;
+            }
+
+            .preNext span {
+                flex: 1 1 100%;
+                text-align: center;
+            }
+
+            .preNext #previous {
+                margin-left: 0;
             }
 
             .preNext button {
-                min-height: 36px;
-                padding: 0 14px;
+                flex: 1 1 0;
+                justify-content: center;
+            }
+
+            .toolbar-hint {
+                display: none !important;
             }
         }
 
@@ -808,13 +1261,6 @@
                 gap: 8px;
             }
 
-            .filter-field input,
-            .filter-field select {
-                min-height: 36px;
-                padding: 6px 10px;
-                font-size: 12.5px;
-            }
-
             .buttons {
                 flex-direction: row;
                 flex-wrap: wrap;
@@ -823,18 +1269,8 @@
 
             .buttons button {
                 flex: 1 1 96px;
-                min-height: 36px;
                 font-size: 12.5px;
                 padding: 0 8px;
-            }
-
-            .totalbarbook,
-            .totalbarbook span {
-                width: 100%;
-                justify-content: center;
-                text-align: center;
-                box-sizing: border-box;
-                font-size: 12px;
             }
 
             .seg-control {
@@ -1516,42 +1952,7 @@
         }
 
         /* ===== Cases Action Toolbar ===== */
-        /* ---------- Payment summary strip ---------- */
-        .pay-summary {
-            display: grid;
-            grid-template-columns: repeat(3, minmax(0, 1fr));
-            gap: 10px;
-            margin: 0 20px 14px;
-        }
-
-        .pay-summary[hidden] {
-            display: none;
-        }
-
-        .pay-stat {
-            position: relative;
-            display: flex;
-            flex-direction: column;
-            gap: 3px;
-            padding: 12px 16px;
-            background: #ffffff;
-            border: 1px solid #dbe4ef;
-            border-radius: 14px;
-            box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
-            text-align: left;
-            font: inherit;
-            min-width: 0;
-            overflow: hidden;
-        }
-
-        .pay-stat-label {
-            font-size: 11.5px;
-            font-weight: 700;
-            color: #64748b;
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-        }
-
+        /* ---------- Payment KPIs (inside .kpi-strip) ---------- */
         .pay-stat-pct {
             font-weight: 600;
             text-transform: none;
@@ -1559,24 +1960,14 @@
             color: #94a3b8;
         }
 
-        .pay-stat-value {
-            font-size: 20px;
-            font-weight: 750;
-            color: #0f172a;
-            letter-spacing: -0.01em;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-
-        .pay-stat.is-collected .pay-stat-value {
+        .kpi.is-collected .kpi-value {
             color: #15803d;
         }
 
         .pay-stat-bar {
             display: block;
-            height: 4px;
-            margin-top: 4px;
+            height: 3px;
+            margin-top: 3px;
             border-radius: 99px;
             background: #eef2f6;
             overflow: hidden;
@@ -1591,43 +1982,53 @@
             transition: width 0.4s ease;
         }
 
-        .pay-stat.is-due {
+        .kpi.is-due {
             cursor: pointer;
-            transition: border-color 0.15s, box-shadow 0.15s;
+            transition: border-color 0.15s ease, box-shadow 0.15s ease;
         }
 
-        .pay-stat.is-due .pay-stat-value {
+        .kpi.is-due .kpi-value {
             color: #dc2626;
         }
 
-        .pay-stat.is-due:hover,
-        .pay-stat.is-due.is-active {
+        .kpi.is-due:hover {
             border-color: #fca5a5;
-            box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.08);
+            box-shadow: 0 2px 8px rgba(239, 68, 68, 0.1);
         }
 
-        .pay-stat.is-due.is-clear .pay-stat-value {
+        .kpi.is-due.is-active {
+            border-color: #f87171;
+            box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.12);
+        }
+
+        .kpi.is-due.is-clear .kpi-value {
             color: #15803d;
         }
 
         .pay-stat-cta {
-            position: absolute;
-            right: 14px;
-            top: 50%;
-            transform: translateY(-50%);
-            font-size: 12px;
+            display: inline-flex;
+            align-items: center;
+            gap: 3px;
+            padding: 1px 7px;
+            border-radius: 999px;
+            background: #fee2e2;
+            color: #b91c1c;
+            font-size: 10.5px;
             font-weight: 700;
-            color: #dc2626;
-            opacity: 0.8;
+            letter-spacing: 0;
         }
 
-        .pay-stat.is-due.is-clear .pay-stat-cta {
+        .pay-stat-cta i {
+            font-size: 9px;
+        }
+
+        .kpi.is-due.is-clear .pay-stat-cta {
             display: none;
         }
 
         /* ---------- Booking / patient cells ---------- */
         .cell-sub {
-            margin-top: 3px;
+            margin-top: 2px;
             font-size: 11.5px;
             color: #64748b;
             white-space: nowrap;
@@ -1641,7 +2042,20 @@
         }
 
         .patient-cell {
-            min-width: 180px;
+            min-width: 150px;
+            max-width: 230px;
+        }
+
+        .patient-cell .cell-ref {
+            display: flex;
+            flex-wrap: wrap;
+            column-gap: 10px;
+            row-gap: 1px;
+            white-space: normal;
+        }
+
+        .patient-cell .cell-ref > span {
+            white-space: nowrap;
         }
 
         .patient-cell-name {
@@ -1660,19 +2074,26 @@
 
         /* ---------- Payment column ---------- */
         .payment-cell {
-            min-width: 170px;
+            min-width: 140px;
+        }
+
+        #bookings-table .checkbox-th,
+        #bookings-table tbody tr > td:first-child {
+            width: 34px !important;
+            padding-left: 8px;
+            padding-right: 4px;
         }
 
         .pay-cell {
             display: flex;
             flex-direction: column;
             align-items: stretch;
-            gap: 4px;
+            gap: 3px;
             width: 100%;
-            max-width: 210px;
-            padding: 7px 10px;
+            max-width: 180px;
+            padding: 4px 8px;
             border: 1px solid #e2e8f0;
-            border-radius: 10px;
+            border-radius: 8px;
             background: #ffffff;
             font: inherit;
             text-align: left;
@@ -1682,8 +2103,7 @@
 
         .pay-cell:hover {
             border-color: #93c5fd;
-            box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
-            transform: translateY(-1px);
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
         }
 
         .pay-cell-top {
@@ -1694,7 +2114,7 @@
         }
 
         .pay-cell-due {
-            font-size: 14px;
+            font-size: 13px;
             font-weight: 800;
             color: #dc2626;
             white-space: nowrap;
@@ -1732,7 +2152,7 @@
 
         .pay-cell-bar {
             display: block;
-            height: 4px;
+            height: 3px;
             border-radius: 99px;
             background: #eef2f6;
             overflow: hidden;
@@ -1826,22 +2246,28 @@
         }
 
         @media (max-width: 640px) {
-            .pay-summary {
-                margin: 0 10px 12px;
+            .cases-head {
+                margin: 12px 10px 8px;
+            }
+
+            .kpi-strip {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 6px;
+            }
+
+            .kpi {
+                padding: 7px 9px;
                 gap: 8px;
             }
 
-            .pay-stat {
-                padding: 10px 10px;
-                border-radius: 12px;
+            .kpi-icon {
+                width: 28px;
+                height: 28px;
+                font-size: 12px;
             }
 
-            .pay-stat-value {
+            .kpi-value {
                 font-size: 15px;
-            }
-
-            .pay-stat-label {
-                font-size: 10px;
             }
 
             .pay-stat-cta {
@@ -1854,14 +2280,36 @@
             align-items: center;
             justify-content: space-between;
             flex-wrap: wrap;
-            gap: 12px;
-            margin: 0 20px 14px 20px;
-            padding: 10px 16px;
+            gap: 8px;
+            margin: 0 20px 10px 20px;
+            padding: 6px 8px 6px 12px;
             background: #ffffff;
             border: 1px solid #dbe4ef;
-            border-radius: 14px;
-            box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+            border-radius: 10px;
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
             box-sizing: border-box;
+        }
+
+        .toolbar-hint {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            min-width: 0;
+            font-size: 12px;
+            font-weight: 500;
+            color: #64748b;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .cases-action-toolbar .toolbar-left {
+            flex: 1 1 auto;
+            flex-wrap: nowrap;
+        }
+
+        .toolbar-hint i {
+            color: #94a3b8;
         }
         .cases-action-toolbar .toolbar-left,
         .cases-action-toolbar .toolbar-right {
@@ -1875,12 +2323,12 @@
             display: inline-flex;
             align-items: center;
             gap: 6px;
-            padding: 5px 12px;
+            padding: 3px 10px;
             background: #eff6ff;
             color: #1d4ed8;
             border: 1px solid #bfdbfe;
             border-radius: 9999px;
-            font-size: 12.5px;
+            font-size: 12px;
             font-weight: 600;
         }
         .format-toggle-group {
@@ -1890,15 +2338,15 @@
             min-width: 0;
         }
         .format-label {
-            font-size: 12.5px;
+            font-size: 12px;
             font-weight: 600;
-            color: #4b5563;
+            color: #64748b;
             white-space: nowrap;
         }
         .seg-control {
             display: inline-flex;
             background: #f1f5f9;
-            padding: 3px;
+            padding: 2px;
             border-radius: 8px;
             border: 1px solid #e2e8f0;
             max-width: 100%;
@@ -1908,7 +2356,8 @@
             border: none;
             background: transparent;
             color: #64748b;
-            padding: 5px 11px;
+            height: 26px;
+            padding: 0 10px;
             border-radius: 6px;
             font-size: 12px;
             font-weight: 600;
@@ -1927,10 +2376,11 @@
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            gap: 7px;
-            padding: 7px 14px;
+            gap: 6px;
+            height: 30px;
+            padding: 0 12px;
             border-radius: 8px;
-            font-size: 12.5px;
+            font-size: 12px;
             font-weight: 600;
             border: none;
             cursor: pointer;
@@ -2627,7 +3077,51 @@
     </style>
 </head>
 <body>
-    <h1>All Cases</h1>
+    <!-- Title + live KPIs for the current filters, in one slim row -->
+    <div class="cases-head">
+        <h1>All Cases</h1>
+        <div class="kpi-strip" id="casesKpiStrip">
+            <div class="kpi is-bookings">
+                <span class="kpi-icon" aria-hidden="true"><i class="fa-solid fa-clipboard-list"></i></span>
+                <span class="kpi-body">
+                    <span class="kpi-label">Bookings</span>
+                    <span class="kpi-value" id="totalbookings">0</span>
+                </span>
+            </div>
+            <div class="kpi is-barcodes" id="kpiBarcodes">
+                <span class="kpi-icon" aria-hidden="true"><i class="fa-solid fa-barcode"></i></span>
+                <span class="kpi-body">
+                    <span class="kpi-label">Barcodes <small>this page</small></span>
+                    <span class="kpi-value" id="totalbarcodes">0</span>
+                </span>
+            </div>
+            <!-- Payment summary for the current filters (billed / collected / due) -->
+            <div class="pay-summary" id="paySummary" hidden>
+                <div class="kpi is-billed">
+                    <span class="kpi-icon" aria-hidden="true"><i class="fa-solid fa-file-invoice"></i></span>
+                    <span class="kpi-body">
+                        <span class="kpi-label">Billed</span>
+                        <span class="kpi-value" id="paySumBilled">₹0</span>
+                    </span>
+                </div>
+                <div class="kpi is-collected">
+                    <span class="kpi-icon" aria-hidden="true"><i class="fa-solid fa-wallet"></i></span>
+                    <span class="kpi-body">
+                        <span class="kpi-label">Collected <span class="pay-stat-pct" id="paySumPct"></span></span>
+                        <span class="kpi-value" id="paySumCollected">₹0</span>
+                        <span class="pay-stat-bar" aria-hidden="true"><i id="paySumBar"></i></span>
+                    </span>
+                </div>
+                <button type="button" class="kpi is-due" id="paySumDueBtn" title="Sirf due wale cases dikhayein">
+                    <span class="kpi-icon" aria-hidden="true"><i class="fa-solid fa-hourglass-half"></i></span>
+                    <span class="kpi-body">
+                        <span class="kpi-label">Due <span class="pay-stat-pct" id="paySumDueCount"></span></span>
+                        <span class="kpi-value"><span id="paySumDue">₹0</span><span class="pay-stat-cta" id="paySumDueCta">View <i class="fas fa-arrow-right"></i></span></span>
+                    </span>
+                </button>
+            </div>
+        </div>
+    </div>
 
     <div class="filter-section">
         <div class="filter-field">
@@ -2643,8 +3137,8 @@
         </div>
 
         <div class="filter-field">
-            <select id="gender">
-                <option value="">Select</option>
+            <select id="gender" title="Gender">
+                <option value="">Gender: All</option>
                 <option value="Male">Male</option>
                 <option value="Female">Female</option>
                 <option value="Other">Other</option>
@@ -2664,8 +3158,8 @@
         </div>
 
         <div class="filter-field">
-            <select id="status">
-                <option value="">Select</option>
+            <select id="status" title="Report status">
+                <option value="">Status: All</option>
                 <option value="pending">Pending</option>
                 <option value="Partially Completed">Partially Completed</option>
                 <option value="completed">Completed</option>
@@ -2698,16 +3192,13 @@
         </div>
     </div>
 
-    <!-- Action Toolbar for Reports: Summary Counters, Letterhead Format Toggle, Download Multiple & Merge Reports -->
+    <!-- Action Toolbar for Reports: selection, letterhead format toggle, bulk actions -->
     <div class="cases-action-toolbar" id="casesActionToolbar">
         <div class="toolbar-left">
-            <div class="totalbarbook">
-                <span id="totalbookings"></span>
-                <span id="totalbarcodes"></span>
-            </div>
             <span class="selection-count-badge" id="casesSelectedCount" style="display:none;">
                 <i class="fas fa-check-circle"></i> <span id="casesSelectedNum">0</span> selected
             </span>
+            <span class="toolbar-hint" id="casesToolbarHint" title="Select completed reports to download, merge or print barcodes"><i class="fa-regular fa-square-check"></i> Select reports for bulk actions</span>
         </div>
         <div class="toolbar-right">
             <div class="format-toggle-group">
@@ -2744,25 +3235,8 @@
         </div>
     </div>
 
-    <!-- Payment summary for the current filters (billed / collected / due) -->
-    <div class="pay-summary" id="paySummary" hidden>
-        <div class="pay-stat">
-            <span class="pay-stat-label">Billed</span>
-            <span class="pay-stat-value" id="paySumBilled">₹0</span>
-        </div>
-        <div class="pay-stat is-collected">
-            <span class="pay-stat-label">Collected <span class="pay-stat-pct" id="paySumPct"></span></span>
-            <span class="pay-stat-value" id="paySumCollected">₹0</span>
-            <span class="pay-stat-bar" aria-hidden="true"><i id="paySumBar"></i></span>
-        </div>
-        <button type="button" class="pay-stat is-due" id="paySumDueBtn" title="Sirf due wale cases dikhayein">
-            <span class="pay-stat-label">Due <span class="pay-stat-pct" id="paySumDueCount"></span></span>
-            <span class="pay-stat-value" id="paySumDue">₹0</span>
-            <span class="pay-stat-cta" id="paySumDueCta">View <i class="fas fa-arrow-right"></i></span>
-        </button>
-    </div>
-
     <div class="container-allcases">
+        <div class="cases-table-frame" id="casesTableFrame">
         <div class="cases-table-scroll">
             <table id="bookings-table" aria-busy="false">
                 <thead>
@@ -2770,22 +3244,32 @@
                         <th class="checkbox-th" style="width: 44px; text-align: center;">
                             <input type="checkbox" id="selectAllCases" class="case-checkbox" title="Select All (Eligible Reports)" aria-label="Select all eligible reports">
                         </th>
-                        <th>Actions</th>
+                        <th class="actions-th">Actions</th>
                         <th>Booking</th>
                         <th>Patient</th>
+                        <th>Tests</th>
                         <th>Status</th>
                         <th>Payment</th>
-                        <th id="tablecolfive">Received Barcodes</th>
                     </tr>
                 </thead>
                 <tbody id="tbody"></tbody>
             </table>
         </div>
+        </div>
+
+        <!-- Sticky horizontal scroll handle: shown only when the table is wider than the screen -->
+        <div class="hscroll-bar" id="casesHScroll" hidden>
+            <button type="button" class="hscroll-btn" data-dir="-1" aria-label="Scroll table left" title="Scroll left"><i class="fas fa-chevron-left"></i></button>
+            <div class="hscroll-track" id="casesHScrollTrack" role="scrollbar" aria-orientation="horizontal" aria-controls="bookings-table" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" title="Drag to scroll the table sideways">
+                <div class="hscroll-thumb" id="casesHScrollThumb"></div>
+            </div>
+            <button type="button" class="hscroll-btn" data-dir="1" aria-label="Scroll table right" title="Scroll right"><i class="fas fa-chevron-right"></i></button>
+        </div>
 
         <div class="preNext">
-            <button type="button" id="previous">Pre</button>
+            <button type="button" id="previous" aria-label="Previous page"><i class="fas fa-chevron-left"></i> Prev</button>
             <span id="pagecounter">Page 1 of 1</span>
-            <button type="button" id="next">Next</button>
+            <button type="button" id="next" aria-label="Next page">Next <i class="fas fa-chevron-right"></i></button>
         </div>
 
         <div id="messagePopup">

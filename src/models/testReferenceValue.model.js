@@ -27,6 +27,21 @@ const testReferenceValueSchema = new Schema(
       type: Boolean,
       default: false,
     },
+    // Library grouping for the Enter Result picker ("Colour", "Grade", ...).
+    group: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+    sortOrder: {
+      type: Number,
+      default: null,
+    },
+    // true when the value came from the built-in default library
+    isSystem: {
+      type: Boolean,
+      default: false,
+    },
     createdBy: {
       type: Schema.Types.ObjectId,
       ref: "User",
@@ -50,4 +65,25 @@ const TestReferenceValue =
   mongoose.models.TestReferenceValue ||
   mongoose.model("TestReferenceValue", testReferenceValueSchema);
 
-export { TestReferenceValue };
+// One row per lab: which version of the default value library it has received.
+const textValueLibrarySeedSchema = new Schema(
+  {
+    tenantId: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+      unique: true,
+    },
+    version: {
+      type: Number,
+      default: 0,
+    },
+  },
+  { timestamps: true }
+);
+
+const TextValueLibrarySeed =
+  mongoose.models.TextValueLibrarySeed ||
+  mongoose.model("TextValueLibrarySeed", textValueLibrarySeedSchema);
+
+export { TestReferenceValue, TextValueLibrarySeed };

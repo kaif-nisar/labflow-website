@@ -15,6 +15,11 @@ import { SuperAdmin } from "../models/superAdmin.model.js";
 import { getNextBookingCodeForScope } from "../utils/bookingCode.js";
 import { Formula } from "../models/formula.model.js";
 import { resolveCategoryForScope } from "../utils/categorySnapshot.js";
+import { TestReferenceValue } from "../models/testReferenceValue.model.js";
+import {
+    ensureDefaultTextValues,
+    copyResultValuesToTenant,
+} from "./testReferenceValue.controller.js";
 import {
     normalizePanelMethodInstrumentInput,
     parseMethodInstrumentFlag,
@@ -412,6 +417,99 @@ async function copyScopedFormulasToTenant({
     }
 
     return 0;
+}
+
+/* ---------------- Catalog assignment: overwrite (re-sync) helpers ---------------- */
+
+// Target-owned fields an overwrite never replaces. Keeping _id is what keeps
+// existing bookings (selectedItems.itemId), reports and formulas linked.
+const OVERWRITE_PROTECTED_FIELDS = new Set([
+    "_id", "__v", "tenantId", "createdBy", "createdAt", "updatedAt",
+    "purchasedBy", "assignedPrices", "purchasePrice",
+]);
+const PRICE_FIELDS = {
+    test: ["Price", "final_price"],
+    panel: ["price", "final_price"],
+    package: ["packageFee", "final_price"],
+};
+
+/** $set payload for overwriting a target document from its source copy. */
+function buildOverwriteSet(fields, { extraProtected = [] } = {}) {
+    const protectedKeys = new Set([...OVERWRITE_PROTECTED_FIELDS, ...extraProtected]);
+    const set = {};
+    for (const [key, value] of Object.entries(fields || {})) {
+        if (protectedKeys.has(key) || value === undefined) continue;
+        set[key] = value;
+    }
+    set.updatedAt = new Date();
+    return set;
+}
+
+/**
+ * Re-uses the target test's own parameter _id / masterParameterKey for every
+ * source parameter that matches one, so results already entered against those
+ * parameters (and target formulas) stay linked after an overwrite.
+ */
+function remapParametersToTarget(sourceParameters = [], targetParameters = []) {
+    const byId = new Map();
+    const byMasterKey = new Map();
+    const byOriginalId = new Map();
+    const byNameOrder = new Map();
+    const byName = new Map();
+    const nameKey = (p) => String(p?.Para_name || "").trim().toLowerCase();
+    for (const parameter of Array.isArray(targetParameters) ? targetParameters : []) {
+        const id = toIdString(parameter?._id);
+        if (id) byId.set(id, parameter);
+        const masterKey = String(parameter?.masterParameterKey || "").trim();
+        if (masterKey) byMasterKey.set(masterKey, parameter);
+        const originalId = toIdString(parameter?.originalParameterId);
+        if (originalId) byOriginalId.set(originalId, parameter);
+        if (nameKey(parameter)) {
+            byNameOrder.set(`${nameKey(parameter)}::${String(parameter?.order ?? "")}`, parameter);
+            if (!byName.has(nameKey(parameter))) byName.set(nameKey(parameter), parameter);
+        }
+    }
+
+    const used = new Set();
+    return (Array.isArray(sourceParameters) ? sourceParameters : []).map((parameter) => {
+        const candidates = [
+            byId.get(toIdString(parameter?._id)),
+            byMasterKey.get(String(parameter?.masterParameterKey || "").trim()),
+            byOriginalId.get(toIdString(parameter?.originalParameterId)),
+            byOriginalId.get(toIdString(parameter?._id)),
+            byNameOrder.get(`${nameKey(parameter)}::${String(parameter?.order ?? "")}`),
+            byName.get(nameKey(parameter)),
+        ];
+        const match = candidates.find((candidate) => candidate && !used.has(toIdString(candidate._id)));
+        if (!match) {
+            // a source id that is already taken in this array would duplicate a subdocument _id
+            return used.has(toIdString(parameter?._id)) ? { ...parameter, _id: new mongoose.Types.ObjectId() } : parameter;
+        }
+        used.add(toIdString(match._id));
+        return {
+            ...parameter,
+            _id: match._id,
+            masterParameterKey: String(match.masterParameterKey || "").trim() || parameter.masterParameterKey,
+        };
+    });
+}
+
+/**
+ * Result Values are stored per lab scope — the same scope the lab's own Result
+ * Values page uses (testReferenceValue.controller resolveTenantId): the admin's
+ * tenantId. Spelled out here so it does not depend on populated documents.
+ */
+async function resolveResultValueScopeForTenant(tenantId) {
+    const tenantDoc = await Tenant.findById(tenantId).select("adminDetails").lean();
+    const adminUserId = tenantDoc?.adminDetails?.userId || null;
+    if (!adminUserId) return { scopeId: tenantId, adminUserId: null };
+    const adminUser = await User.findById(adminUserId).select("_id role tenantId parentUser").lean();
+    if (!adminUser) return { scopeId: tenantId, adminUserId };
+    const scopeId =
+        adminUser.role === "staff" && adminUser.parentUser
+            ? adminUser.parentUser
+            : toIdString(adminUser.tenantId) || toIdString(adminUser._id) || tenantId;
+    return { scopeId, adminUserId };
 }
 
 
@@ -1286,6 +1384,234 @@ const reorderTestParametersFromReport = asyncHandler(async (req, res) => {
             Para_name: p.Para_name || "",
             order: p.order,
         })),
+    });
+});
+
+/* ----------------------------------------------------------------------------
+ * Inline edits from Enter Result / Lab Report
+ * (rename test, parameter or panel; move a test or panel to another category).
+ * All queries are confined to the caller's tenant / owner scope.
+ * -------------------------------------------------------------------------- */
+const REPORT_EDIT_NAME_MAX = 200;
+
+const cleanReportEditName = (raw) => String(raw ?? "").replace(/\s+/g, " ").trim();
+
+const escapeReportEditRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const requireReportEditName = (raw) => {
+    const name = cleanReportEditName(raw);
+    if (!name) {
+        throw new ApiError(400, "Name cannot be empty");
+    }
+    if (name.length > REPORT_EDIT_NAME_MAX) {
+        throw new ApiError(400, `Name must be at most ${REPORT_EDIT_NAME_MAX} characters`);
+    }
+    return name;
+};
+
+const requireReportEditObjectId = (raw, label) => {
+    const idStr = toIdString(raw).trim();
+    if (!idStr || !mongoose.isValidObjectId(idStr)) {
+        throw new ApiError(400, `Valid ${label} is required`);
+    }
+    return new mongoose.Types.ObjectId(idStr);
+};
+
+const resolveReportCategoryScope = (req) => {
+    const { tid } = resolveTestReorderScopeFilter(req);
+    if (tid) return { tenantId: tid };
+    const ownerId = req.user?.role === "staff" ? req.user?.parentUser : req.user?._id;
+    return { createdBy: ownerId, tenantId: null };
+};
+
+const listReportCategories = asyncHandler(async (req, res) => {
+    const docs = await categorydb
+        .find(resolveReportCategoryScope(req))
+        .select("_id category orderId")
+        .sort({ orderId: 1, category: 1 })
+        .lean();
+
+    return res.status(200).json({
+        success: true,
+        data: docs
+            .filter((doc) => cleanReportEditName(doc.category))
+            .map((doc) => ({
+                _id: String(doc._id),
+                category: cleanReportEditName(doc.category),
+                orderId: Number.isFinite(Number(doc.orderId)) ? Number(doc.orderId) : 9999,
+            })),
+    });
+});
+
+const renameTestFromReport = asyncHandler(async (req, res) => {
+    const { testId, parameterId, name: rawName } = req.body || {};
+    const { filter: scopeFilter } = resolveTestReorderScopeFilter(req);
+    const testObjectId = requireReportEditObjectId(testId, "testId");
+    const name = requireReportEditName(rawName);
+
+    const testDoc = await testSchema.findOne({ _id: testObjectId, ...scopeFilter });
+    if (!testDoc) {
+        throw new ApiError(404, "Test not found");
+    }
+
+    // Parameter rename inside a multi-parameter test
+    if (parameterId) {
+        const paramIdStr = toIdString(parameterId).trim();
+        const param = (testDoc.parameters || []).find((p) => String(p?._id || "") === paramIdStr);
+        if (!param) {
+            throw new ApiError(404, "Parameter not found in this test");
+        }
+        const duplicate = (testDoc.parameters || []).some(
+            (p) => String(p?._id || "") !== paramIdStr &&
+                cleanReportEditName(p?.Para_name).toLowerCase() === name.toLowerCase()
+        );
+        if (duplicate) {
+            throw new ApiError(409, `This test already has a parameter named "${name}"`);
+        }
+        const previousName = param.Para_name || "";
+        param.Para_name = name;
+        testDoc.markModified("parameters");
+        await testDoc.save();
+        return res.status(200).json({
+            success: true,
+            message: "Parameter name updated.",
+            testId: String(testDoc._id),
+            parameterId: paramIdStr,
+            previousName,
+            name,
+        });
+    }
+
+    const previousName = testDoc.Name || "";
+    if (previousName === name) {
+        return res.status(200).json({ success: true, message: "No change.", testId: String(testDoc._id), previousName, name });
+    }
+
+    const duplicate = await testSchema.exists({
+        ...scopeFilter,
+        _id: { $ne: testDoc._id },
+        Name: { $regex: `^${escapeReportEditRegex(name)}$`, $options: "i" },
+    });
+    if (duplicate) {
+        throw new ApiError(409, `A test named "${name}" already exists`);
+    }
+
+    testDoc.Name = name;
+    try {
+        await testDoc.save();
+    } catch (error) {
+        if (error?.code === 11000) {
+            throw new ApiError(409, `A test named "${name}" already exists`);
+        }
+        throw error;
+    }
+
+    // Panels cache their member test names in `tests`; keep them in sync.
+    if (previousName) {
+        await addPannel.updateMany(
+            { ...scopeFilter, testsId: testDoc._id },
+            { $set: { "tests.$[member]": name } },
+            { arrayFilters: [{ member: previousName }] }
+        );
+    }
+
+    return res.status(200).json({
+        success: true,
+        message: "Test name updated.",
+        testId: String(testDoc._id),
+        previousName,
+        name,
+    });
+});
+
+const renamePanelFromReport = asyncHandler(async (req, res) => {
+    const { panelId, name: rawName } = req.body || {};
+    const { filter: scopeFilter } = resolveTestReorderScopeFilter(req);
+    const panelObjectId = requireReportEditObjectId(panelId, "panelId");
+    const name = requireReportEditName(rawName);
+
+    const panelDoc = await addPannel.findOne({ _id: panelObjectId, ...scopeFilter });
+    if (!panelDoc) {
+        throw new ApiError(404, "Panel not found");
+    }
+
+    const previousName = panelDoc.name || "";
+    if (previousName === name) {
+        return res.status(200).json({ success: true, message: "No change.", panelId: String(panelDoc._id), previousName, name });
+    }
+
+    const duplicate = await addPannel.exists({
+        ...scopeFilter,
+        _id: { $ne: panelDoc._id },
+        name: { $regex: `^${escapeReportEditRegex(name)}$`, $options: "i" },
+    });
+    if (duplicate) {
+        throw new ApiError(409, `A panel named "${name}" already exists`);
+    }
+
+    panelDoc.name = name;
+    try {
+        await panelDoc.save();
+    } catch (error) {
+        if (error?.code === 11000) {
+            throw new ApiError(409, `A panel named "${name}" already exists`);
+        }
+        throw error;
+    }
+
+    return res.status(200).json({
+        success: true,
+        message: "Panel name updated.",
+        panelId: String(panelDoc._id),
+        previousName,
+        name,
+    });
+});
+
+const changeCategoryFromReport = asyncHandler(async (req, res) => {
+    const { kind, id, categoryId } = req.body || {};
+    const { tid, filter: scopeFilter } = resolveTestReorderScopeFilter(req);
+    const targetObjectId = requireReportEditObjectId(id, "id");
+    const categoryObjectId = requireReportEditObjectId(categoryId, "categoryId");
+
+    const Model = kind === "panel" ? addPannel : kind === "test" ? testSchema : null;
+    if (!Model) {
+        throw new ApiError(400, "kind must be 'test' or 'panel'");
+    }
+
+    const categoryDoc = await categorydb
+        .findOne({ _id: categoryObjectId, ...resolveReportCategoryScope(req) })
+        .select("_id category orderId")
+        .lean();
+    if (!categoryDoc) {
+        throw new ApiError(404, "Category not found");
+    }
+
+    const ownerId = req.user?.role === "staff" ? req.user?.parentUser : req.user?._id;
+    const snapshot = await resolveCategoryForScope({
+        categoryInput: String(categoryDoc._id),
+        tenantId: tid,
+        createdBy: tid ? null : ownerId,
+    });
+
+    const result = await Model.updateOne(
+        { _id: targetObjectId, ...scopeFilter },
+        { $set: { category: snapshot } }
+    );
+    if (!result?.matchedCount) {
+        throw new ApiError(404, kind === "panel" ? "Panel not found" : "Test not found");
+    }
+
+    return res.status(200).json({
+        success: true,
+        message: "Category updated.",
+        category: {
+            _id: String(categoryDoc._id),
+            category: cleanReportEditName(snapshot?.category || categoryDoc.category),
+            orderId: Number.isFinite(Number(snapshot?.orderId ?? categoryDoc.orderId))
+                ? Number(snapshot?.orderId ?? categoryDoc.orderId)
+                : 9999,
+        },
     });
 });
 
@@ -2277,22 +2603,19 @@ const executeCatalogAssignment = async ({ req, tenant, session = null }) => {
     const categoryIds = normalizeObjectIdArray(req.body.categoryIds);
     const unitIds = normalizeObjectIdArray(req.body.unitIds);
     const sampleTypeIds = normalizeObjectIdArray(req.body.sampleTypeIds);
+    // Overwrite (re-sync): every selected item the target already has is
+    // overwritten IN PLACE from the source (its _id and parameter ids are kept,
+    // so bookings, reports and formulas stay linked); missing items are added.
+    // Items that exist only on the target are never touched.
     const overwriteExisting = req.body.overwriteExisting === true;
+    const keepTargetPrices = overwriteExisting && req.body.keepTargetPrices === true;
 
     const sessionOpt = session ? { session } : {};
+    const bulkOpt = session ? { session, ordered: true } : { ordered: true };
     const tenantInSessionQuery = Tenant.findById(franchiseeId);
     if (session) tenantInSessionQuery.session(session);
     const tenantInSession = await tenantInSessionQuery;
     const createdBy = tenantInSession?.adminDetails?.userId || tenant.adminDetails.userId;
-
-    if (overwriteExisting === true) {
-        await categorydb.deleteMany({ tenantId: franchiseeId, purchasedFromBaseCategory: true }, sessionOpt);
-        await unitdb.deleteMany({ tenantId: franchiseeId, purchasedFromBaseUnit: true }, sessionOpt);
-        await sampleSchema.deleteMany({ tenantId: franchiseeId, purchasedFromBaseSample: true }, sessionOpt);
-        await testSchema.deleteMany({ tenantId: franchiseeId, purchasedFromBaseTest: true }, sessionOpt);
-        await addPannel.deleteMany({ tenantId: franchiseeId, purchasedFromBasePanel: true }, sessionOpt);
-        await Package.deleteMany({ tenantId: franchiseeId, purchasedFromBasePackage: true }, sessionOpt);
-    }
 
     const assignedCounts = {
         tests: 0,
@@ -2303,6 +2626,16 @@ const executeCatalogAssignment = async ({ req, tenant, session = null }) => {
         sampleTypes: 0,
         formulas: 0,
     };
+    // existing target items overwritten from the source (overwrite mode only)
+    const updatedCounts = {
+        tests: 0,
+        panels: 0,
+        packages: 0,
+        categories: 0,
+        units: 0,
+        sampleTypes: 0,
+    };
+    const priceProtected = (kind) => (keepTargetPrices ? PRICE_FIELDS[kind] : []);
     const sourceFormulaScopeId = resolveFormulaScopeId(req.user);
 
     const hasCategoryWork = Boolean(categoryIds.length + testIds.length + panelIds.length);
@@ -2326,6 +2659,35 @@ const executeCatalogAssignment = async ({ req, tenant, session = null }) => {
     ]);
 
     const categoryResolver = buildCategoryResolver(tenantCategoryDocs);
+
+    // Ids that really belong to the target (the *IdByName maps below also hold
+    // source ids while a batch is being de-duplicated).
+    const targetTestIdSet = new Set(tenantTestDocs.map((doc) => String(doc._id)));
+    const targetPanelIdSet = new Set(tenantPanelDocs.map((doc) => String(doc._id)));
+    const targetPackageIdSet = new Set(tenantPackageDocs.map((doc) => String(doc._id)));
+
+    // Finds the target's copy of a source item: by origin id, then by name.
+    const buildTargetIndex = (docs, nameField, originalField) => {
+        const byOriginal = new Map();
+        const byName = new Map();
+        for (const doc of docs) {
+            const originalId = toIdString(doc[originalField]);
+            if (originalId && !byOriginal.has(originalId)) byOriginal.set(originalId, doc);
+            const name = doc[nameField] == null ? "" : String(doc[nameField]).trim();
+            if (name && !byName.has(name)) byName.set(name, doc);
+        }
+        return {
+            byName,
+            find(sourceDoc) {
+                return (
+                    byOriginal.get(String(sourceDoc._id)) ||
+                    byOriginal.get(toIdString(sourceDoc[originalField])) ||
+                    byName.get(String(sourceDoc[nameField] ?? "").trim()) ||
+                    null
+                );
+            },
+        };
+    };
 
     const assignedCategoryOriginalIds = new Set(
         tenantCategoryDocs.map((c) => toIdString(c.originalCategoryId)).filter(Boolean)
@@ -2398,6 +2760,10 @@ const executeCatalogAssignment = async ({ req, tenant, session = null }) => {
             ]
         });
 
+        const targetCategoryIndex = buildTargetIndex(tenantCategoryDocs, "category", "originalCategoryId");
+        const categoryOverwrites = [];
+        const overwrittenCategoryIds = new Set();
+
         const newCategories = [];
         for (const cat of candidateCategories) {
             const catName = String(cat.category || "").trim();
@@ -2408,10 +2774,40 @@ const executeCatalogAssignment = async ({ req, tenant, session = null }) => {
                 (origRef && assignedCategoryOriginalIds.has(origRef)) ||
                 assignedCategoryNames.has(catName)
             ) {
+                const targetCategory = overwriteExisting ? targetCategoryIndex.find(cat) : null;
+                if (targetCategory && !overwrittenCategoryIds.has(String(targetCategory._id))) {
+                    overwrittenCategoryIds.add(String(targetCategory._id));
+                    categoryOverwrites.push({ source: cat, target: targetCategory });
+                }
                 continue;
             }
             assignedCategoryNames.add(catName);
             newCategories.push(cat);
+        }
+
+        if (categoryOverwrites.length > 0) {
+            const ops = categoryOverwrites.map(({ source, target }) => {
+                const { _id, ...rest } = source;
+                const sourceName = String(source.category || "").trim();
+                const holder = targetCategoryIndex.byName.get(sourceName);
+                // a rename at the source must not collide with another target category
+                const keepName = holder && String(holder._id) !== String(target._id);
+                const set = buildOverwriteSet(
+                    {
+                        ...rest,
+                        isBaseCategory: false,
+                        purchasedFromBaseCategory: true,
+                        originalCategoryId: source.originalCategoryId || source._id,
+                    },
+                    { extraProtected: ["orderId", ...(keepName ? ["category"] : [])] }
+                );
+                // the resolver holds this same object: tests/panels copied below embed the new data
+                Object.assign(target, set);
+                categoryResolver.register(target);
+                return { updateOne: { filter: { _id: target._id, tenantId: franchiseeId }, update: { $set: set } } };
+            });
+            await categorydb.bulkWrite(ops, bulkOpt);
+            updatedCounts.categories = ops.length;
         }
 
         if (newCategories.length > 0) {
@@ -2464,6 +2860,10 @@ const executeCatalogAssignment = async ({ req, tenant, session = null }) => {
             ]
         });
 
+        const targetUnitIndex = buildTargetIndex(tenantUnitDocs, "unit", "originalUnitId");
+        const unitOverwrites = [];
+        const overwrittenUnitIds = new Set();
+
         const newUnits = [];
         for (const unit of candidateUnits) {
             const unitLabel = String(unit.unit || "").trim();
@@ -2474,10 +2874,35 @@ const executeCatalogAssignment = async ({ req, tenant, session = null }) => {
                 (origRef && assignedUnitOriginalIds.has(origRef)) ||
                 assignedUnitNames.has(unitLabel)
             ) {
+                const targetUnit = overwriteExisting ? targetUnitIndex.find(unit) : null;
+                if (targetUnit && !overwrittenUnitIds.has(String(targetUnit._id))) {
+                    overwrittenUnitIds.add(String(targetUnit._id));
+                    unitOverwrites.push({ source: unit, target: targetUnit });
+                }
                 continue;
             }
             assignedUnitNames.add(unitLabel);
             newUnits.push(unit);
+        }
+
+        if (unitOverwrites.length > 0) {
+            const ops = unitOverwrites.map(({ source, target }) => {
+                const { _id, ...rest } = source;
+                const holder = targetUnitIndex.byName.get(String(source.unit || "").trim());
+                const keepName = holder && String(holder._id) !== String(target._id);
+                const set = buildOverwriteSet(
+                    {
+                        ...rest,
+                        isBaseUnit: false,
+                        purchasedFromBaseUnit: true,
+                        originalUnitId: source.originalUnitId || source._id,
+                    },
+                    { extraProtected: keepName ? ["unit"] : [] }
+                );
+                return { updateOne: { filter: { _id: target._id, tenantId: franchiseeId }, update: { $set: set } } };
+            });
+            await unitdb.bulkWrite(ops, bulkOpt);
+            updatedCounts.units = ops.length;
         }
 
         if (newUnits.length > 0) {
@@ -2517,6 +2942,10 @@ const executeCatalogAssignment = async ({ req, tenant, session = null }) => {
             ]
         });
 
+        const targetSampleIndex = buildTargetIndex(tenantSampleDocs, "Name", "originalSampleId");
+        const sampleOverwrites = [];
+        const overwrittenSampleIds = new Set();
+
         const newSamples = [];
         for (const sample of candidateSamples) {
             const sampleName = String(sample.Name || "").trim();
@@ -2527,10 +2956,35 @@ const executeCatalogAssignment = async ({ req, tenant, session = null }) => {
                 (origRef && assignedSampleOriginalIds.has(origRef)) ||
                 assignedSampleNames.has(sampleName)
             ) {
+                const targetSample = overwriteExisting ? targetSampleIndex.find(sample) : null;
+                if (targetSample && !overwrittenSampleIds.has(String(targetSample._id))) {
+                    overwrittenSampleIds.add(String(targetSample._id));
+                    sampleOverwrites.push({ source: sample, target: targetSample });
+                }
                 continue;
             }
             assignedSampleNames.add(sampleName);
             newSamples.push(sample);
+        }
+
+        if (sampleOverwrites.length > 0) {
+            const ops = sampleOverwrites.map(({ source, target }) => {
+                const { _id, ...rest } = source;
+                const holder = targetSampleIndex.byName.get(String(source.Name || "").trim());
+                const keepName = holder && String(holder._id) !== String(target._id);
+                const set = buildOverwriteSet(
+                    {
+                        ...rest,
+                        isBaseSample: false,
+                        purchasedFromBaseSample: true,
+                        originalSampleId: source.originalSampleId || source._id,
+                    },
+                    { extraProtected: keepName ? ["Name"] : [] }
+                );
+                return { updateOne: { filter: { _id: target._id, tenantId: franchiseeId }, update: { $set: set } } };
+            });
+            await sampleSchema.bulkWrite(ops, bulkOpt);
+            updatedCounts.sampleTypes = ops.length;
         }
 
         if (newSamples.length > 0) {
@@ -2572,139 +3026,169 @@ const executeCatalogAssignment = async ({ req, tenant, session = null }) => {
         });
 
         const newTests = [];
+        const testOverwrites = []; // { source, targetId } — target already has this test
+        const overwrittenTestTargets = new Set();
         for (const test of candidateTests) {
             const testName = test.Name == null ? "" : String(test.Name);
             if (!testName.trim()) continue;
             const origRef = toIdString(test.originalTestId);
-            if (
-                testIdByOriginalId.has(String(test._id)) ||
-                (origRef && testIdByOriginalId.has(origRef)) ||
-                testIdByName.has(testName)
-            ) {
+            const matchedId =
+                testIdByOriginalId.get(String(test._id)) ||
+                (origRef ? testIdByOriginalId.get(origRef) : null) ||
+                testIdByName.get(testName);
+            if (matchedId) {
+                const targetKey = String(matchedId);
+                if (overwriteExisting && targetTestIdSet.has(targetKey) && !overwrittenTestTargets.has(targetKey)) {
+                    overwrittenTestTargets.add(targetKey);
+                    testOverwrites.push({ source: test, targetId: matchedId });
+                }
                 continue;
             }
             testIdByName.set(testName, test._id);
             newTests.push(test);
         }
 
-        if (newTests.length > 0) {
-            const copiedTests = [];
-            const sourceTestTenantIds = new Set();
+        const sourceTestTenantIds = new Set();
+        // Same shape for a new copy and for an overwrite of the target's copy.
+        const buildTestFields = (test) => {
+            const { _id, __v, ...rest } = test;
+            if (test.tenantId) sourceTestTenantIds.add(toIdString(test.tenantId));
 
-            for (const test of newTests) {
-                const { _id, __v, ...rest } = test;
-                if (test.tenantId) sourceTestTenantIds.add(toIdString(test.tenantId));
-
-                const newCategory = categoryResolver.resolve(test.category);
-                const copiedParameters = normalizeParameterPayload(
-                    (Array.isArray(rest.parameters) ? rest.parameters : []).map((parameter) => ({
-                        ...parameter,
-                        originalParameterId: toIdString(parameter?.originalParameterId) || toIdString(parameter?._id) || null,
-                    }))
-                );
-
-                const safePrice = Number.isFinite(Number(rest.Price)) ? Number(rest.Price) : 0;
-                const safeFinalPrice = Number.isFinite(Number(rest.final_price)) ? Number(rest.final_price) : safePrice;
-                const safeSampleType = String(rest.sampleType || "").trim() || "Blood";
-                const resolvedOriginalTestId = test.originalTestId || test._id;
-
-                if (test.createdByRole === "superAdmin") {
-                    copiedTests.push({
-                        ...rest,
-                        _id: new mongoose.Types.ObjectId(),
-                        createdBy,
-                        category: newCategory,
-                        parameters: copiedParameters,
-                        Price: safePrice,
-                        final_price: safeFinalPrice,
-                        sampleType: safeSampleType,
-                        tenantId: franchiseeId,
-                        assignedPrices: [],
-                        purchasedBy: [],
-                        isBaseTest: false,
-                        purchasedFromBaseTest: true,
-                        originalTestId: resolvedOriginalTestId,
-                        createdAt: new Date(),
-                        updatedAt: new Date()
-                    });
-                } else {
-                    copiedTests.push({
-                        ...rest,
-                        _id: new mongoose.Types.ObjectId(),
-                        createdBy,
-                        createdByRole: "admin",
-                        category: newCategory,
-                        parameters: copiedParameters,
-                        Price: safePrice,
-                        final_price: safeFinalPrice,
-                        sampleType: safeSampleType,
-                        tenantId: franchiseeId,
-                        assignedPrices: [],
-                        purchasePrice: [],
-                        purchasedBy: [],
-                        isBaseTest: true,
-                        purchasedFromBaseTest: false,
-                        originalTestId: resolvedOriginalTestId,
-                        createdAt: new Date(),
-                        updatedAt: new Date()
-                    });
-                }
+            const copiedParameters = normalizeParameterPayload(
+                (Array.isArray(rest.parameters) ? rest.parameters : []).map((parameter) => ({
+                    ...parameter,
+                    originalParameterId: toIdString(parameter?.originalParameterId) || toIdString(parameter?._id) || null,
+                }))
+            );
+            const safePrice = Number.isFinite(Number(rest.Price)) ? Number(rest.Price) : 0;
+            const safeFinalPrice = Number.isFinite(Number(rest.final_price)) ? Number(rest.final_price) : safePrice;
+            const common = {
+                ...rest,
+                createdBy,
+                category: categoryResolver.resolve(test.category),
+                parameters: copiedParameters,
+                Price: safePrice,
+                final_price: safeFinalPrice,
+                sampleType: String(rest.sampleType || "").trim() || "Blood",
+                tenantId: franchiseeId,
+                assignedPrices: [],
+                purchasedBy: [],
+                originalTestId: test.originalTestId || test._id,
+            };
+            if (test.createdByRole === "superAdmin") {
+                return { ...common, isBaseTest: false, purchasedFromBaseTest: true };
             }
+            return {
+                ...common,
+                createdByRole: "admin",
+                purchasePrice: [],
+                isBaseTest: true,
+                purchasedFromBaseTest: false,
+            };
+        };
 
-            if (copiedTests.length > 0) {
-                await testSchema.insertMany(copiedTests, sessionOpt);
-                assignedCounts.tests = copiedTests.length;
+        const copiedTests = newTests.map((test) => ({
+            ...buildTestFields(test),
+            _id: new mongoose.Types.ObjectId(),
+            createdAt: new Date(),
+            updatedAt: new Date(),
+        }));
 
-                copiedTests.forEach((copiedTest, idx) => {
-                    const sourceTest = newTests[idx];
-                    if (sourceTest?._id) {
-                        testIdByOriginalId.set(String(sourceTest._id), copiedTest._id);
-                    }
-                    const copiedOriginalId = toIdString(copiedTest.originalTestId);
-                    if (copiedOriginalId && !testIdByOriginalId.has(copiedOriginalId)) {
-                        testIdByOriginalId.set(copiedOriginalId, copiedTest._id);
-                    }
-                    testIdByName.set(String(copiedTest.Name), copiedTest._id);
-                });
+        if (copiedTests.length > 0) {
+            await testSchema.insertMany(copiedTests, sessionOpt);
+            assignedCounts.tests = copiedTests.length;
 
-                const sourceTestIds = [...new Set(newTests.map((t) => String(t._id)))];
-                if (sourceTestIds.length > 0) {
-                    const purchaseDate = new Date();
-                    await testSchema.updateMany(
-                        { _id: { $in: sourceTestIds }, "purchasedBy.tenantId": { $ne: franchiseeId } },
-                        {
-                            $push: {
-                                purchasedBy: {
-                                    tenantId: franchiseeId,
-                                    purchasePrice: 1,
-                                    purchaseDate
-                                }
+            copiedTests.forEach((copiedTest, idx) => {
+                const sourceTest = newTests[idx];
+                if (sourceTest?._id) {
+                    testIdByOriginalId.set(String(sourceTest._id), copiedTest._id);
+                }
+                const copiedOriginalId = toIdString(copiedTest.originalTestId);
+                if (copiedOriginalId && !testIdByOriginalId.has(copiedOriginalId)) {
+                    testIdByOriginalId.set(copiedOriginalId, copiedTest._id);
+                }
+                testIdByName.set(String(copiedTest.Name), copiedTest._id);
+            });
+
+            const sourceTestIds = [...new Set(newTests.map((t) => String(t._id)))];
+            if (sourceTestIds.length > 0) {
+                const purchaseDate = new Date();
+                await testSchema.updateMany(
+                    { _id: { $in: sourceTestIds }, "purchasedBy.tenantId": { $ne: franchiseeId } },
+                    {
+                        $push: {
+                            purchasedBy: {
+                                tenantId: franchiseeId,
+                                purchasePrice: 1,
+                                purchaseDate
                             }
-                        },
-                        sessionOpt
-                    );
-                }
-
-                const relevantMasterKeys = copiedTests.flatMap((test) =>
-                    (test.parameters || []).map((parameter) => String(parameter?.masterParameterKey || "").trim())
+                        }
+                    },
+                    sessionOpt
                 );
-                const sourceParameterEntries = newTests.flatMap((test) =>
-                    (test.parameters || []).map((parameter) => ({
-                        parameterId: parameter?._id,
-                        masterParameterKey: parameter?.masterParameterKey,
-                        label: buildParameterLabel(test.Name, parameter?.Para_name || test.Name || "Parameter"),
-                    }))
-                );
-                assignedCounts.formulas = await copyScopedFormulasToTenant({
-                    session,
-                    sourceScopeId: sourceFormulaScopeId,
-                    sourceScopeIds: [sourceAdminId, ...sourceTestTenantIds, sourceFormulaScopeId],
-                    targetTenantId: franchiseeId,
-                    createdBy,
-                    relevantMasterKeys,
-                    sourceParameterEntries,
-                });
             }
+        }
+
+        // Overwrite in place: target _id and the target's parameter ids are kept.
+        const overwrittenTests = [];
+        if (testOverwrites.length > 0) {
+            const targetDocs = await runFind(
+                testSchema,
+                { _id: { $in: testOverwrites.map((o) => o.targetId) }, tenantId: franchiseeId },
+                "_id Name parameters"
+            );
+            const targetById = new Map(targetDocs.map((doc) => [String(doc._id), doc]));
+            const ops = [];
+            for (const { source, targetId } of testOverwrites) {
+                const target = targetById.get(String(targetId));
+                if (!target) continue;
+                const fields = buildTestFields(source);
+                fields.parameters = remapParametersToTarget(fields.parameters, target.parameters);
+                // a rename at the source must not collide with another target test
+                const nameHolder = testIdByName.get(String(fields.Name));
+                const keepName =
+                    nameHolder && targetTestIdSet.has(String(nameHolder)) && String(nameHolder) !== String(target._id);
+                const set = buildOverwriteSet(fields, {
+                    extraProtected: ["order", ...priceProtected("test"), ...(keepName ? ["Name"] : [])],
+                });
+                ops.push({ updateOne: { filter: { _id: target._id, tenantId: franchiseeId }, update: { $set: set } } });
+                overwrittenTests.push({ source, parameters: fields.parameters });
+                // panels / packages in this batch map the source test to this target test
+                testIdByOriginalId.set(String(source._id), target._id);
+            }
+            if (ops.length > 0) {
+                await testSchema.bulkWrite(ops, bulkOpt);
+                updatedCounts.tests = ops.length;
+            }
+        }
+
+        // Formulas for new AND overwritten tests (formula copy is an upsert).
+        if (copiedTests.length > 0 || overwrittenTests.length > 0) {
+            const masterKeysOf = (parameters) =>
+                (parameters || []).map((parameter) => String(parameter?.masterParameterKey || "").trim());
+            const relevantMasterKeys = [
+                ...copiedTests.flatMap((test) => masterKeysOf(test.parameters)),
+                ...overwrittenTests.flatMap((entry) => [
+                    ...masterKeysOf(entry.parameters),
+                    ...masterKeysOf(entry.source.parameters),
+                ]),
+            ];
+            const sourceParameterEntries = [...newTests, ...overwrittenTests.map((entry) => entry.source)].flatMap((test) =>
+                (test.parameters || []).map((parameter) => ({
+                    parameterId: parameter?._id,
+                    masterParameterKey: parameter?.masterParameterKey,
+                    label: buildParameterLabel(test.Name, parameter?.Para_name || test.Name || "Parameter"),
+                }))
+            );
+            assignedCounts.formulas = await copyScopedFormulasToTenant({
+                session,
+                sourceScopeId: sourceFormulaScopeId,
+                sourceScopeIds: [sourceAdminId, ...sourceTestTenantIds, sourceFormulaScopeId],
+                targetTenantId: franchiseeId,
+                createdBy,
+                relevantMasterKeys,
+                sourceParameterEntries,
+            });
         }
     }
 
@@ -2720,24 +3204,32 @@ const executeCatalogAssignment = async ({ req, tenant, session = null }) => {
         });
 
         const newPanels = [];
+        const panelOverwrites = []; // { source, targetId } — target already has this panel
+        const overwrittenPanelTargets = new Set();
         for (const panel of candidatePanels) {
             const panelName = panel.name == null ? "" : String(panel.name);
             if (!panelName.trim()) continue;
             const origRef = toIdString(panel.originalPanelId);
-            if (
-                panelIdByOriginalId.has(String(panel._id)) ||
-                (origRef && panelIdByOriginalId.has(origRef)) ||
-                panelIdByName.has(panelName)
-            ) {
+            const matchedId =
+                panelIdByOriginalId.get(String(panel._id)) ||
+                (origRef ? panelIdByOriginalId.get(origRef) : null) ||
+                panelIdByName.get(panelName);
+            if (matchedId) {
+                const targetKey = String(matchedId);
+                if (overwriteExisting && targetPanelIdSet.has(targetKey) && !overwrittenPanelTargets.has(targetKey)) {
+                    overwrittenPanelTargets.add(targetKey);
+                    panelOverwrites.push({ source: panel, targetId: matchedId });
+                }
                 continue;
             }
             panelIdByName.set(panelName, panel._id);
             newPanels.push(panel);
         }
 
-        if (newPanels.length > 0) {
+        const panelsToBuild = [...newPanels, ...panelOverwrites.map((entry) => entry.source)];
+        if (panelsToBuild.length > 0) {
             const unresolvedSrcTestIds = [];
-            for (const panel of newPanels) {
+            for (const panel of panelsToBuild) {
                 for (const srcId of Array.isArray(panel.testsId) ? panel.testsId : []) {
                     const idStr = toIdString(srcId);
                     if (idStr && !testIdByOriginalId.has(idStr)) {
@@ -2773,62 +3265,40 @@ const executeCatalogAssignment = async ({ req, tenant, session = null }) => {
                 return found || null;
             };
 
-            const copiedPanels = [];
-            for (const panel of newPanels) {
+            // Same shape for a new copy and for an overwrite of the target's copy.
+            const buildPanelFields = (panel) => {
                 const { _id, __v, ...rest } = panel;
-                const newCategory = categoryResolver.resolve(panel.category);
-
                 const mappedTestIds = [];
                 const testsNames = Array.isArray(panel.tests) ? panel.tests : [];
                 const testsIdArr = Array.isArray(panel.testsId) ? panel.testsId : [];
-
                 for (let idx = 0; idx < testsIdArr.length; idx++) {
                     const foundTestId = resolveTargetTestId(testsIdArr[idx], testsNames[idx] || null);
                     if (foundTestId) mappedTestIds.push(foundTestId);
                 }
 
-                const resolvedOriginalPanelId = panel.originalPanelId || panel._id;
-                const safeSampleTypes = Array.isArray(rest.sample_types)
-                    ? rest.sample_types.filter(Boolean)
-                    : [];
-
+                const common = {
+                    ...rest,
+                    createdBy,
+                    category: categoryResolver.resolve(panel.category),
+                    tenantId: franchiseeId,
+                    originalPanelId: panel.originalPanelId || panel._id,
+                    assignedPrices: [],
+                    purchasedBy: [],
+                    sample_types: Array.isArray(rest.sample_types) ? rest.sample_types.filter(Boolean) : [],
+                    testsId: mappedTestIds,
+                };
                 if (panel.createdByRole === "superAdmin") {
-                    copiedPanels.push({
-                        ...rest,
-                        _id: new mongoose.Types.ObjectId(),
-                        createdBy,
-                        category: newCategory,
-                        tenantId: franchiseeId,
-                        isBasePanel: false,
-                        purchasedFromBasePanel: true,
-                        originalPanelId: resolvedOriginalPanelId,
-                        assignedPrices: [],
-                        purchasedBy: [],
-                        sample_types: safeSampleTypes,
-                        testsId: mappedTestIds,
-                        createdAt: new Date(),
-                        updatedAt: new Date()
-                    });
-                } else {
-                    copiedPanels.push({
-                        ...rest,
-                        _id: new mongoose.Types.ObjectId(),
-                        createdBy,
-                        createdByRole: "admin",
-                        category: newCategory,
-                        tenantId: franchiseeId,
-                        isBasePanel: true,
-                        purchasedFromBasePanel: false,
-                        purchasedBy: [],
-                        originalPanelId: resolvedOriginalPanelId,
-                        assignedPrices: [],
-                        sample_types: safeSampleTypes,
-                        testsId: mappedTestIds,
-                        createdAt: new Date(),
-                        updatedAt: new Date()
-                    });
+                    return { ...common, isBasePanel: false, purchasedFromBasePanel: true };
                 }
-            }
+                return { ...common, createdByRole: "admin", isBasePanel: true, purchasedFromBasePanel: false };
+            };
+
+            const copiedPanels = newPanels.map((panel) => ({
+                ...buildPanelFields(panel),
+                _id: new mongoose.Types.ObjectId(),
+                createdAt: new Date(),
+                updatedAt: new Date(),
+            }));
 
             if (copiedPanels.length > 0) {
                 await addPannel.insertMany(copiedPanels, sessionOpt);
@@ -2864,6 +3334,24 @@ const executeCatalogAssignment = async ({ req, tenant, session = null }) => {
                     );
                 }
             }
+
+            // Overwrite in place: the panel keeps its _id, so bookings stay linked.
+            if (panelOverwrites.length > 0) {
+                const ops = panelOverwrites.map(({ source, targetId }) => {
+                    const fields = buildPanelFields(source);
+                    const nameHolder = panelIdByName.get(String(fields.name));
+                    const keepName =
+                        nameHolder && targetPanelIdSet.has(String(nameHolder)) && String(nameHolder) !== String(targetId);
+                    const set = buildOverwriteSet(fields, {
+                        extraProtected: ["order", ...priceProtected("panel"), ...(keepName ? ["name"] : [])],
+                    });
+                    // packages in this batch map the source panel to this target panel
+                    panelIdByOriginalId.set(String(source._id), targetId);
+                    return { updateOne: { filter: { _id: targetId, tenantId: franchiseeId }, update: { $set: set } } };
+                });
+                await addPannel.bulkWrite(ops, bulkOpt);
+                updatedCounts.panels = ops.length;
+            }
         }
     }
 
@@ -2879,25 +3367,33 @@ const executeCatalogAssignment = async ({ req, tenant, session = null }) => {
         });
 
         const newPackages = [];
+        const packageOverwrites = []; // { source, targetId } — target already has this package
+        const overwrittenPackageTargets = new Set();
         for (const pkg of candidatePackages) {
             const pkgName = pkg.packageName == null ? "" : String(pkg.packageName);
             if (!pkgName.trim()) continue;
             const origRef = toIdString(pkg.originalPackageId);
-            if (
-                packageIdByOriginalId.has(String(pkg._id)) ||
-                (origRef && packageIdByOriginalId.has(origRef)) ||
-                packageIdByName.has(pkgName)
-            ) {
+            const matchedId =
+                packageIdByOriginalId.get(String(pkg._id)) ||
+                (origRef ? packageIdByOriginalId.get(origRef) : null) ||
+                packageIdByName.get(pkgName);
+            if (matchedId) {
+                const targetKey = String(matchedId);
+                if (overwriteExisting && targetPackageIdSet.has(targetKey) && !overwrittenPackageTargets.has(targetKey)) {
+                    overwrittenPackageTargets.add(targetKey);
+                    packageOverwrites.push({ source: pkg, targetId: matchedId });
+                }
                 continue;
             }
             packageIdByName.set(pkgName, pkg._id);
             newPackages.push(pkg);
         }
 
-        if (newPackages.length > 0) {
+        const packagesToBuild = [...newPackages, ...packageOverwrites.map((entry) => entry.source)];
+        if (packagesToBuild.length > 0) {
             const unresolvedSrcTestIds = [];
             const unresolvedSrcPanelIds = [];
-            for (const pkg of newPackages) {
+            for (const pkg of packagesToBuild) {
                 for (const id of Array.isArray(pkg.testIds) ? pkg.testIds : []) {
                     const s = toIdString(id);
                     if (s && !testIdByOriginalId.has(s)) unresolvedSrcTestIds.push(s);
@@ -2920,8 +3416,8 @@ const executeCatalogAssignment = async ({ req, tenant, session = null }) => {
             const sourceTestFallbackMap = new Map(srcTestDocs.map((d) => [String(d._id), d]));
             const sourcePanelFallbackMap = new Map(srcPanelDocs.map((d) => [String(d._id), d]));
 
-            const copiedPackages = [];
-            for (const pkg of newPackages) {
+            // Same shape for a new copy and for an overwrite of the target's copy.
+            const buildPackageFields = (pkg) => {
                 const { _id, __v, ...rest } = pkg;
 
                 const mappedTestIds = [];
@@ -2962,52 +3458,31 @@ const executeCatalogAssignment = async ({ req, tenant, session = null }) => {
                     if (foundPanelId) mappedPanelIds.push(foundPanelId);
                 }
 
-                const resolvedOriginalPackageId = pkg.originalPackageId || pkg._id;
-                const safeGender = ["male", "female", "Both"].includes(rest.packageGender) ? rest.packageGender : "Both";
-                const safePackageFee = String(rest.packageFee ?? rest.final_price ?? "0");
-                const safeFinalPrice = String(rest.final_price ?? rest.packageFee ?? "0");
-
+                const common = {
+                    ...rest,
+                    createdBy,
+                    tenantId: franchiseeId,
+                    packageGender: ["male", "female", "Both"].includes(rest.packageGender) ? rest.packageGender : "Both",
+                    packageFee: String(rest.packageFee ?? rest.final_price ?? "0"),
+                    final_price: String(rest.final_price ?? rest.packageFee ?? "0"),
+                    assignedPrices: [],
+                    purchasedBy: [],
+                    originalPackageId: pkg.originalPackageId || pkg._id,
+                    testIds: mappedTestIds,
+                    pannelIds: mappedPanelIds,
+                };
                 if (pkg.createdByRole === "superAdmin") {
-                    copiedPackages.push({
-                        ...rest,
-                        _id: new mongoose.Types.ObjectId(),
-                        createdBy,
-                        tenantId: franchiseeId,
-                        packageGender: safeGender,
-                        packageFee: safePackageFee,
-                        final_price: safeFinalPrice,
-                        isBasePackage: false,
-                        purchasedFromBasePackage: true,
-                        assignedPrices: [],
-                        purchasedBy: [],
-                        originalPackageId: resolvedOriginalPackageId,
-                        testIds: mappedTestIds,
-                        pannelIds: mappedPanelIds,
-                        createdAt: new Date(),
-                        updatedAt: new Date()
-                    });
-                } else {
-                    copiedPackages.push({
-                        ...rest,
-                        _id: new mongoose.Types.ObjectId(),
-                        createdBy,
-                        createdByRole: "admin",
-                        tenantId: franchiseeId,
-                        packageGender: safeGender,
-                        packageFee: safePackageFee,
-                        final_price: safeFinalPrice,
-                        isBasePackage: true,
-                        purchasedFromBasePackage: false,
-                        assignedPrices: [],
-                        purchasedBy: [],
-                        originalPackageId: resolvedOriginalPackageId,
-                        testIds: mappedTestIds,
-                        pannelIds: mappedPanelIds,
-                        createdAt: new Date(),
-                        updatedAt: new Date()
-                    });
+                    return { ...common, isBasePackage: false, purchasedFromBasePackage: true };
                 }
-            }
+                return { ...common, createdByRole: "admin", isBasePackage: true, purchasedFromBasePackage: false };
+            };
+
+            const copiedPackages = newPackages.map((pkg) => ({
+                ...buildPackageFields(pkg),
+                _id: new mongoose.Types.ObjectId(),
+                createdAt: new Date(),
+                updatedAt: new Date(),
+            }));
 
             if (copiedPackages.length > 0) {
                 await Package.insertMany(copiedPackages, sessionOpt);
@@ -3031,19 +3506,35 @@ const executeCatalogAssignment = async ({ req, tenant, session = null }) => {
                     );
                 }
             }
+
+            // Overwrite in place: the package keeps its _id, so bookings stay linked.
+            if (packageOverwrites.length > 0) {
+                const ops = packageOverwrites.map(({ source, targetId }) => {
+                    const fields = buildPackageFields(source);
+                    const nameHolder = packageIdByName.get(String(fields.packageName));
+                    const keepName =
+                        nameHolder && targetPackageIdSet.has(String(nameHolder)) && String(nameHolder) !== String(targetId);
+                    const set = buildOverwriteSet(fields, {
+                        extraProtected: ["order", ...priceProtected("package"), ...(keepName ? ["packageName"] : [])],
+                    });
+                    return { updateOne: { filter: { _id: targetId, tenantId: franchiseeId }, update: { $set: set } } };
+                });
+                await Package.bulkWrite(ops, bulkOpt);
+                updatedCounts.packages = ops.length;
+            }
         }
     }
 
     const skippedCounts = {
-        tests: Math.max(0, testIds.length - assignedCounts.tests),
-        panels: Math.max(0, panelIds.length - assignedCounts.panels),
-        packages: Math.max(0, packageIds.length - assignedCounts.packages),
-        categories: Math.max(0, categoryIds.length - assignedCounts.categories),
-        units: Math.max(0, unitIds.length - assignedCounts.units),
-        sampleTypes: Math.max(0, sampleTypeIds.length - assignedCounts.sampleTypes),
+        tests: Math.max(0, testIds.length - assignedCounts.tests - updatedCounts.tests),
+        panels: Math.max(0, panelIds.length - assignedCounts.panels - updatedCounts.panels),
+        packages: Math.max(0, packageIds.length - assignedCounts.packages - updatedCounts.packages),
+        categories: Math.max(0, categoryIds.length - assignedCounts.categories - updatedCounts.categories),
+        units: Math.max(0, unitIds.length - assignedCounts.units - updatedCounts.units),
+        sampleTypes: Math.max(0, sampleTypeIds.length - assignedCounts.sampleTypes - updatedCounts.sampleTypes),
     };
 
-    return { assignedCounts, skippedCounts };
+    return { assignedCounts, updatedCounts, skippedCounts };
 };
 
 const assignModelsToFranchisee = asyncHandler(async (req, res) => {
@@ -3080,13 +3571,44 @@ const assignModelsToFranchisee = asyncHandler(async (req, res) => {
             assignmentResult = await executeCatalogAssignment({ req, tenant, session: null });
         }
 
-        const { assignedCounts, skippedCounts } = assignmentResult;
+        const { assignedCounts, updatedCounts, skippedCounts } = assignmentResult;
+
+        // Result Values library (Enter Result picker): lab-wide, so it is copied
+        // in its own step from the source lab's library to the target lab's.
+        if (req.body?.copyResultValues === true) {
+            const sourceAdminId = req.body.sourceAdminId;
+            if (!sourceAdminId || !mongoose.isValidObjectId(String(sourceAdminId))) {
+                return res.status(400).json({ success: false, message: "Valid source admin is required to copy result values." });
+            }
+            if (String(sourceAdminId) === String(franchiseeId)) {
+                return res.status(400).json({ success: false, message: "Source and target admin cannot be the same." });
+            }
+            const [sourceScope, targetScope] = await Promise.all([
+                resolveResultValueScopeForTenant(sourceAdminId),
+                resolveResultValueScopeForTenant(franchiseeId),
+            ]);
+            const valuesResult = await copyResultValuesToTenant({
+                sourceScopeId: sourceScope.scopeId,
+                sourceUserId: sourceScope.adminUserId,
+                targetScopeId: targetScope.scopeId,
+                createdBy: targetScope.adminUserId || tenant.adminDetails.userId,
+                overwrite: req.body.overwriteExisting === true,
+            });
+            assignedCounts.resultValues = valuesResult.added;
+            updatedCounts.resultValues = valuesResult.updated;
+            skippedCounts.resultValues = valuesResult.unchanged;
+        }
+
         const totalAssigned = Object.values(assignedCounts).reduce((sum, count) => sum + count, 0);
+        const totalUpdated = Object.values(updatedCounts).reduce((sum, count) => sum + count, 0);
 
         return res.status(200).json({
             success: true,
-            message: `Successfully assigned ${totalAssigned} models without duplicates.`,
+            message: totalUpdated
+                ? `Assigned ${totalAssigned} new and overwrote ${totalUpdated} existing item(s).`
+                : `Successfully assigned ${totalAssigned} models without duplicates.`,
             assignedCounts,
+            updatedCounts,
             skippedCounts,
             details: {
                 skippedDuplicates: skippedCounts
@@ -3185,6 +3707,23 @@ const adminAssign = asyncHandler(async (req, res) => {
                 .lean(),
         ]);
 
+        // Result Values library of this lab (seeded with the built-in values on
+        // first read, exactly like the lab's own Result Values page).
+        let resultValues = [];
+        try {
+            const { scopeId, adminUserId } = await resolveResultValueScopeForTenant(adminId);
+            try {
+                await ensureDefaultTextValues(scopeId, adminUserId);
+            } catch (seedError) {
+                console.error("[adminAssign] result value seed skipped:", seedError?.message || seedError);
+            }
+            resultValues = await TestReferenceValue.find({ tenantId: scopeId })
+                .select("-_id valueName isAbnormal group isSystem")
+                .lean();
+        } catch (valuesError) {
+            console.error("[adminAssign] result values not loaded:", valuesError?.message || valuesError);
+        }
+
         return res.status(200).json({
             success: true,
             data: {
@@ -3194,6 +3733,7 @@ const adminAssign = asyncHandler(async (req, res) => {
                 categories: assignedCategories,
                 units: assignedUnits,
                 sampleTypes: assignedSampleTypes,
+                resultValues,
             }
         });
     } catch (error) {
@@ -3267,6 +3807,10 @@ export {
     updateTestOrdersuper,
     reorderTestsFromReport,
     reorderTestParametersFromReport,
+    listReportCategories,
+    renameTestFromReport,
+    renamePanelFromReport,
+    changeCategoryFromReport,
     updateTestInterpretation,
     getOneTest,
     addsample,

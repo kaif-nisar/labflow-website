@@ -66,6 +66,10 @@ import {
   updateTestOrder,
   reorderTestsFromReport,
   reorderTestParametersFromReport,
+  listReportCategories,
+  renameTestFromReport,
+  renamePanelFromReport,
+  changeCategoryFromReport,
   updateTestInterpretation,
   addUnit,
   getUnits,
@@ -356,7 +360,10 @@ import {
   listReferenceValues,
   createReferenceValue,
   updateReferenceValue,
-  deleteReferenceValue
+  deleteReferenceValue,
+  bulkUpdateReferenceValues,
+  restoreDefaultReferenceValues,
+  listReferenceValueGroups
 } from "../controllers/testReferenceValue.controller.js";
 import { verify } from "crypto";
 import { updateOrder } from "../controllers/order2.controller.js";
@@ -934,6 +941,11 @@ router.route("/editTestOrder").post(verifyJWT, updateTestOrder);
 // Lab Report inline drag-and-drop test & parameter reordering
 router.route("/reorder-tests-from-report").post(verifyJWT, reorderTestsFromReport);
 router.route("/reorder-test-parameters").post(verifyJWT, reorderTestParametersFromReport);
+// Inline edits from Enter Result / Lab Report
+router.route("/report-edit/categories").post(verifyJWT, listReportCategories);
+router.route("/report-edit/rename-test").post(verifyJWT, checkStaffPermission("canManageTest"), renameTestFromReport);
+router.route("/report-edit/rename-panel").post(verifyJWT, checkStaffPermission("canManageTest"), renamePanelFromReport);
+router.route("/report-edit/change-category").post(verifyJWT, checkStaffPermission("canManageTest"), changeCategoryFromReport);
 
 // // new booking controller
 router.route("/new-booking").post(upload.fields([
@@ -1170,6 +1182,16 @@ router
 router
   .route("/test-reference-values")
   .post(verifyJWT, createReferenceValue);
+// Result Values page (library management)
+router
+  .route("/test-reference-values/groups")
+  .get(verifyJWT, listReferenceValueGroups);
+router
+  .route("/test-reference-values/bulk")
+  .post(verifyJWT, checkStaffPermission("canManageTest"), bulkUpdateReferenceValues);
+router
+  .route("/test-reference-values/restore-defaults")
+  .post(verifyJWT, checkStaffPermission("canManageTest"), restoreDefaultReferenceValues);
 router
   .route("/test-reference-values/:id")
   .put(verifyJWT, updateReferenceValue)

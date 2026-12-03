@@ -1342,7 +1342,7 @@
                 }
                 for (const origin of candidateOrigins) {
                     try {
-                        const mod = await import(`${origin}/js/selectiveReportEngine.mjs?v=1`);
+                        const mod = await import(`${origin}/js/selectiveReportEngine.mjs?v=2`);
                         if (typeof mod?.filterReportBySelection === "function") {
                             cachedSelectiveMod = mod;
                             return mod;
@@ -1724,7 +1724,12 @@
             const mSec = new Set(initialManifest.selectedSectionKeys || []);
             const mPanels = new Set((initialManifest.selectedPanelNames || []).map(mod.normalizeSelText));
             const mLabels = new Set((initialManifest.selectedLabels || []).map(mod.normalizeSelText));
+            const keysOnly = initialManifest.matchBy === "keys";
             leafItems.forEach(({ sec, it }) => {
+                if (keysOnly) {
+                    if (mKeys.has(it.key)) selectedSet.add(it.key);
+                    return;
+                }
                 if (
                     mKeys.has(it.key) ||
                     mSec.has(sec.sectionKey) ||

@@ -1866,11 +1866,16 @@ async function loadfunction() {
         return false;
     }
 
+    // Fields that keep their own Enter / Arrow behaviour (inline rename, category
+    // picker, reference modal, template popup, text-value dropdown, rich editors).
+    const LR_OWN_KEYS_SELECTOR = ".lr-inline-edit, .lr-cat-select, #modal, .popup-overlay, .text-dropdown, .ck, .ck-editor";
+
     function isKeyboardNavigationField(element) {
         if (!(element instanceof HTMLElement)) return false;
         if (!element.matches("input, select")) return false;
         if (element.matches("textarea, [contenteditable='true']")) return false;
-        if (element.closest(".ck, .ck-editor, .text-dropdown")) return false;
+        if (element.closest(LR_OWN_KEYS_SELECTOR)) return false;
+        if (!element.closest("#lrApp")) return false;
         if (element.disabled || element.readOnly) return false;
 
         const fieldType = (element.getAttribute("type") || "").toLowerCase();
@@ -1885,25 +1890,82 @@ async function loadfunction() {
         return isKeyboardNavigationField(element);
     }
 
+    function isRenderedField(field) {
+        return Boolean(field && field.isConnected && field.getClientRects().length > 0);
+    }
+
+    /* ---- Scrolling -------------------------------------------------------
+       Keyboard navigation used a 600 ms JS animation per keystroke; quick
+       Enter presses queued animations that fought each other, so the page
+       caught up long after focus had moved. Navigation now scrolls instantly
+       and only when the focused row leaves a comfortable band. */
+    function getPageScrollContainer(element) {
+        let node = element?.parentElement || null;
+        while (node && node !== document.body && node !== document.documentElement) {
+            const overflowY = window.getComputedStyle(node).overflowY;
+            if (/(auto|scroll|overlay)/.test(overflowY) && node.scrollHeight > node.clientHeight + 1) {
+                return node;
+            }
+            node = node.parentElement;
+        }
+        return null;
+    }
+
+    function getVisibleBand(scroller) {
+        const box = scroller
+            ? scroller.getBoundingClientRect()
+            : { top: 0, bottom: window.innerHeight };
+        const topbarHeight = parseFloat(
+            window.getComputedStyle(document.documentElement).getPropertyValue("--lf-topbar-height")
+        ) || 64;
+        const actionBar = document.getElementById("lrActionBar");
+        const actionBarHeight = actionBar ? actionBar.getBoundingClientRect().height : 0;
+        const top = Math.max(box.top, scroller ? box.top : topbarHeight) + 12;
+        const bottom = Math.min(box.bottom, window.innerHeight) - actionBarHeight - 12;
+        return { top, bottom: Math.max(bottom, top + 80) };
+    }
+
+    function ensureElementVisible(element, { center = false, behavior = "auto" } = {}) {
+        if (!element || !element.isConnected) return;
+        const scroller = getPageScrollContainer(element);
+        const rect = element.getBoundingClientRect();
+        const band = getVisibleBand(scroller);
+        const bandHeight = band.bottom - band.top;
+        let delta = 0;
+
+        if (center) {
+            delta = (rect.top + rect.height / 2) - (band.top + bandHeight / 2);
+        } else if (rect.top < band.top + 24 || rect.bottom > band.top + bandHeight * 0.78) {
+            // Re-anchor the active row around 38% of the visible band so the next
+            // few rows stay visible while typing down the list.
+            delta = rect.top - (band.top + bandHeight * 0.38);
+        }
+
+        if (Math.abs(delta) < 2) return;
+        if (scroller) {
+            scroller.scrollBy({ top: delta, behavior });
+        } else {
+            window.scrollBy({ top: delta, behavior });
+        }
+    }
+
     function focusFieldWithCenteredScroll(field) {
         if (!field) return;
 
-        const scrollTarget = field.closest("tr") || field;
         field.focus({ preventScroll: true });
         if (typeof field.select === "function" && field.tagName === "INPUT") {
-            field.select();
+            try { field.select(); } catch { /* some input types do not support select() */ }
         }
-        smoothScrollTo(scrollTarget);
+        // The action bar is sticky and always visible; never scroll to it.
+        if (field.closest("#lrActionBar")) return;
+        ensureElementVisible(field.closest("tr") || field);
     }
 
     function focusNextManualField(currentField, direction = 1) {
+        const scope = document.getElementById("lrApp") || document;
         const navigationFields = Array.from(
-            document.querySelectorAll("input, select")
-        ).filter((field) => {
-            if (!isKeyboardNavigationField(field)) return false;
-            const style = window.getComputedStyle(field);
-            return style.display !== "none" && style.visibility !== "hidden";
-        });
+            scope.querySelectorAll("input, select")
+        ).filter((field) => isKeyboardNavigationField(field) && isRenderedField(field));
 
         const currentIndex = navigationFields.indexOf(currentField);
         if (currentIndex === -1) return false;
@@ -1928,12 +1990,10 @@ async function loadfunction() {
     }
 
     function getVisibleManualValueInputs() {
-        return Array.from(document.querySelectorAll(".value-input")).filter((input) => {
+        return Array.from(document.querySelectorAll("#tables-container .value-input")).filter((input) => {
             if (!(input instanceof HTMLElement)) return false;
             if (!isManualNavigationField(input)) return false;
-
-            const style = window.getComputedStyle(input);
-            return style.display !== "none" && style.visibility !== "hidden";
+            return isRenderedField(input);
         });
     }
 
@@ -2003,6 +2063,9 @@ async function loadfunction() {
     if (!booking || typeof booking !== "object") {
         booking = { bookingId: urlBookingValue || "", acceptedbarcode: [] };
     }
+    // Mongo _id of the booking, captured once (entered-value sync needs it even
+    // after the booking object is re-serialised for a save).
+    const bookingDbId = booking?._id || "";
     // for getting individual parameter lower and upper value
     const patient = { age: booking.year, gender: booking.gender };
     // ✅ Restore "Print Categories from new Page" checkbox from saved booking data
@@ -2025,7 +2088,7 @@ async function loadfunction() {
     const showRandomBtn = document.getElementById('randomresult');
 
     if (user.showRandomBtn) {
-        showRandomBtn.style.display = 'block';
+        showRandomBtn.style.display = 'inline-flex';
     } else {
         showRandomBtn.style.display = 'none';
     }
@@ -2237,8 +2300,160 @@ async function loadfunction() {
         return booking.collectedOn || formatDateTimeLocal(booking.date, booking.time);
     }
 
-    // Function to apply logic to each abnormal input field 
+    // Mirrors the H / L / abnormal result onto CSS hooks (flag chip colour,
+    // input tint) and refreshes the action-bar counters.
+    function syncResultFlagVisual(input) {
+        const row = input?.closest?.("tr");
+        const flagEl = row?.querySelector?.(".HighLow");
+        const flag = (flagEl?.textContent || "").trim().toUpperCase();
+        if (flagEl) {
+            if (flag === "H" || flag === "L") flagEl.dataset.flag = flag;
+            else delete flagEl.dataset.flag;
+        }
+        const hasValue = !isBlankOrDotOnlyValue(input.value);
+        input.classList.toggle("is-abnormal", hasValue && input.dataset.isAbnormal === "true");
+        input.classList.toggle("is-high", hasValue && flag === "H");
+        input.classList.toggle("is-low", hasValue && flag === "L");
+        scheduleEntryStats();
+    }
+
+    let entryStatsFrame = 0;
+    function scheduleEntryStats() {
+        if (entryStatsFrame) return;
+        entryStatsFrame = requestAnimationFrame(() => {
+            entryStatsFrame = 0;
+            updateEntryStats();
+        });
+    }
+
+    function updateEntryStats() {
+        const inputs = Array.from(document.querySelectorAll("#tables-container .value-input"));
+        let filled = 0;
+        let abnormal = 0;
+        inputs.forEach((input) => {
+            if (isBlankOrDotOnlyValue(input.value)) return;
+            filled += 1;
+            if (input.dataset.isAbnormal === "true") abnormal += 1;
+        });
+        const documentedRows = Array.from(document.querySelectorAll('#tables-container tr[data-row-role="documented-test"]'));
+        const documentedFilled = documentedRows.filter((row) => {
+            const uid = row.querySelector("[id^='editorContent-']")?.id?.replace("editorContent-", "");
+            return Boolean(uid && stripHtmlForStats(getEditorContentSafe(uid)));
+        }).length;
+        const total = inputs.length + documentedRows.length;
+        const done = filled + documentedFilled;
+
+        const filledEl = document.getElementById("lrStatFilled");
+        const abnormalEl = document.getElementById("lrStatAbnormal");
+        const abnormalWrap = document.getElementById("lrStatAbnormalWrap");
+        const bar = document.getElementById("lrProgressBar");
+        if (filledEl) filledEl.textContent = `${done}/${total}`;
+        if (abnormalEl) abnormalEl.textContent = String(abnormal);
+        if (abnormalWrap) abnormalWrap.classList.toggle("has-abnormal", abnormal > 0);
+        if (bar) bar.style.width = total ? `${Math.round((done / total) * 100)}%` : "0%";
+    }
+
+    function stripHtmlForStats(html) {
+        return String(html || "").replace(/<[^>]*>/g, "").replace(/&nbsp;/gi, " ").trim();
+    }
+
+    function getEditorContentSafe(uniqueTestId) {
+        try {
+            return typeof getEditorContent === "function" ? getEditorContent(uniqueTestId, { quiet: true }) : "";
+        } catch {
+            return "";
+        }
+    }
+
+    /* ---- Text-type (qualitative) result interpretation -------------------- */
+    const TEXT_NEGATIVE_FAMILY = new Set([
+        "negative", "nil", "absent", "not seen", "not detected", "non reactive", "nonreactive",
+        "no growth", "none", "not found", "none seen",
+    ]);
+    const TEXT_POSITIVE_FAMILY = new Set([
+        "positive", "present", "reactive", "weakly reactive", "detected", "seen",
+        "trace", "+", "++", "+++", "++++",
+    ]);
+
+    function normalizeTextResult(value) {
+        return String(value ?? "")
+            .toLowerCase()
+            .replace(/[‐-—_-]+/g, " ")
+            .replace(/\s+/g, " ")
+            .replace(/[.:]+$/, "")
+            .trim();
+    }
+
+    /**
+     * Decides whether a qualitative result is abnormal, most specific rule first:
+     *   1. numeric reference range ("0 - 5"): numbers / ranges ("2-4") / ">50"
+     *      are compared and get an H / L flag;
+     *   2. result equal to the printed reference (or one of its "/"-separated
+     *      options) is normal;
+     *   3. negative-type reference ("Negative", "Absent", "Nil"…): a negative
+     *      synonym is normal, a positive-type result is abnormal;
+     *   4. the value library's own normal / abnormal flag;
+     *   5. otherwise keep the flag chosen earlier (manual entry / saved result).
+     */
+    function evaluateTextResult(rawValue, rawReference, fallbackAbnormal = false) {
+        const value = String(rawValue ?? "").replace(/,/g, "").trim();
+        const reference = String(rawReference ?? "").replace(/,/g, "").trim();
+        const normal = { abnormal: false, flag: "" };
+
+        const refRange = reference.match(/(-?\d+(?:\.\d+)?)\s*(?:-|–|—|\bto\b)\s*(-?\d+(?:\.\d+)?)/i);
+        if (refRange) {
+            const low = parseFloat(refRange[1]);
+            const high = parseFloat(refRange[2]);
+            if (Number.isFinite(low) && Number.isFinite(high) && low <= high) {
+                const range = value.match(/^(\d+(?:\.\d+)?)\s*(?:-|–|—|to)\s*(\d+(?:\.\d+)?)(?:\s*\/?\s*[a-z]*)?$/i);
+                const single = value.match(/^(-?\d+(?:\.\d+)?)(?:\s*\/?\s*[a-z%]*)?$/i);
+                const above = value.match(/^>\s*(\d+(?:\.\d+)?)/);
+                const below = value.match(/^<\s*(\d+(?:\.\d+)?)/);
+                let vLow = NaN;
+                let vHigh = NaN;
+                if (range) {
+                    vLow = parseFloat(range[1]);
+                    vHigh = parseFloat(range[2]);
+                } else if (single) {
+                    vLow = vHigh = parseFloat(single[1]);
+                } else if (above) {
+                    vLow = vHigh = parseFloat(above[1]) + 1e-9;
+                } else if (below) {
+                    vLow = vHigh = parseFloat(below[1]) - 1e-9;
+                }
+                if (Number.isFinite(vHigh)) {
+                    if (vHigh > high) return { abnormal: true, flag: "H" };
+                    if (vLow < low) return { abnormal: true, flag: "L" };
+                    return normal;
+                }
+            }
+        }
+
+        const v = normalizeTextResult(value);
+        const r = normalizeTextResult(reference);
+        if (r) {
+            const refOptions = r.split(/\s*(?:\/|,|;|\bor\b)\s*/).filter(Boolean);
+            if (v === r || refOptions.includes(v)) return normal;
+            if (refOptions.length && refOptions.every((opt) => TEXT_NEGATIVE_FAMILY.has(opt))) {
+                if (TEXT_NEGATIVE_FAMILY.has(v)) return normal;
+                if (TEXT_POSITIVE_FAMILY.has(v)) return { abnormal: true, flag: "" };
+            }
+        }
+
+        const library = textDropdownState.cache.get(textKeyForInput()) || [];
+        const match = library.find((entry) => normalizeTextResult(entry.valueName) === v);
+        if (match) return { abnormal: Boolean(match.isAbnormal), flag: "" };
+
+        return { abnormal: Boolean(fallbackAbnormal), flag: "" };
+    }
+
     const processInput = (input) => {
+        processInputCore(input);
+        syncResultFlagVisual(input);
+    };
+
+    // Function to apply logic to each abnormal input field
+    const processInputCore = (input) => {
         const row = input.closest("tr"); // Get the row containing the input
         const highLowSpan = row?.querySelector?.(".HighLow"); // Get the span for L/H display
         const inputValue = (input.value || "").trim(); // Get the input value as a string and trim whitespace
@@ -2255,55 +2470,13 @@ async function loadfunction() {
                 input.dataset.isAbnormal = "false";
                 return;
             }
-            let isAbnormal = input.dataset.isAbnormal === "true";
-
-            const key = textKeyForInput();
-            const cached = textDropdownState.cache.get(key);
-            const matchedDropdown = cached?.find(
-                (entry) => (entry.valueName || "").toLowerCase() === inputValue.toLowerCase()
-            );
-            if (matchedDropdown) {
-                isAbnormal = !!matchedDropdown.isAbnormal;
-                input.dataset.isAbnormal = isAbnormal ? "true" : "false";
-                if (isAbnormal) {
-                    row.style.fontWeight = "bold";
-                    input.style.fontWeight = "bold";
-                }
-                return;
-            }
-
-            // Fallback: check if reference cell holds a simple numeric interval (e.g. "13.0 - 17.0")
-            const refText = (row?.querySelector?.(".reference")?.textContent || "").replace(/,/g, "").trim();
-            const cleanVal = inputValue.replace(/,/g, "").trim();
-            const parsedNum = /^-?\d+(?:\.\d+)?$/.test(cleanVal) ? parseFloat(cleanVal) : NaN;
-            const simpleRange = refText.match(/(-?\d+(?:\.\d+)?)\s*(?:-|–|—|\bto\b)\s*(-?\d+(?:\.\d+)?)/i);
-            if (!isNaN(parsedNum) && simpleRange) {
-                const low = parseFloat(simpleRange[1]);
-                const high = parseFloat(simpleRange[2]);
-                if (!isNaN(low) && !isNaN(high) && low <= high) {
-                    if (parsedNum < low) {
-                        row.style.fontWeight = "bold";
-                        input.style.fontWeight = "bold";
-                        input.dataset.isAbnormal = "true";
-                        if (highLowSpan) highLowSpan.textContent = "L";
-                        return;
-                    }
-                    if (parsedNum > high) {
-                        row.style.fontWeight = "bold";
-                        input.style.fontWeight = "bold";
-                        input.dataset.isAbnormal = "true";
-                        if (highLowSpan) highLowSpan.textContent = "H";
-                        return;
-                    }
-                    input.dataset.isAbnormal = "false";
-                    return;
-                }
-            }
-
-            if (isAbnormal) {
+            const verdict = evaluateTextResult(inputValue, row?.querySelector?.(".reference")?.textContent || "", input.dataset.isAbnormal === "true");
+            input.dataset.isAbnormal = verdict.abnormal ? "true" : "false";
+            if (verdict.abnormal) {
                 row.style.fontWeight = "bold";
                 input.style.fontWeight = "bold";
             }
+            if (highLowSpan && verdict.flag) highLowSpan.textContent = verdict.flag;
             return;
         }
 
@@ -2350,50 +2523,73 @@ async function loadfunction() {
         activeDropdown: null,
         activeInput: null,
         hoverTimer: null,
+        items: [],
+        highlight: -1,
+        openedAt: 0,
+        loading: null,
+        renderList: null,
+        dismissedInput: null,
+        suppressFocusInput: null,
     };
 
-    // Keep the existing form flow intact while allowing Enter/Tab to skip formula fields.
-    document.addEventListener(
-        "keydown",
-        (event) => {
-            const isEnterKey = event.key === "Enter";
-            const isTabKey = event.key === "Tab";
-            if (!isEnterKey && !isTabKey) return;
-            if ((isEnterKey && event.shiftKey) || event.ctrlKey || event.altKey || event.metaKey) return;
-            if (textDropdownState.activeDropdown) return;
-
+    // Result-entry keyboard flow:
+    //   Enter / Tab / ↓  → next result      Shift+Enter / Shift+Tab / ↑ → previous result
+    //   Ctrl+S           → save              Ctrl+Enter                  → final report
+    // Enter is never hijacked inside editors, textareas, buttons or popups, so
+    // narrative reports and remarks can contain new lines and nothing submits by accident.
+    // The SPA can load this page many times; drop the previous visit's handler first.
+    if (window.__lrResultKeydownHandler) {
+        document.removeEventListener("keydown", window.__lrResultKeydownHandler, true);
+    }
+    window.__lrResultKeydownHandler = (event) => {
+            if (!document.getElementById("lrApp")) return;
             const target = event.target instanceof HTMLElement ? event.target : null;
-            const valueInput = target?.closest?.(".value-input");
+            const key = event.key;
+
+            if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
+                if (target?.closest?.("#modal, .popup-overlay")) return;
+                if (key === "s" || key === "S") {
+                    event.preventDefault();
+                    document.getElementById("saveBtn")?.click();
+                } else if (key === "Enter") {
+                    event.preventDefault();
+                    document.getElementById("finalBtn")?.click();
+                }
+                return;
+            }
+            // The text-result picker gets first go at keys while it is open.
+            if (handleTextDropdownKeydown(event)) return;
+            if (event.ctrlKey || event.altKey || event.metaKey) return;
+
+            const isEnterKey = key === "Enter";
+            const isTabKey = key === "Tab";
+            const isArrowUp = key === "ArrowUp";
+            const isArrowDown = key === "ArrowDown";
+            if (!isEnterKey && !isTabKey && !isArrowUp && !isArrowDown) return;
+            if (!target || target.closest(LR_OWN_KEYS_SELECTOR)) return;
+
+            const valueInput = target.closest(".value-input");
             if (valueInput) {
-                const direction = isTabKey && event.shiftKey ? -1 : 1;
-                const moved = focusValueInputOrFinalButton(valueInput, direction);
-                if (isEnterKey || moved) {
+                const backwards = isArrowUp || (event.shiftKey && (isTabKey || isEnterKey));
+                const moved = focusValueInputOrFinalButton(valueInput, backwards ? -1 : 1);
+                if (moved || isEnterKey || isArrowUp || isArrowDown) {
                     event.preventDefault();
                     event.stopPropagation();
                 }
                 return;
             }
 
-            if (!isKeyboardNavigationField(event.target)) {
-                if (isEnterKey) {
-                    const finalButton = document.getElementById("finalBtn");
-                    if (finalButton && !finalButton.disabled) {
-                        event.preventDefault();
-                        finalButton.click();
-                    }
-                }
-                return;
-            }
+            // Arrows only navigate between result inputs.
+            if (isArrowUp || isArrowDown) return;
+            if (!isKeyboardNavigationField(target)) return;
 
-            const direction = isTabKey && event.shiftKey ? -1 : 1;
-            const moved = focusNextManualField(event.target, direction);
-
+            const direction = event.shiftKey ? -1 : 1;
+            const moved = focusNextManualField(target, direction);
             if (isEnterKey || moved) {
                 event.preventDefault();
             }
-        },
-        true
-    );
+    };
+    document.addEventListener("keydown", window.__lrResultKeydownHandler, true);
 
     const isTextReferenceInput = (input) => {
         return input && (input.dataset.referenceType || "").toLowerCase() === "text";
@@ -2401,31 +2597,159 @@ async function loadfunction() {
 
     const textKeyForInput = () => "global-text-reference";
 
-    const closeTextDropdown = () => {
+    /* ======================================================================
+       Text-result picker
+       - opens when a text-type result gets focus (always when empty, and the
+         first time for a filled one) so users see that values can be picked;
+       - typing filters the list; Enter picks the highlighted value, or keeps
+         what was typed when nothing is highlighted;
+       - Esc, a click anywhere (page or the input itself) or Tab closes it.
+       ====================================================================== */
+    // Must list every group used by src/utils/defaultTextReferenceValues.js.
+    const TEXT_VALUE_GROUP_ORDER = [
+        "Result", "Grade", "Colour", "Appearance", "Odour", "Reaction", "Microscopy count",
+        "Crystals & casts", "Parasites", "Stool", "Culture", "Sensitivity",
+        "Blood group", "Blood bank", "Widal titre", "Smear", "Semen", "Body fluid",
+    ];
+    const TEXT_VALUE_GROUP_LABELS = {
+        "Crystals & casts": "Crystals, casts & other elements",
+        "Smear": "Smear / morphology",
+        "Body fluid": "CSF, body fluid & sputum",
+        "Microscopy count": "Microscopy count (per HPF / LPF)",
+        "Sensitivity": "Antibiotic sensitivity",
+    };
+    const TEXT_VALUE_CUSTOM_GROUP = "Your values";
+
+    // Which library groups to offer first. Rules are matched against the
+    // parameter name first, then against the parent test / section names.
+    const TEXT_VALUE_SUGGESTIONS = [
+        { re: /cross\s*match|compatib|antibody\s*screen|haemolysis|hemolysis/i, groups: ["Blood bank", "Result"] },
+        { re: /blood\s*group|\babo\b|\brh\b|rh\s*(factor|typing)/i, groups: ["Blood group"] },
+        { re: /widal|typhi|paratyphi/i, groups: ["Widal titre"] },
+        { re: /sensitiv|susceptib|antibiogram|ampicillin|amikacin|amoxi|azithro|cef[a-z]*|cipro|clinda|cotrimox|doxy|erythro|gentamic|imipenem|meropenem|levoflox|linezolid|nitrofuran|norflox|oflox|piperacillin|tetracycl|vancomycin|colistin|tigecycl/i, groups: ["Sensitivity"] },
+        { re: /colou?r/i, groups: ["Colour"] },
+        { re: /appearance|turbidity|clarity|consistency|aspect/i, groups: ["Appearance"] },
+        { re: /odou?r|smell/i, groups: ["Odour"] },
+        { re: /\breaction\b/i, groups: ["Reaction"] },
+        { re: /crystal|\bcasts?\b/i, groups: ["Crystals & casts", "Grade"] },
+        { re: /smear|morpholog|\bpbs\b|peripheral|impression|platelets?\b/i, groups: ["Smear", "Result"] },
+        { re: /pus\s*cell|\bwbc\b|leu[ck]ocytes?\b(?!\s*esterase)|\brbcs?\b|red\s*blood\s*cell|epithelial|\bhpf\b|\blpf\b/i, groups: ["Microscopy count", "Result", "Grade"] },
+        { re: /yeast|bacteria|trichomonas|spermatozoa|mucus|fung/i, groups: ["Crystals & casts", "Result", "Grade"] },
+        { re: /malaria|\bmp\b|parasite|\bova\b|cyst|filaria|helminth|trophozoite/i, groups: ["Parasites", "Result"] },
+        { re: /fat\s*globule|starch|undigested|vegetable|muscle\s*fib|charcot|macrophage/i, groups: ["Stool", "Result"] },
+        { re: /organism|isolate|culture|growth|\bgram\b|\bafb\b|acid\s*fast|z\.?\s*n\.?\s*stain|colony|bacteriuria/i, groups: ["Culture", "Result"] },
+        { re: /semen|sperm|liquefaction|motility|viscosity/i, groups: ["Semen", "Result", "Grade"] },
+        { re: /\bcsf\b|cerebrospinal|pleural|ascitic|peritoneal|synovial|body\s*fluid|sputum|aspirate|\bclot\b|cobweb/i, groups: ["Body fluid", "Appearance", "Result"] },
+        { re: /stool|faec|fecal|\bmotion\b|occult/i, groups: ["Stool", "Parasites", "Result"] },
+        { re: /albumin|protein|sugar|glucose|ketone|acetone|bile|urobilinogen|nitrite|esterase|bilirubin|blood|h(a)?emoglobin/i, groups: ["Result", "Grade"] },
+        { re: /hiv|hbsag|hcv|vdrl|rpr|tpha|syphilis|dengue|ns1|\bigm\b|\bigg\b|typhidot|\bcrp\b|\bra\b|rheumatoid|\baso\b|pregnan|hcg|\bupt\b|covid|antigen|antibod|coombs|sickling|mantoux|latex|agglutination/i, groups: ["Result"] },
+    ];
+
+    function getTextValueContext(input) {
+        const row = input?.closest?.("tr");
+        const blockId = row?.getAttribute("data-test-block-id");
+        const header = blockId
+            ? row.closest("tbody")?.querySelector(`tr[data-test-block-id="${CSS.escape(blockId)}"][data-row-role="multi-header"] .test-name-cell`)
+            : null;
+        const sectionTitle = row?.closest(".section")?.querySelector(".lr-sec-head-bar h3")?.textContent || "";
+        const name = input?.dataset?.paramName || row?.querySelector(".test-name-cell")?.textContent || "";
+        return {
+            name: String(name).trim(),
+            text: [name, header?.textContent || "", sectionTitle].join(" | "),
+            reference: (row?.querySelector(".reference")?.textContent || "").trim(),
+        };
+    }
+
+    function getSuggestedTextGroups(contextText, nameText = "") {
+        const groups = [];
+        const collect = (text) => {
+            if (!text) return;
+            TEXT_VALUE_SUGGESTIONS.forEach(({ re, groups: g }) => {
+                if (re.test(text)) g.forEach((name) => { if (!groups.includes(name)) groups.push(name); });
+            });
+        };
+        // The parameter's own name decides first; test / section names add more.
+        collect(nameText);
+        collect(contextText);
+        return groups.length ? groups : ["Result", "Grade"];
+    }
+
+    function getTextValueGroup(item) {
+        const group = String(item?.group || "").trim();
+        return TEXT_VALUE_GROUP_ORDER.includes(group) ? group : TEXT_VALUE_CUSTOM_GROUP;
+    }
+
+    function sortTextValues(values) {
+        const rank = (item) => {
+            const group = getTextValueGroup(item);
+            return group === TEXT_VALUE_CUSTOM_GROUP ? -1 : TEXT_VALUE_GROUP_ORDER.indexOf(group);
+        };
+        return [...values].sort((a, b) => (
+            rank(a) - rank(b) ||
+            (Number(a.sortOrder) || 1e9) - (Number(b.sortOrder) || 1e9) ||
+            String(a.valueName || "").localeCompare(String(b.valueName || ""))
+        ));
+    }
+
+    const closeTextDropdown = ({ dismiss = false } = {}) => {
+        if (dismiss && textDropdownState.activeInput) {
+            textDropdownState.dismissedInput = textDropdownState.activeInput;
+        }
         if (textDropdownState.activeDropdown) {
             textDropdownState.activeDropdown.remove();
         }
         textDropdownState.activeDropdown = null;
         textDropdownState.activeInput = null;
+        textDropdownState.items = [];
+        textDropdownState.highlight = -1;
     };
 
+    // Fixed-position popup: below the input, or above it when there is no room
+    // between the input and the action bar.
     const positionTextDropdown = (dropdown, input) => {
         const rect = input.getBoundingClientRect();
-        dropdown.style.minWidth = `${rect.width}px`;
-        dropdown.style.left = `${rect.left + window.scrollX}px`;
-        dropdown.style.top = `${rect.bottom + window.scrollY + 6}px`;
+        if (rect.bottom < 0 || rect.top > window.innerHeight) {
+            closeTextDropdown();
+            return;
+        }
+        const bar = document.getElementById("lrActionBar");
+        const bottomLimit = window.innerHeight - (bar ? bar.getBoundingClientRect().height : 0) - 8;
+        const topLimit = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--lf-topbar-height")) || 64) + 8;
+        const width = Math.min(Math.max(rect.width + 80, 360), window.innerWidth - 16);
+        const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+        const spaceBelow = bottomLimit - rect.bottom - 6;
+        const spaceAbove = rect.top - topLimit - 6;
+        const below = spaceBelow >= 240 || spaceBelow >= spaceAbove;
+        const maxHeight = Math.max(170, Math.min(380, below ? spaceBelow : spaceAbove));
+
+        dropdown.style.width = `${width}px`;
+        dropdown.style.left = `${left}px`;
+        dropdown.style.maxHeight = `${maxHeight}px`;
+        if (below) {
+            dropdown.style.top = `${rect.bottom + 6}px`;
+            dropdown.style.bottom = "auto";
+        } else {
+            dropdown.style.top = "auto";
+            dropdown.style.bottom = `${window.innerHeight - rect.top + 6}px`;
+        }
     };
 
-    const applySelectedValue = (input, item) => {
-        input.value = item?.valueName || "";
-        input.dataset.isAbnormal = item?.isAbnormal ? "true" : "false";
-        processInput(input);
-        // Bubble input event so existing listeners/formulas run
-        input.dispatchEvent(new Event("input", { bubbles: true }));
+    const applySelectedValue = (input, item, { advance = false } = {}) => {
+        if (!input || !item) return;
+        input.value = item.valueName || "";
+        input.dataset.isAbnormal = item.isAbnormal ? "true" : "false";
         closeTextDropdown();
+        // Bubble an (untrusted) input event so formulas, flags and counters update.
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        if (advance) {
+            focusValueInputOrFinalButton(input, 1);
+        } else if (document.activeElement !== input) {
+            textDropdownState.suppressFocusInput = input;
+            input.focus({ preventScroll: true });
+        }
     };
 
-    const saveTextReferenceValue = async ({ id, testId, parameterId, valueName, isAbnormal }) => {
+    const saveTextReferenceValue = async ({ id, valueName, isAbnormal }) => {
         const url = id
             ? `${BASE_URL}/api/v1/user/test-reference-values/${id}`
             : `${BASE_URL}/api/v1/user/test-reference-values`;
@@ -2437,7 +2761,7 @@ async function loadfunction() {
         });
         const body = await response.json().catch(() => ({}));
         if (!response.ok) {
-            throw new Error(body?.message || "Failed to save reference value.");
+            throw new Error(body?.message || "Failed to save value.");
         }
         return body?.data || body;
     };
@@ -2449,289 +2773,519 @@ async function loadfunction() {
         });
         const body = await response.json().catch(() => ({}));
         if (!response.ok) {
-            throw new Error(body?.message || "Failed to delete reference value.");
+            throw new Error(body?.message || "Failed to delete value.");
         }
         return body?.data || body;
     };
 
-    const fetchTextReferenceValues = async (input) => {
+    // One shared request even when many inputs ask at once.
+    const fetchTextReferenceValues = async () => {
         const key = textKeyForInput();
         if (textDropdownState.cache.has(key)) {
             return textDropdownState.cache.get(key);
         }
+        if (textDropdownState.loading) return textDropdownState.loading;
 
-        const payload = {};
-
-        try {
-            const response = await fetch(`${BASE_URL}/api/v1/user/test-reference-values/list`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(payload),
-            });
-            const body = await response.json().catch(() => ({}));
-            const values = Array.isArray(body?.data) ? body.data : [];
-            textDropdownState.cache.set(key, values);
-            return values;
-        } catch (error) {
-            console.error("Error fetching text reference values", error);
-            showStatusMessage("Unable to load saved values.", "error");
-            return [];
-        }
+        textDropdownState.loading = (async () => {
+            try {
+                const response = await fetch(`${BASE_URL}/api/v1/user/test-reference-values/list`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({}),
+                });
+                const body = await response.json().catch(() => ({}));
+                const values = sortTextValues(Array.isArray(body?.data) ? body.data : []);
+                textDropdownState.cache.set(key, values);
+                return values;
+            } catch (error) {
+                console.error("Error fetching text reference values", error);
+                showStatusMessage("Unable to load saved values.", "error");
+                return [];
+            } finally {
+                textDropdownState.loading = null;
+            }
+        })();
+        return textDropdownState.loading;
     };
 
-    const renderTextDropdown = (input, values) => {
-        closeTextDropdown();
+    const setTextValueCache = (values) => {
+        textDropdownState.cache.set(textKeyForInput(), sortTextValues(values));
+    };
 
+    function moveTextHighlight(step) {
+        const items = textDropdownState.items;
+        if (!items.length) return;
+        let next = textDropdownState.highlight + step;
+        if (next < 0) next = items.length - 1;
+        if (next >= items.length) next = 0;
+        setTextHighlight(next);
+    }
+
+    function setTextHighlight(index) {
+        textDropdownState.items.forEach(({ el }, i) => el.classList.toggle("is-focused", i === index));
+        textDropdownState.highlight = index;
+        textDropdownState.items[index]?.el.scrollIntoView({ block: "nearest" });
+    }
+
+    const renderTextDropdown = (input, values, filterText = "") => {
+        closeTextDropdown();
+        textDropdownState.dismissedInput = null;
+
+        const context = getTextValueContext(input);
         const dropdown = document.createElement("div");
         dropdown.className = "text-dropdown";
         dropdown.dataset.key = textKeyForInput();
-
-        const searchInput = document.createElement("input");
-        searchInput.type = "text";
-        searchInput.placeholder = "Search values";
-        searchInput.className = "text-dropdown__search";
-
-        const list = document.createElement("div");
-        list.className = "text-dropdown__list";
-
-        const form = document.createElement("div");
-        form.className = "text-dropdown__form is-hidden";
-        form.innerHTML = `
-            <label class="text-dropdown__label">Value Name</label>
-            <input type="text" class="text-dropdown__input" placeholder="e.g. Present (+++)" />
-            <label class="text-dropdown__checkbox">
-                <input type="checkbox" class="text-dropdown__checkbox-input" /> Mark as Abnormal
-            </label>
-            <div class="text-dropdown__form-actions">
-                <button type="button" class="text-dropdown__save">Save</button>
-                <button type="button" class="text-dropdown__cancel">Cancel</button>
+        dropdown.setAttribute("role", "listbox");
+        dropdown.innerHTML = `
+            <div class="text-dropdown__head">
+                <span class="text-dropdown__title"></span>
+                <span class="text-dropdown__hint"><kbd>↑</kbd><kbd>↓</kbd> choose <kbd>Enter</kbd> pick <kbd>Esc</kbd> close</span>
+            </div>
+            <div class="text-dropdown__list"></div>
+            <div class="text-dropdown__footer">
+                <span class="text-dropdown__footer-actions">
+                    <button type="button" class="text-dropdown__add"><i class="fa-solid fa-plus"></i> Add value</button>
+                    <button type="button" class="text-dropdown__manage" title="Open the Result Values page in a new tab"><i class="fa-solid fa-gear"></i> Manage</button>
+                </span>
+                <span class="text-dropdown__legend"><span class="text-dropdown__status is-normal">Normal</span><span class="text-dropdown__status is-abnormal">Abnormal</span></span>
+            </div>
+            <div class="text-dropdown__form is-hidden">
+                <label class="text-dropdown__label">Value</label>
+                <input type="text" class="text-dropdown__input" placeholder="e.g. Present (+++)" maxlength="120" />
+                <label class="text-dropdown__checkbox">
+                    <input type="checkbox" class="text-dropdown__checkbox-input" /> Mark as abnormal
+                </label>
+                <div class="text-dropdown__form-actions">
+                    <button type="button" class="text-dropdown__cancel">Cancel</button>
+                    <button type="button" class="text-dropdown__save">Save</button>
+                </div>
             </div>
         `;
+        dropdown.querySelector(".text-dropdown__title").textContent = context.name ? `Results for ${context.name}` : "Pick a result";
+
+        const list = dropdown.querySelector(".text-dropdown__list");
+        const form = dropdown.querySelector(".text-dropdown__form");
         const nameInput = form.querySelector(".text-dropdown__input");
         const abnormalToggle = form.querySelector(".text-dropdown__checkbox-input");
         const saveBtn = form.querySelector(".text-dropdown__save");
-        const cancelBtn = form.querySelector(".text-dropdown__cancel");
 
-        const footer = document.createElement("div");
-        footer.className = "text-dropdown__footer";
-        const addButton = document.createElement("button");
-        addButton.type = "button";
-        addButton.className = "text-dropdown__add";
-        addButton.textContent = "+ Add new";
-        footer.appendChild(addButton);
+        // Keep focus in the result input while clicking around the list.
+        dropdown.addEventListener("mousedown", (event) => {
+            if (!event.target.closest(".text-dropdown__form")) event.preventDefault();
+        });
 
         const showForm = (mode = "create", item = null) => {
             form.classList.remove("is-hidden");
             form.dataset.mode = mode;
             form.dataset.editId = item?._id || "";
-            nameInput.value = item?.valueName || "";
-            abnormalToggle.checked = item?.isAbnormal || false;
+            nameInput.value = item?.valueName || (mode === "create" ? String(input.value || "").trim() : "");
+            abnormalToggle.checked = Boolean(item?.isAbnormal);
             saveBtn.textContent = mode === "edit" ? "Update" : "Save";
-            setTimeout(() => nameInput.focus(), 10);
+            window.setTimeout(() => nameInput.focus(), 10);
         };
-
         const hideForm = () => {
             form.classList.add("is-hidden");
             form.dataset.mode = "";
             form.dataset.editId = "";
-            nameInput.value = "";
-            abnormalToggle.checked = false;
+            input.focus({ preventScroll: true });
         };
 
-        addButton.addEventListener("click", (event) => {
-            event.stopPropagation();
-            showForm("create");
-        });
+        const refOptions = normalizeTextResult(context.reference).split(/\s*(?:\/|,|;|\bor\b)\s*/).filter(Boolean);
+        const currentValue = normalizeTextResult(input.value);
 
-        cancelBtn.addEventListener("click", (event) => {
-            event.stopPropagation();
-            hideForm();
-        });
-
-        saveBtn.addEventListener("click", async (event) => {
-            event.stopPropagation();
-            const valueName = nameInput.value.trim();
-            if (!valueName) {
-                showStatusMessage("Enter a value name.", "warn");
-                return;
-            }
-            const payload = {
-                valueName,
-                isAbnormal: abnormalToggle.checked,
-            };
-            const key = textKeyForInput();
-            try {
-                const saved = await saveTextReferenceValue({
-                    ...payload,
-                    id: form.dataset.editId || null,
-                });
-                const current = textDropdownState.cache.get(key) || [];
-                const updated =
-                    form.dataset.editId && form.dataset.editId !== ""
-                        ? current.map((entry) => (entry._id === saved._id ? saved : entry))
-                        : [...current, saved];
-                textDropdownState.cache.set(key, updated);
-                renderTextDropdown(input, updated);
-                applySelectedValue(input, saved);
-            } catch (error) {
-                showStatusMessage(error.message || "Unable to save value.", "error");
-            }
-        });
-
-        if (!values.length) {
-            const empty = document.createElement("div");
-            empty.className = "text-dropdown__empty";
-            empty.textContent = "No saved values yet";
-            list.appendChild(empty);
-        }
-
-        values.forEach((item) => {
+        const buildItem = (item) => {
             const row = document.createElement("div");
             row.className = "text-dropdown__item";
-            row.dataset.id = item._id;
-            row.dataset.valueName = (item.valueName || "").toLowerCase();
-            row._textRefValue = item;
+            row.setAttribute("role", "option");
+            const norm = normalizeTextResult(item.valueName);
+            if (norm && norm === currentValue) row.classList.add("is-current");
+            if (item.isAbnormal) row.classList.add("is-abnormal");
 
-            const valueWrap = document.createElement("div");
+            const valueWrap = document.createElement("span");
             valueWrap.className = "text-dropdown__value";
-            valueWrap.textContent = item.valueName;
-
-            if (item.isAbnormal) {
-                const badge = document.createElement("span");
-                badge.className = "text-dropdown__badge";
-                badge.textContent = "Abnormal";
-                valueWrap.appendChild(badge);
+            const dot = document.createElement("span");
+            dot.className = "text-dropdown__dot";
+            const label = document.createElement("span");
+            label.textContent = item.valueName;
+            label.title = item.valueName;
+            valueWrap.append(dot, label);
+            if (norm && refOptions.includes(norm)) {
+                const refTag = document.createElement("span");
+                refTag.className = "text-dropdown__tag";
+                refTag.textContent = "Ref";
+                refTag.title = "Matches the reference range";
+                valueWrap.appendChild(refTag);
             }
 
-            const actions = document.createElement("div");
+            const actions = document.createElement("span");
             actions.className = "text-dropdown__actions";
-
+            // Explicit interpretation for every value in the library.
+            const status = document.createElement("span");
+            status.className = `text-dropdown__status ${item.isAbnormal ? "is-abnormal" : "is-normal"}`;
+            status.textContent = item.isAbnormal ? "Abnormal" : "Normal";
+            status.title = "Default interpretation. Click the pencil to change it.";
+            actions.appendChild(status);
             const editBtn = document.createElement("button");
             editBtn.type = "button";
             editBtn.className = "text-dropdown__icon";
-            editBtn.innerHTML = `<i class="fas fa-pen"></i>`;
-            editBtn.title = "Edit";
+            editBtn.title = "Edit value / abnormal flag";
+            editBtn.innerHTML = '<i class="fa-solid fa-pen"></i>';
             editBtn.addEventListener("click", (event) => {
                 event.stopPropagation();
                 showForm("edit", item);
             });
-
             const deleteBtn = document.createElement("button");
             deleteBtn.type = "button";
             deleteBtn.className = "text-dropdown__icon";
-            deleteBtn.innerHTML = `<i class="fas fa-trash"></i>`;
-            deleteBtn.title = "Delete";
+            deleteBtn.title = "Delete value";
+            deleteBtn.innerHTML = '<i class="fa-solid fa-trash"></i>';
             deleteBtn.addEventListener("click", async (event) => {
                 event.stopPropagation();
-                if (!confirm("Delete this value?")) return;
+                if (!confirm(`Delete "${item.valueName}" from the value list?`)) return;
                 try {
                     await deleteTextReferenceValueApi(item._id);
-                    const key = textKeyForInput();
-                    const next = (textDropdownState.cache.get(key) || []).filter(
-                        (entry) => entry._id !== item._id
-                    );
-                    textDropdownState.cache.set(key, next);
-                    renderTextDropdown(input, next);
+                    const next = (textDropdownState.cache.get(textKeyForInput()) || []).filter((entry) => entry._id !== item._id);
+                    setTextValueCache(next);
+                    renderList(activeFilter);
                 } catch (error) {
                     showStatusMessage(error.message || "Unable to delete value.", "error");
                 }
             });
-
             actions.append(editBtn, deleteBtn);
 
-            row.appendChild(valueWrap);
-            row.appendChild(actions);
-
+            row.append(valueWrap, actions);
             row.addEventListener("click", (event) => {
                 event.stopPropagation();
-                applySelectedValue(input, item);
+                applySelectedValue(input, item, { advance: false });
             });
+            return row;
+        };
 
-            list.appendChild(row);
-        });
+        const addHeading = (text) => {
+            const heading = document.createElement("div");
+            heading.className = "text-dropdown__group";
+            heading.textContent = text;
+            list.appendChild(heading);
+        };
 
-        searchInput.addEventListener("input", () => {
-            const term = searchInput.value.toLowerCase();
-            list.querySelectorAll(".text-dropdown__item").forEach((row) => {
-                const match = row.dataset.valueName || "";
-                row.style.display = match.includes(term) ? "flex" : "none";
-            });
-        });
+        let activeFilter = filterText;
+        function renderList(filter = "") {
+            activeFilter = filter;
+            const all = textDropdownState.cache.get(textKeyForInput()) || values;
+            list.innerHTML = "";
+            textDropdownState.items = [];
+            const push = (item) => {
+                const el = buildItem(item);
+                list.appendChild(el);
+                textDropdownState.items.push({ el, item });
+            };
 
-        dropdown.appendChild(searchInput);
-        dropdown.appendChild(list);
-        dropdown.appendChild(footer);
-        dropdown.appendChild(form);
-
-        document.body.appendChild(dropdown);
-        positionTextDropdown(dropdown, input);
-
-        textDropdownState.activeDropdown = dropdown;
-        textDropdownState.activeInput = input;
-    };
-
-    const openTextDropdown = async (input) => {
-        if (!isTextReferenceInput(input)) return;
-        // Toggle: if same input already active, close instead of reopening
-        if (textDropdownState.activeInput === input && textDropdownState.activeDropdown) {
-            closeTextDropdown();
-            return;
-        }
-        const values = await fetchTextReferenceValues(input);
-        renderTextDropdown(input, values);
-    };
-
-    document.addEventListener("click", (event) => {
-        if (!textDropdownState.activeDropdown) return;
-        const clickedInsideDropdown = textDropdownState.activeDropdown.contains(event.target);
-        const clickedInput = event.target.closest(".value-input");
-        const clickedTrigger = event.target.closest(".text-dropdown-trigger");
-        if (clickedInsideDropdown) return;
-        if (clickedInput && isTextReferenceInput(clickedInput)) return;
-        if (clickedTrigger) return;
-        closeTextDropdown();
-    });
-
-    document.addEventListener(
-        "keydown",
-        (event) => {
-            if (!textDropdownState.activeDropdown) return;
-            if (!["ArrowDown", "ArrowUp", "Enter"].includes(event.key)) return;
-            event.preventDefault();
-            const items = Array.from(
-                textDropdownState.activeDropdown.querySelectorAll(".text-dropdown__item")
-            ).filter((el) => el.style.display !== "none");
-            if (!items.length) return;
-            let index = items.findIndex((el) => el.classList.contains("is-focused"));
-            if (event.key === "ArrowDown") {
-                index = (index + 1) % items.length;
-            } else if (event.key === "ArrowUp") {
-                index = index <= 0 ? items.length - 1 : index - 1;
-            } else if (event.key === "Enter") {
-                if (index === -1) index = 0;
-                const item = items[index]?._textRefValue;
-                if (item && textDropdownState.activeInput) {
-                    applySelectedValue(textDropdownState.activeInput, item);
+            const f = normalizeTextResult(filter);
+            if (f) {
+                const starts = all.filter((item) => normalizeTextResult(item.valueName).startsWith(f));
+                const contains = all.filter((item) => {
+                    const n = normalizeTextResult(item.valueName);
+                    return !n.startsWith(f) && n.includes(f);
+                });
+                const matches = [...starts, ...contains];
+                if (matches.length) {
+                    addHeading("Matching values");
+                    matches.forEach(push);
+                    setTextHighlight(starts.length ? 0 : -1);
+                } else {
+                    const empty = document.createElement("div");
+                    empty.className = "text-dropdown__empty";
+                    empty.textContent = `No saved value matches. Press Enter to keep “${String(filter).trim()}”, or add it to the list.`;
+                    list.appendChild(empty);
+                    textDropdownState.highlight = -1;
                 }
                 return;
             }
-            items.forEach((el) => el.classList.remove("is-focused"));
-            if (items[index]) {
-                items[index].classList.add("is-focused");
-                items[index].scrollIntoView({ block: "nearest" });
-            }
-        },
-        true
-    );
 
-    const repositionActiveDropdown = () => {
-        if (textDropdownState.activeDropdown && textDropdownState.activeInput) {
-            positionTextDropdown(textDropdownState.activeDropdown, textDropdownState.activeInput);
+            const suggested = getSuggestedTextGroups(context.text, context.name);
+            const used = new Set();
+            const refItems = all.filter((item) => refOptions.includes(normalizeTextResult(item.valueName)));
+            const suggestedItems = [
+                ...refItems,
+                ...suggested.flatMap((group) => all.filter((item) => getTextValueGroup(item) === group)),
+            ].filter((item) => (used.has(item._id) ? false : (used.add(item._id), true)));
+
+            if (suggestedItems.length) {
+                addHeading("Suggested");
+                suggestedItems.forEach(push);
+            }
+
+            const custom = all.filter((item) => getTextValueGroup(item) === TEXT_VALUE_CUSTOM_GROUP && !used.has(item._id));
+            if (custom.length) {
+                addHeading(TEXT_VALUE_CUSTOM_GROUP);
+                custom.forEach((item) => { used.add(item._id); push(item); });
+            }
+
+            TEXT_VALUE_GROUP_ORDER.forEach((group) => {
+                const groupItems = all.filter((item) => getTextValueGroup(item) === group && !used.has(item._id));
+                if (!groupItems.length) return;
+                addHeading(TEXT_VALUE_GROUP_LABELS[group] || group);
+                groupItems.forEach(push);
+            });
+
+            if (!textDropdownState.items.length) {
+                const empty = document.createElement("div");
+                empty.className = "text-dropdown__empty";
+                empty.textContent = "No saved values yet. Add one below.";
+                list.appendChild(empty);
+            }
+
+            const currentIndex = textDropdownState.items.findIndex(({ item }) => currentValue && normalizeTextResult(item.valueName) === currentValue);
+            if (currentIndex >= 0) setTextHighlight(currentIndex);
+            else textDropdownState.highlight = -1;
         }
+
+        dropdown.querySelector(".text-dropdown__manage").addEventListener("click", (event) => {
+            event.stopPropagation();
+            closeTextDropdown({ dismiss: true });
+            // New tab, so results typed on this page are not lost.
+            window.open(`${BASE_URL}/admin/admin.html?page=resultValues`, "_blank", "noopener");
+        });
+        dropdown.querySelector(".text-dropdown__add").addEventListener("click", (event) => {
+            event.stopPropagation();
+            showForm("create");
+        });
+        form.querySelector(".text-dropdown__cancel").addEventListener("click", (event) => {
+            event.stopPropagation();
+            hideForm();
+        });
+        const submitForm = async () => {
+            const valueName = nameInput.value.replace(/\s+/g, " ").trim();
+            if (!valueName) {
+                showStatusMessage("Enter a value name.", "warn");
+                nameInput.focus();
+                return;
+            }
+            try {
+                const saved = await saveTextReferenceValue({
+                    id: form.dataset.editId || null,
+                    valueName,
+                    isAbnormal: abnormalToggle.checked,
+                });
+                const current = textDropdownState.cache.get(textKeyForInput()) || [];
+                const exists = current.some((entry) => entry._id === saved._id);
+                setTextValueCache(exists
+                    ? current.map((entry) => (entry._id === saved._id ? saved : entry))
+                    : [...current, saved]);
+                if (form.dataset.mode === "edit") {
+                    form.classList.add("is-hidden");
+                    renderList(activeFilter);
+                    input.focus({ preventScroll: true });
+                    // Re-evaluate any result already showing this value.
+                    document.querySelectorAll("#tables-container .value-input").forEach((el) => {
+                        if (isTextReferenceInput(el) && normalizeTextResult(el.value) === normalizeTextResult(saved.valueName)) {
+                            el.dataset.isAbnormal = saved.isAbnormal ? "true" : "false";
+                            processInput(el);
+                        }
+                    });
+                } else {
+                    applySelectedValue(input, saved, { advance: false });
+                }
+            } catch (error) {
+                showStatusMessage(error.message || "Unable to save value.", "error");
+            }
+        };
+        saveBtn.addEventListener("click", (event) => {
+            event.stopPropagation();
+            submitForm();
+        });
+        form.addEventListener("keydown", (event) => {
+            if (event.key === "Enter") {
+                event.preventDefault();
+                submitForm();
+            } else if (event.key === "Escape") {
+                event.preventDefault();
+                hideForm();
+            }
+        });
+
+        document.body.appendChild(dropdown);
+        textDropdownState.activeDropdown = dropdown;
+        textDropdownState.activeInput = input;
+        textDropdownState.openedAt = Date.now();
+        textDropdownState.renderList = renderList;
+        renderList(filterText);
+        positionTextDropdown(dropdown, input);
     };
 
-    window.addEventListener("scroll", repositionActiveDropdown, true);
-    window.addEventListener("resize", repositionActiveDropdown);
+    const openTextDropdown = async (input, { filter = "", fromFocus = false } = {}) => {
+        if (!isTextReferenceInput(input)) return;
+        const values = await fetchTextReferenceValues();
+        // Focus may have moved on while the list was loading.
+        if (fromFocus && document.activeElement !== input) return;
+        renderTextDropdown(input, values, filter);
+    };
+
+    function toggleTextDropdown(input) {
+        if (textDropdownState.activeInput === input && textDropdownState.activeDropdown) {
+            closeTextDropdown({ dismiss: true });
+            return;
+        }
+        if (document.activeElement !== input) {
+            textDropdownState.suppressFocusInput = input;
+            input.focus({ preventScroll: true });
+        }
+        openTextDropdown(input);
+    }
+
+    // Keyboard handling while the picker is open (called first by the page's
+    // keydown handler). Returns true when the key was consumed.
+    function handleTextDropdownKeydown(event) {
+        const target = event.target instanceof HTMLElement ? event.target : null;
+        const dropdown = textDropdownState.activeDropdown;
+        const valueInput = target?.closest?.(".value-input");
+
+        if (!dropdown) {
+            const opens = (event.altKey && event.key === "ArrowDown") || event.key === "F4";
+            if (opens && valueInput && isTextReferenceInput(valueInput)) {
+                event.preventDefault();
+                textDropdownState.dismissedInput = null;
+                openTextDropdown(valueInput);
+                return true;
+            }
+            return false;
+        }
+
+        if (target?.closest(".text-dropdown__form")) return true; // the form handles its own keys
+        const activeInput = textDropdownState.activeInput;
+        if (!activeInput || (target !== activeInput && !dropdown.contains(target))) return false;
+
+        switch (event.key) {
+            case "ArrowDown":
+            case "ArrowUp":
+                event.preventDefault();
+                moveTextHighlight(event.key === "ArrowDown" ? 1 : -1);
+                return true;
+            case "Enter": {
+                event.preventDefault();
+                event.stopPropagation();
+                const highlighted = textDropdownState.items[textDropdownState.highlight];
+                const typed = normalizeTextResult(activeInput.value);
+                const exact = typed
+                    ? textDropdownState.items.find(({ item }) => normalizeTextResult(item.valueName) === typed)
+                    : null;
+                const pick = highlighted || exact;
+                if (pick) {
+                    applySelectedValue(activeInput, pick.item, { advance: !event.shiftKey });
+                } else {
+                    closeTextDropdown();
+                    focusValueInputOrFinalButton(activeInput, event.shiftKey ? -1 : 1);
+                }
+                return true;
+            }
+            case "Tab":
+                event.preventDefault();
+                closeTextDropdown();
+                focusValueInputOrFinalButton(activeInput, event.shiftKey ? -1 : 1);
+                return true;
+            case "Escape":
+                event.preventDefault();
+                closeTextDropdown({ dismiss: true });
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    // Wires focus / typing / outside-click behaviour; listeners on document are
+    // replaced on every visit of this SPA page.
+    function initializeTextValuePicker() {
+        const container = document.getElementById("tables-container");
+        if (!container || container.dataset.textPickerInit === "1") return;
+        container.dataset.textPickerInit = "1";
+
+        // Tell users a list is available on text-type results.
+        container.querySelectorAll(".value-field.is-text-ref .value-input").forEach((input) => {
+            input.placeholder = "Select or type…";
+        });
+        // Warm the value list so the first picker opens instantly.
+        fetchTextReferenceValues();
+
+        container.addEventListener("focusin", (event) => {
+            const input = event.target.closest?.(".value-input");
+            if (!input || !isTextReferenceInput(input)) return;
+            if (textDropdownState.suppressFocusInput === input) {
+                textDropdownState.suppressFocusInput = null;
+                return;
+            }
+            textDropdownState.dismissedInput = null;
+            const firstVisit = input.dataset.lrPickerShown !== "1";
+            if (!firstVisit && input.value.trim()) return;
+            input.dataset.lrPickerShown = "1";
+            // Let keyboard navigation finish scrolling before measuring.
+            requestAnimationFrame(() => {
+                if (document.activeElement === input) openTextDropdown(input, { fromFocus: true });
+            });
+        });
+
+        container.addEventListener("focusout", (event) => {
+            const input = event.target.closest?.(".value-input");
+            if (!input || input !== textDropdownState.activeInput) return;
+            window.setTimeout(() => {
+                const active = document.activeElement;
+                const dropdown = textDropdownState.activeDropdown;
+                if (textDropdownState.activeInput !== input) return;
+                if (active === input || (dropdown && dropdown.contains(active))) return;
+                closeTextDropdown();
+            }, 0);
+        });
+
+        container.addEventListener("input", (event) => {
+            if (!event.isTrusted) return;
+            const input = event.target.closest?.(".value-input");
+            if (!input || !isTextReferenceInput(input)) return;
+            if (textDropdownState.activeInput === input && textDropdownState.renderList) {
+                textDropdownState.renderList(input.value);
+                return;
+            }
+            if (textDropdownState.dismissedInput === input || document.activeElement !== input) return;
+            if (input.value.trim()) openTextDropdown(input, { filter: input.value, fromFocus: true });
+        });
+
+        if (window.__lrTextPickerDocClick) {
+            document.removeEventListener("click", window.__lrTextPickerDocClick);
+        }
+        window.__lrTextPickerDocClick = (event) => {
+            const dropdown = textDropdownState.activeDropdown;
+            if (!dropdown) return;
+            if (dropdown.contains(event.target)) return;
+            if (event.target.closest?.(".text-dropdown-trigger")) return; // the trigger toggles itself
+            // Ignore the click that focused the input and opened the picker.
+            if (event.target === textDropdownState.activeInput && Date.now() - textDropdownState.openedAt < 400) return;
+            closeTextDropdown({ dismiss: true });
+        };
+        document.addEventListener("click", window.__lrTextPickerDocClick);
+
+        if (window.__lrTextPickerReposition) {
+            window.removeEventListener("scroll", window.__lrTextPickerReposition, true);
+            window.removeEventListener("resize", window.__lrTextPickerReposition);
+        }
+        window.__lrTextPickerReposition = () => {
+            if (textDropdownState.activeDropdown && textDropdownState.activeInput) {
+                positionTextDropdown(textDropdownState.activeDropdown, textDropdownState.activeInput);
+            }
+        };
+        window.addEventListener("scroll", window.__lrTextPickerReposition, true);
+        window.addEventListener("resize", window.__lrTextPickerReposition);
+
+        // Values may have been edited on the Result Values page in another tab:
+        // reload the list when the user comes back to this tab.
+        if (window.__lrTextPickerVisibility) {
+            document.removeEventListener("visibilitychange", window.__lrTextPickerVisibility);
+        }
+        window.__lrTextPickerVisibility = () => {
+            if (document.visibilityState !== "visible" || !document.getElementById("lrApp")) return;
+            if (textDropdownState.loading) return;
+            textDropdownState.cache.delete(textKeyForInput());
+            fetchTextReferenceValues();
+        };
+        document.addEventListener("visibilitychange", window.__lrTextPickerVisibility);
+    }
 
     let valueInputListenersBound = false;
 
@@ -2750,6 +3304,7 @@ async function loadfunction() {
     // âœ… CKEditor initialization with proper button setup
     const editorInstances = new Map();
     const previousContentMap = new Map(); // âœ… Global map for storing previous content
+    const pendingEditorContent = new Map(); // saved values that arrived before their editor booted
 
     const initEditor = (uniqueTestId, interpretation) => {
 
@@ -2855,7 +3410,9 @@ async function loadfunction() {
                     '|',
                     'findAndReplace'
                 ],
-                shouldNotGroupWhenFull: true
+                // Group overflow items under "⋮" so the toolbar stays one tidy row
+                // instead of wrapping into a tall block that pushes the editor down.
+                shouldNotGroupWhenFull: false
             },
             fontSize: {
                 options: [10, 12, 14, 'default', 18, 20, 24, 30]
@@ -2871,7 +3428,8 @@ async function loadfunction() {
                     '|',
                     'resizeImage'
                 ]
-            }
+            },
+            placeholder: 'Type the report here, or pick a template below…'
         })
             .then(editor => {
                 editorInstances.set(uniqueTestId, editor);
@@ -2882,13 +3440,20 @@ async function loadfunction() {
                     previousContentMap.set(uniqueTestId, interpretation);
                 }
 
-
+                // A saved result may have arrived before the editor finished booting.
+                if (pendingEditorContent.has(uniqueTestId)) {
+                    editor.setData(pendingEditorContent.get(uniqueTestId) || '');
+                    pendingEditorContent.delete(uniqueTestId);
+                }
 
                 // Toolbar ko editor ke upar manually add karo
                 const toolbarContainer = document.createElement('div');
                 toolbarContainer.classList.add('custom-toolbar');
                 editorElement.parentNode.insertBefore(toolbarContainer, editorElement);
                 toolbarContainer.appendChild(editor.ui.view.toolbar.element);
+
+                editor.model.document.on('change:data', () => scheduleEntryStats());
+                scheduleEntryStats();
 
                 // âœ… CRITICAL: Button event listeners ko editor ready hone ke BAAD attach karo
                 setupEditorButtons(uniqueTestId);
@@ -3014,11 +3579,15 @@ async function loadfunction() {
     }
 
     // Helper function: Get editor content safely
-    function getEditorContent(uniqueTestId) {
+    function getEditorContent(uniqueTestId, { quiet = false } = {}) {
         const editor = editorInstances.get(uniqueTestId);
 
         if (!editor) {
-            console.warn(`Editor not found for: ${uniqueTestId}`);
+            // Content queued for an editor that is still booting still counts.
+            if (pendingEditorContent.has(uniqueTestId)) {
+                return pendingEditorContent.get(uniqueTestId) || '';
+            }
+            if (!quiet) console.warn(`Editor not found for: ${uniqueTestId}`);
             return '';
         }
 
@@ -3036,7 +3605,11 @@ async function loadfunction() {
         const editor = editorInstances.get(uniqueTestId);
 
         if (!editor) {
-            console.warn(`Editor not found for: ${uniqueTestId}`);
+            // Documented-test editors boot after the table renders; keep the value
+            // and apply it the moment the editor is ready instead of dropping it.
+            if (!String(uniqueTestId).startsWith("panel-")) {
+                pendingEditorContent.set(uniqueTestId, content || '');
+            }
             return false;
         }
 
@@ -3067,28 +3640,32 @@ async function loadfunction() {
             const responseData = await response.json();
             const templates = responseData?.data?.templates || [];
 
+            if (!apiDataDiv) return;
             if (templates.length === 0) {
-                apiDataDiv.innerHTML = "No templates available.";
+                apiDataDiv.textContent = "No saved templates";
             } else {
                 apiDataDiv.innerHTML = "";
                 templates.forEach((template) => addTemplate(template, uniqueTestId));
             }
         } catch (error) {
             console.error("Error fetching templates:", error);
-            apiDataDiv.innerHTML = "No templates available.";
+            if (apiDataDiv) apiDataDiv.textContent = "No saved templates";
         }
     }
 
     // âœ… Modified addTemplate function with proper event handling
     function addTemplate(template, uniqueTestId) {
         const apiDataDiv = document.querySelector(`#apiData-${uniqueTestId}`);
+        if (!apiDataDiv) return;
+        // Drop the "No saved templates" placeholder text when the first chip arrives.
+        if (!apiDataDiv.querySelector(".template-item")) apiDataDiv.textContent = "";
         const templateDiv = document.createElement("div");
         templateDiv.className = "template-item";
 
         const templateNameSpan = document.createElement("span");
         templateNameSpan.textContent = template.templateName;
         templateNameSpan.style.cursor = "pointer";
-        templateNameSpan.setAttribute("title", "Double click to choose");
+        templateNameSpan.setAttribute("title", "Click to apply this template");
 
         // âœ… Template apply karne par previous content save karo
         templateNameSpan.addEventListener("click", () => {
@@ -3104,13 +3681,15 @@ async function loadfunction() {
         });
 
         const deleteIcon = document.createElement("span");
-        deleteIcon.textContent = "ðŸ—‘ï¸";
+        deleteIcon.className = "lr-template-del";
+        deleteIcon.innerHTML = '<i class="fa-solid fa-xmark"></i>';
         deleteIcon.style.cursor = "pointer";
-        deleteIcon.style.color = "red";
-        deleteIcon.style.marginLeft = "10px";
-        deleteIcon.setAttribute("title", "Double click to delete template");
+        deleteIcon.setAttribute("title", "Delete template");
 
-        deleteIcon.addEventListener("click", () => deleteTemplate(template.templateName, templateDiv));
+        deleteIcon.addEventListener("click", () => {
+            if (!confirm(`Delete template "${template.templateName}"?`)) return;
+            deleteTemplate(template.templateName, templateDiv);
+        });
 
         templateDiv.appendChild(templateNameSpan);
         templateDiv.appendChild(deleteIcon);
@@ -3243,7 +3822,51 @@ async function loadfunction() {
     function buildPageBreakCellHtml(handleRoleClass, titleText) {
         const safeTitle = String(titleText || "Drag row up or down to reorder")
             .replace(/"/g, "&quot;");
-        return `<div class="lr-pb-wrap"><span class="lr-drag-handle ${handleRoleClass}" title="${safeTitle}" tabindex="-1" aria-label="${safeTitle}"><i class="fa-solid fa-grip-vertical"></i></span><input type="checkbox" id="pagebreak" name="pagebreak" tabindex="-1"></div>`;
+        // Page break is an icon toggle (not a bare checkbox) so it can never be
+        // confused with the "include in report" checkbox in the test column.
+        // The real checkbox stays inside column 0 because save/restore reads
+        // `row.cells[0] input[type=checkbox]`.
+        return `<div class="lr-pb-wrap"><span class="lr-drag-handle ${handleRoleClass}" title="${safeTitle}" tabindex="-1" aria-label="${safeTitle}"><i class="fa-solid fa-grip-vertical"></i></span><label class="lr-pb-toggle" title="Page break: start this test on a new page in the PDF (needs 'Category on new page')"><input type="checkbox" name="pagebreak" tabindex="-1" aria-label="Page break before this test"><i class="fa-solid fa-arrows-down-to-line"></i></label></div>`;
+    }
+
+    // Row tools for a test / parameter name. The rename pencil sits right after
+    // the name; "Only" is pushed to the end of the cell. `.lr-print-ui` is
+    // stripped from the saved test-name HTML, so none of this reaches the PDF.
+    function buildRowEditHtml(renameTitle) {
+        const safe = String(renameTitle || "Rename").replace(/"/g, "&quot;");
+        return `<button type="button" class="lr-icon-btn lr-edit-name lr-print-ui" tabindex="-1" title="${safe}" aria-label="${safe}"><i class="fa-solid fa-pen"></i></button>`;
+    }
+
+    function buildRowOnlyHtml() {
+        return `<span class="lr-row-tools lr-print-ui"><button type="button" class="lr-row-only-btn" tabindex="-1" title="Print only this test">Only</button></span>`;
+    }
+
+    function buildRowToolsHtml(renameTitle) {
+        return buildRowEditHtml(renameTitle) + buildRowOnlyHtml();
+    }
+
+    // Differential total sits under the result column: [ ][label][total ── colspan 3].
+    // Rows carry `.exclude`, so they are never saved or printed.
+    function buildDifferentialTotalRow(testOrderVal, testBlockId, ownerParamKey) {
+        const totalRow = document.createElement("tr");
+        totalRow.setAttribute("data-order", testOrderVal);
+        totalRow.setAttribute("data-test-block-id", testBlockId);
+        totalRow.setAttribute("data-row-role", "differential-total");
+        if (ownerParamKey) totalRow.setAttribute("data-owner-param-key", String(ownerParamKey));
+        totalRow.className = "exclude differential-total-row";
+        totalRow.innerHTML = '<td></td><td class="lr-diff-label">Differential total</td><td class="differential-total-cell" colspan="3"></td>';
+        return totalRow;
+    }
+
+    let sectionUidCounter = 0;
+    const documentedEditorQueue = [];
+
+    function flushDocumentedEditorQueue() {
+        const jobs = documentedEditorQueue.splice(0, documentedEditorQueue.length);
+        jobs.forEach(({ uniqueTestId, interpretation, testId }) => {
+            initEditor(uniqueTestId, interpretation);
+            fetchTemplates(uniqueTestId, testId);
+        });
     }
 
     //for creating tables
@@ -3251,9 +3874,10 @@ async function loadfunction() {
         await loadPanelMethodInstSafe();
         const section = document.createElement("div");
         section.classList.add("section");
+        sectionUidCounter += 1;
+        section.dataset.secUid = `sec${sectionUidCounter}`;
         const resolvedCategory = normalizeCategoryMeta(category);
-
-
+        const sectionTestId = !isPanel && Array.isArray(data) && data[0]?._id ? String(data[0]._id) : "";
 
         // Table heading (only if not hidden)
         if (!hideCategory) {
@@ -3269,19 +3893,48 @@ async function loadfunction() {
             secChk.className = "lr-sec-print-check";
             secChk.checked = true;
             secChk.tabIndex = -1;
-            secChk.title = `Include "${title}" in Selected Report`;
+            secChk.title = `Include "${title}" in the report`;
             const heading = document.createElement("h3");
             heading.textContent = title;
+            heading.title = String(title || "");
             heading.setAttribute('data-order', panelDetails?.order || 999);
+
+            const canRename = Boolean((isPanel && panelDetails?._id) || sectionTestId);
+            const renameBtn = document.createElement("button");
+            renameBtn.type = "button";
+            renameBtn.className = "lr-icon-btn lr-edit-title";
+            renameBtn.tabIndex = -1;
+            renameBtn.title = isPanel ? "Rename panel" : "Rename test";
+            renameBtn.setAttribute("aria-label", renameBtn.title);
+            renameBtn.innerHTML = '<i class="fa-solid fa-pen"></i>';
+
+            const kindTag = document.createElement("span");
+            kindTag.className = `lr-sec-kind${isPanel ? " lr-sec-kind--panel" : ""}`;
+            kindTag.textContent = isPanel ? "Panel" : "Test";
+
+            const rightGroup = document.createElement("div");
+            rightGroup.className = "lr-sec-head-right";
+            const catPill = document.createElement("button");
+            catPill.type = "button";
+            catPill.className = "lr-cat-pill";
+            catPill.tabIndex = -1;
+            catPill.title = "Change category";
+            catPill.innerHTML = '<i class="fa-solid fa-tag"></i><span class="lr-cat-pill__text"></span><i class="fa-solid fa-chevron-down"></i>';
+            catPill.querySelector(".lr-cat-pill__text").textContent = resolvedCategory.category;
             const secOnlyBtn = document.createElement("button");
             secOnlyBtn.type = "button";
             secOnlyBtn.className = "lr-sel-only-btn";
             secOnlyBtn.tabIndex = -1;
-            secOnlyBtn.textContent = "Only This";
-            secOnlyBtn.title = `Select ONLY "${title}" for report`;
+            secOnlyBtn.textContent = "Only this";
+            secOnlyBtn.title = `Print only "${title}"`;
+            if (canRename) rightGroup.appendChild(catPill);
+            rightGroup.appendChild(secOnlyBtn);
+
             headingBar.appendChild(secChk);
             headingBar.appendChild(heading);
-            headingBar.appendChild(secOnlyBtn);
+            if (canRename) headingBar.appendChild(renameBtn);
+            headingBar.appendChild(kindTag);
+            headingBar.appendChild(rightGroup);
             section.appendChild(headingBar);
 
             section.dataset.catName = resolvedCategory.category;
@@ -3291,6 +3944,9 @@ async function loadfunction() {
             if (isPanel && panelDetails?._id) {
                 section.dataset.panelId = String(panelDetails._id);
             }
+            if (sectionTestId) {
+                section.dataset.testId = sectionTestId;
+            }
         }
 
         // Table
@@ -3299,14 +3955,19 @@ async function loadfunction() {
         if (isPanel && panelDetails?._id) {
             table.dataset.panelId = String(panelDetails._id);
         }
+        // Fixed column geometry (table-layout: fixed) keeps the result inputs,
+        // H/L flags and formula icons in one vertical line across every table.
+        const colgroup = document.createElement("colgroup");
+        colgroup.innerHTML = '<col class="lr-col-pb"><col class="lr-col-test"><col class="lr-col-result"><col class="lr-col-unit"><col class="lr-col-ref">';
+        table.appendChild(colgroup);
         const thead = document.createElement("thead");
         thead.innerHTML = `
         <tr>
-            <th>P.B.</th>
+            <th class="lr-th-pb" title="Reorder / page break"><i class="fa-solid fa-arrows-down-to-line"></i></th>
             <th>Test</th>
-            <th class="valueColumn">Value</th>
+            <th class="valueColumn">Result</th>
             <th>Unit</th>
-            <th class="reference">Reference</th>
+            <th class="lr-th-ref">Reference range</th>
         </tr>
     `;
         table.appendChild(thead);
@@ -3342,21 +4003,24 @@ async function loadfunction() {
                 );
                 const detailsCell = document.createElement("td");
                 detailsCell.colSpan = 4;
-                detailsCell.style.width = "95%";
+                detailsCell.className = "lr-doc-cell";
 
                 const detailsDiv = document.createElement("div");
                 detailsDiv.className = "editor-container";
 
                 const docPrintBar = document.createElement("div");
                 docPrintBar.className = "lr-doc-print-bar lr-print-ui";
-                const docLabel = test.Name || "Documented Report";
                 docPrintBar.innerHTML = `
-                    <label style="display:inline-flex;align-items:center;gap:7px;cursor:pointer;margin:0;">
+                    <label title="Include this report in the print">
                         <input type="checkbox" class="lr-row-print-check lr-print-doc-check" checked tabindex="-1" />
-                        <span>Include in Report: ${docLabel}</span>
+                        <i class="fa-solid fa-file-lines lr-doc-icon" aria-hidden="true"></i>
+                        <span class="lr-doc-name"></span>
                     </label>
-                    <button type="button" class="lr-row-only-btn" tabindex="-1">Only</button>
+                    ${buildRowEditHtml("Rename test")}
+                    <span class="lr-sec-kind">Narrative</span>
+                    ${buildRowOnlyHtml()}
                 `;
+                docPrintBar.querySelector(".lr-doc-name").textContent = test.Name || "Documented Report";
                 detailsDiv.appendChild(docPrintBar);
 
                 const editorDiv = document.createElement("div");
@@ -3364,20 +4028,27 @@ async function loadfunction() {
                 editorDiv.className = "editor-content";
                 detailsDiv.appendChild(editorDiv);
 
+                const docFooter = document.createElement("div");
+                docFooter.className = "lr-doc-footer";
+
+                const templatesWrap = document.createElement("div");
+                templatesWrap.className = "lr-doc-templates";
+                templatesWrap.innerHTML = '<span class="lr-doc-templates__label">Templates</span>';
                 const apiDataDiv = document.createElement("div");
                 apiDataDiv.id = `apiData-${uniqueTestId}`;
                 apiDataDiv.className = "api-data";
-                apiDataDiv.style.marginTop = "10px";
-                apiDataDiv.textContent = "Loading additional data...";
-                detailsDiv.appendChild(apiDataDiv);
+                apiDataDiv.textContent = "Loading…";
+                templatesWrap.appendChild(apiDataDiv);
+                docFooter.appendChild(templatesWrap);
 
                 const buttonsDiv = document.createElement("div");
                 buttonsDiv.className = "buttonsDiv";
 
                 const createButton = (text, className, clickHandler, iconHTML = null) => {
                     const button = document.createElement("button");
+                    button.type = "button";
+                    button.tabIndex = -1;
                     button.className = className;
-                    button.style.marginRight = "10px";
 
                     if (iconHTML) {
                         const iconElement = document.createElement("span");
@@ -3428,26 +4099,23 @@ async function loadfunction() {
                 restorePreviousButton.setAttribute('data-editor-id', uniqueTestId);
                 restorePreviousButton.setAttribute('data-action', 'restore-previous');
 
+                restorePreviousButton.querySelector("i")?.classList.replace("fa-rotate-right", "fa-rotate-left");
                 buttonsDiv.appendChild(saveTemplateButton);
                 buttonsDiv.appendChild(restoreDefaultButton);
                 buttonsDiv.appendChild(restorePreviousButton);
                 buttonsDiv.appendChild(saveAsDefaultButton);
-                detailsDiv.appendChild(buttonsDiv);
+                docFooter.appendChild(buttonsDiv);
+                detailsDiv.appendChild(docFooter);
 
                 detailsCell.appendChild(detailsDiv);
                 detailsRow.appendChild(pagebreakcell);
                 detailsRow.appendChild(detailsCell);
                 tbody.appendChild(detailsRow);
 
-                // âœ… Initialize editor AND fetch templates
-                setTimeout(() => {
-                    initEditor(uniqueTestId, test.interpretation);
-
-                    // Fetch templates after a small delay to ensure editor is ready
-                    setTimeout(() => {
-                        fetchTemplates(uniqueTestId, test._id);
-                    }, 500);
-                }, 1000);
+                // Editors boot once the whole report is laid out (see
+                // flushDocumentedEditorQueue) so they are never created on a
+                // detached node or moved while initialising.
+                documentedEditorQueue.push({ uniqueTestId, interpretation: test.interpretation, testId: test._id });
 
                 continue;
             }
@@ -3463,7 +4131,7 @@ async function loadfunction() {
                 // Row for tests with multiple parameters (dragging this moves the whole test block)
                 row.innerHTML = `
                 <td>${buildPageBreakCellHtml("lr-drag-handle--test", `Drag to reorder test in database${testOrderBadgeText ? ` (Order ${testOrderBadgeText})` : ""}`)}</td>
-                <td class="test-name"><div class="lr-test-cell-wrap"><input type="checkbox" class="lr-row-print-check lr-print-group-check lr-print-ui" checked tabindex="-1" title="Include this test and all its parameters in Selected Report" /><div class="test-name-cell">${safeTestName}</div><button type="button" class="lr-row-only-btn lr-print-ui" tabindex="-1">Only</button></div></td>
+                <td class="test-name"><div class="lr-test-cell-wrap"><input type="checkbox" class="lr-row-print-check lr-print-group-check lr-print-ui" checked tabindex="-1" title="Include this test and all its parameters in the report" /><div class="test-name-cell">${safeTestName}</div>${buildRowToolsHtml("Rename test")}</div></td>
                 <td></td>
                 <td></td>
                 <td></td>
@@ -3497,7 +4165,7 @@ async function loadfunction() {
                     paramRow.setAttribute("data-param-name", safeParaName);
                     paramRow.innerHTML = `
         <td>${buildPageBreakCellHtml("lr-drag-handle--param", `Drag to reorder parameter inside ${safeTestName}${paramOrderLabel}`)}</td>
-        <td style="padding-left: 20px;" class="test-name" id="parameters"><div class="lr-test-cell-wrap"><input type="checkbox" class="lr-row-print-check lr-print-param-check lr-print-ui" checked tabindex="-1" title="Include parameter in Selected Report" /><div class="test-name-cell">${safeParaName}</div><button type="button" class="lr-row-only-btn lr-print-ui" tabindex="-1">Only</button></div></td>
+        <td style="padding-left: 20px;" class="test-name" id="parameters"><div class="lr-test-cell-wrap"><input type="checkbox" class="lr-row-print-check lr-print-param-check lr-print-ui" checked tabindex="-1" title="Include this parameter in the report" /><div class="test-name-cell">${safeParaName}</div>${buildRowToolsHtml("Rename parameter")}</div></td>
         <td class="unit">
             <div class="value-column">
                 <div class="formulaIcon"></div>
@@ -3517,17 +4185,17 @@ async function loadfunction() {
                         data-for-random="${param.forRandom || false}"
                         data-lower-range="${param.lowerRange || ""}"
                         data-upper-range="${param.upperRange || ""}"
-                        class="value-input" 
+                        class="value-input" placeholder=" " autocomplete="off"
                         value="${param.defaultresult || ""}">
                     <button type="button" class="text-dropdown-trigger ${(param.ValueType || (param.text ? "text" : "numeric") || "numeric").toString().toLowerCase() === "text" ? "" : "placeholder-trigger"}" tabindex="-1">
                         <i class="fas fa-caret-down"></i>
                     </button>
                 </div>
-                <button class="add-remark" tabindex="-1">+</button>
+                <button type="button" class="add-remark" tabindex="-1" title="Add remark for this result" aria-label="Add remark"><i class="fa-solid fa-plus"></i></button>
             </div>
         </td>
-        <td>${param.unit || ""}</td>
-        <td class="reference"><i class="fas fa-edit" onclick="openModal(this)"></i>${param?.text || (lowerValue && upperValue ? `${lowerValue} - ${upperValue}` : "")}</td>
+        <td class="lr-unit-cell">${param.unit || ""}</td>
+        <td class="reference">${param?.text || (lowerValue && upperValue ? `${lowerValue} - ${upperValue}` : "")}<i class="fa-solid fa-pen" title="Edit reference range" onclick="openModal(this)"></i></td>
     `;
                     tbody.appendChild(paramRow);
                     // Add remark functionality
@@ -3538,17 +4206,7 @@ async function loadfunction() {
                     let paramRowCalc = null; // Pehle null se initialize karein
 
                     if (safeParaName === "Basophils Percentage") {
-                        paramRowCalc = document.createElement("tr");
-                        paramRowCalc.setAttribute("data-order", testOrderVal); // Set a data attribute for sorting
-                        paramRowCalc.setAttribute("data-test-block-id", testBlockId);
-                        paramRowCalc.setAttribute("data-row-role", "differential-total");
-                        paramRowCalc.setAttribute("data-owner-param-key", String(paramMasterKey));
-                        paramRowCalc.className = "exclude differential-total-row";
-
-                        const paramRowDiv = document.createElement("td");
-                        paramRowDiv.className = "differential-total-cell";
-                        paramRowDiv.setAttribute("colSpan", "4");
-                        paramRowCalc.appendChild(paramRowDiv);
+                        paramRowCalc = buildDifferentialTotalRow(testOrderVal, testBlockId, paramMasterKey);
                     }
 
                     // Sirf tab insert karein jab `paramRowCalc` exist kare
@@ -3562,22 +4220,24 @@ async function loadfunction() {
                             remarkRow.setAttribute("data-order", testOrderVal); // Set a data attribute for sorting
                             remarkRow.setAttribute("data-test-block-id", testBlockId);
                             remarkRow.setAttribute("data-row-role", "inline-remark");
+                            remarkRow.className = "lr-note-row";
                             remarkRow.innerHTML = `
                             <td></td>
                     <td>Remarks</td>
                     <td colspan="3">
-                        <textarea id="remarkoftest"></textarea>
-                        <i class="fa-solid fa-trash delete-row"></i>
+                        <textarea id="remarkoftest" placeholder="Remark for ${safeParaName.replace(/"/g, "&quot;")}"></textarea>
+                        <i class="fa-solid fa-trash delete-row" title="Remove remark"></i>
                     </td>
                 `;
                             tbody.insertBefore(remarkRow, paramRow.nextSibling);
-                            addRemarkButton.style.display = "none";
+                            addRemarkButton.style.visibility = "hidden";
                             addRemarkButton.remarkRow = remarkRow;
+                            remarkRow.querySelector("textarea")?.focus();
 
                             const deleteButton = remarkRow.querySelector(".delete-row");
                             deleteButton.addEventListener("click", () => {
                                 remarkRow.remove();
-                                addRemarkButton.style.display = "inline-block";
+                                addRemarkButton.style.visibility = "";
                                 addRemarkButton.remarkRow = null;
                             });
                         }
@@ -3591,7 +4251,7 @@ async function loadfunction() {
                 const singleRefType = (singleParam.ValueType || (singleParam.text ? "text" : "numeric") || "numeric").toString().toLowerCase();
                 row.innerHTML = `
     <td>${buildPageBreakCellHtml("lr-drag-handle--test", `Drag to reorder test in database${testOrderBadgeText ? ` (Order ${testOrderBadgeText})` : ""}`)}</td>
-    <td class="test-name"><div class="lr-test-cell-wrap"><input type="checkbox" class="lr-row-print-check lr-print-test-check lr-print-ui" checked tabindex="-1" title="Include this test in Selected Report" /><div class="test-name-cell">${safeTestName}</div><button type="button" class="lr-row-only-btn lr-print-ui" tabindex="-1">Only</button></div></td>
+    <td class="test-name"><div class="lr-test-cell-wrap"><input type="checkbox" class="lr-row-print-check lr-print-test-check lr-print-ui" checked tabindex="-1" title="Include this test in the report" /><div class="test-name-cell">${safeTestName}</div>${buildRowToolsHtml("Rename test")}</div></td>
     <td class="unit">
         <div class="value-column">
             <div class="formulaIcon"></div>
@@ -3599,7 +4259,7 @@ async function loadfunction() {
             <div class="value-field ${singleRefType === "text" ? "is-text-ref" : "is-numeric-ref"}">
                 <input type="text" 
                     name="valueInput" 
-                    class="value-input" 
+                    class="value-input" placeholder=" " autocomplete="off"
                     data-test-id="${test._id || ""}" 
                     data-param-id="${singleParam._id || ""}" 
                     data-master-param-key="${singleParam.masterParameterKey || singleParam._id || test._id || ('param_' + singleParaName.toLowerCase().replace(/[^a-z0-9]/g, ''))}"
@@ -3617,11 +4277,11 @@ async function loadfunction() {
                     <i class="fas fa-caret-down"></i>
                 </button>
             </div>
-            <button class="add-remark" tabindex="-1">+</button>
+            <button type="button" class="add-remark" tabindex="-1" title="Add remark for this result" aria-label="Add remark"><i class="fa-solid fa-plus"></i></button>
         </div>
     </td>
-    <td>${singleParam.unit || ""}</td>
-    <td class="reference"><i class="fas fa-edit" onclick="openModal(this)"></i>${singleParam?.text || (lowerValue && upperValue ? `${lowerValue} - ${upperValue}` : "")}</td>
+    <td class="lr-unit-cell">${singleParam.unit || ""}</td>
+    <td class="reference">${singleParam?.text || (lowerValue && upperValue ? `${lowerValue} - ${upperValue}` : "")}<i class="fa-solid fa-pen" title="Edit reference range" onclick="openModal(this)"></i></td>
 `;
                 tbody.appendChild(row);
 
@@ -3633,16 +4293,7 @@ async function loadfunction() {
                 let paramRowCalc = null; // Pehle null se initialize karein
 
                 if (test.Name === "Basophils Percentage") {
-                    paramRowCalc = document.createElement("tr");
-                    paramRowCalc.setAttribute("data-order", testOrderVal); // Set a data attribute for sorting
-                    paramRowCalc.setAttribute("data-test-block-id", testBlockId);
-                    paramRowCalc.setAttribute("data-row-role", "differential-total");
-                    paramRowCalc.className = "exclude differential-total-row";
-
-                    const paramRowDiv = document.createElement("td");
-                    paramRowDiv.className = "differential-total-cell";
-                    paramRowDiv.setAttribute("colSpan", "4");
-                    paramRowCalc.appendChild(paramRowDiv);
+                    paramRowCalc = buildDifferentialTotalRow(testOrderVal, testBlockId, "");
                 }
 
                 // Sirf tab insert karein jab `paramRowCalc` exist kare
@@ -3656,22 +4307,24 @@ async function loadfunction() {
                         remarkRow.setAttribute("data-order", testOrderVal); // Set a data attribute for sorting
                         remarkRow.setAttribute("data-test-block-id", testBlockId);
                         remarkRow.setAttribute("data-row-role", "inline-remark");
+                        remarkRow.className = "lr-note-row";
                         remarkRow.innerHTML = `
                         <td></td>
                         <td>Remarks</td>
                         <td colspan="3">
-                            <textarea id="remarkoftest"></textarea>
-                            <i class="fa-solid fa-trash delete-row"></i>
+                            <textarea id="remarkoftest" placeholder="Remark for ${safeTestName.replace(/"/g, "&quot;")}"></textarea>
+                            <i class="fa-solid fa-trash delete-row" title="Remove remark"></i>
                         </td>
                     `;
                         tbody.insertBefore(remarkRow, row.nextSibling);
-                        addRemarkButton.style.display = "none";
+                        addRemarkButton.style.visibility = "hidden";
                         addRemarkButton.remarkRow = remarkRow;
+                        remarkRow.querySelector("textarea")?.focus();
 
                         const deleteButton = remarkRow.querySelector(".delete-row");
                         deleteButton.addEventListener("click", () => {
                             remarkRow.remove();
-                            addRemarkButton.style.display = "inline-block";
+                            addRemarkButton.style.visibility = "";
                             addRemarkButton.remarkRow = null;
                         });
                     }
@@ -3760,31 +4413,49 @@ async function loadfunction() {
                 detailsRow.setAttribute("data-row-role", "test-details");
                 const detailsCell = document.createElement("td");
                 detailsCell.colSpan = 4;
+                detailsCell.className = "lr-details-cell";
 
+                // `.test-details` innerHTML is saved verbatim as the PDF "details"
+                // block, so presentation lives in CSS and the toggle sits outside it.
                 const detailsDiv = document.createElement("div");
                 detailsDiv.classList.add("test-details");
                 detailsDiv.innerHTML = detailBlocks.join("");
 
                 const pagebreakCell = document.createElement("td");
-                pagebreakCell.innerHTML = '<input type="checkbox" id="pagebreak" name="pagebreak" tabindex="-1">';
+                pagebreakCell.innerHTML = '<input type="checkbox" name="pagebreak" tabindex="-1" aria-hidden="true">';
 
                 detailsCell.appendChild(detailsDiv);
+                if (!shouldHideInterpretation && interpretationText) {
+                    detailsCell.classList.add("has-interp");
+                    const moreBtn = document.createElement("button");
+                    moreBtn.type = "button";
+                    moreBtn.tabIndex = -1;
+                    moreBtn.className = "lr-more-toggle lr-detail-more";
+                    moreBtn.textContent = "Show more";
+                    moreBtn.hidden = true; // revealed only when the text is actually clamped
+                    detailsCell.appendChild(moreBtn);
+                }
                 detailsRow.appendChild(pagebreakCell);
                 detailsRow.appendChild(detailsCell);
                 tbody.appendChild(detailsRow);
             }
         }
 
-        // Add buttons for Notes, Advice, and Remarks
+        // Footer: + Notes / + Advice / + Remarks (kept in <tfoot> so row-level
+        // selection, save and restore — which read `tbody tr` — ignore it).
+        const tfoot = document.createElement("tfoot");
         const buttonsRow = document.createElement("tr");
         const buttonsCell = document.createElement("td");
-        buttonsCell.colSpan = 4;
+        buttonsCell.colSpan = 5;
         buttonsCell.classList.add("table-buttons");
 
         const buttons = ["Add Notes", "Add Advice", "Add Remarks"];
         buttons.forEach((label) => {
+            const rowLabel = label.split(" ")[1];
             const button = document.createElement("button");
-            button.textContent = label;
+            button.type = "button";
+            button.innerHTML = `<i class="fa-solid fa-plus"></i> ${rowLabel}`;
+            button.title = `Add ${rowLabel.toLowerCase()} for this section`;
             button.classList.add("add-row-button");
             // Dynamically set tabindex="-1" to button
             button.setAttribute('tabindex', '-1');
@@ -3792,22 +4463,24 @@ async function loadfunction() {
             button.addEventListener("click", () => {
                 if (!button.additionalRow) {
                     const additionalRow = document.createElement("tr");
+                    additionalRow.className = "lr-note-row";
                     additionalRow.innerHTML = `
                     <td></td>
-                    <td>${label.split(" ")[1]}</td>
+                    <td>${rowLabel}</td>
                     <td colspan="3">
-                        <textarea></textarea>
-                        <i class="fa-solid fa-trash delete-row"></i>
+                        <textarea placeholder="${rowLabel} for this section"></textarea>
+                        <i class="fa-solid fa-trash delete-row" title="Remove ${rowLabel.toLowerCase()}"></i>
                     </td>
                 `;
                     tbody.appendChild(additionalRow);
                     button.style.display = "none";
                     button.additionalRow = additionalRow;
+                    additionalRow.querySelector("textarea")?.focus();
 
                     const deleteButton = additionalRow.querySelector(".delete-row");
                     deleteButton.addEventListener("click", () => {
                         additionalRow.remove();
-                        button.style.display = "inline-block";
+                        button.style.display = "";
                         button.additionalRow = null;
                     });
                 }
@@ -3818,7 +4491,8 @@ async function loadfunction() {
 
         table.appendChild(tbody);
         buttonsRow.appendChild(buttonsCell);
-        table.appendChild(buttonsRow);
+        tfoot.appendChild(buttonsRow);
+        table.appendChild(tfoot);
 
         if (isPanel && panelDetails) {
             const hidePanelInterpretation = parseStoredCheckboxFlag(
@@ -3834,7 +4508,14 @@ async function loadfunction() {
                 const interpretationDiv = document.createElement("div");
                 interpretationDiv.classList.add("interpretations");
                 interpretationDiv.id = `displayArea-${panelDetails._id}`;
-                interpretationDiv.innerHTML = `<h3 id="editButton-${panelDetails._id}">${panelDetails.interpretation ? 'Interpretations' : ''} <i class="fas fa-edit"></i></h3>
+                interpretationDiv.innerHTML = `
+                <div class="lr-interp-head">
+                    <span class="lr-interp-title">Interpretation</span>
+                    <div class="lr-interp-actions">
+                        <button type="button" class="lr-more-toggle lr-interp-more" tabindex="-1">Show more</button>
+                        <button type="button" class="lr-icon-btn" id="editButton-${panelDetails._id}" tabindex="-1" title="Edit interpretation" aria-label="Edit interpretation"><i class="fa-solid fa-pen"></i></button>
+                    </div>
+                </div>
                 <div class="pannelInterpretation" id="interpretationText-${panelDetails._id}">${panelDetails.interpretation || ""}</div>`;
                 interpretationCell.appendChild(interpretationDiv);
 
@@ -3842,14 +4523,15 @@ async function loadfunction() {
                 editorDiv.id = `editorContainer-${panelDetails._id}`;
                 editorDiv.classList.add("editorContainer");
                 editorDiv.style.display = "none";  // Hide the editor initially
-                editorDiv.innerHTML = `<div id="editor-${panelDetails._id}"></div>
-                <button id="saveButton-${panelDetails._id}" tabindex="-1">Save</button>
-                <button id="cancelButton-${panelDetails._id}" tabindex="-1">Cancel</button>`;
+                editorDiv.innerHTML = `<div id="editor-${panelDetails._id}" class="editor-content"></div>
+                <div class="lr-editor-actions">
+                    <button type="button" class="lr-btn lr-btn--secondary" id="cancelButton-${panelDetails._id}" tabindex="-1">Cancel</button>
+                    <button type="button" class="lr-btn lr-btn--primary" id="saveButton-${panelDetails._id}" tabindex="-1"><i class="fa-solid fa-check"></i><span>Apply</span></button>
+                </div>`;
                 interpretationCell.appendChild(editorDiv);
 
                 interpretationrow.appendChild(interpretationCell);
-                table.appendChild(interpretationrow);
-                // table.appendChild(tbody);
+                tfoot.appendChild(interpretationrow);
             }
         }
         // table.appendChild(buttonsRow);
@@ -3936,13 +4618,18 @@ async function loadfunction() {
         const tablesContainer = document.getElementById("tables-container");
         if (!tablesContainer) return;
 
+        // Caret button toggles the value picker. Prevent mousedown from stealing
+        // focus, otherwise the input's blur would close the picker first.
+        tablesContainer.addEventListener("mousedown", (event) => {
+            if (event.target.closest(".text-dropdown-trigger")) event.preventDefault();
+        });
         tablesContainer.addEventListener("click", (event) => {
             const trigger = event.target.closest(".text-dropdown-trigger");
             if (!trigger) return;
             const input = trigger.closest(".value-column")?.querySelector(".value-input");
             if (!isTextReferenceInput(input)) return;
             event.stopPropagation();
-            openTextDropdown(input);
+            toggleTextDropdown(input);
         });
 
         // Event delegation on document: ensures listeners are NEVER dropped even if container innerHTML re-renders
@@ -4000,7 +4687,8 @@ async function loadfunction() {
     }
 
     function getDifferentialTotalCell() {
-        return document.querySelector("tr.differential-total-row td");
+        return document.querySelector("tr.differential-total-row .differential-total-cell")
+            || document.querySelector("tr.differential-total-row td");
     }
 
     function getDifferentialPercentageState() {
@@ -4028,8 +4716,9 @@ async function loadfunction() {
         const totalCell = getDifferentialTotalCell();
         if (!totalCell) return;
 
+        const isOff = state.hasAnyValue && state.hasExpectedInputs && !state.isValid;
         totalCell.textContent = state.inputs.length
-            ? `Total: ${state.total.toFixed(2)} / ${DIFFERENTIAL_TOTAL_TARGET.toFixed(2)}`
+            ? `${state.total.toFixed(2)} / ${DIFFERENTIAL_TOTAL_TARGET.toFixed(0)}${isOff ? "  ·  must total 100" : ""}`
             : "";
         totalCell.classList.toggle("is-valid", state.hasAnyValue && state.isValid);
         totalCell.classList.toggle(
@@ -4044,15 +4733,8 @@ async function loadfunction() {
         const targetInput =
             inputs.find((input) => input.value.trim() === "" || Number.isNaN(parseFloat(input.value))) ||
             inputs[0];
-        const targetRow = targetInput.closest("tr") || targetInput;
-
-        smoothScrollTo(targetRow);
-        window.setTimeout(() => {
-            targetInput.focus({ preventScroll: true });
-            if (typeof targetInput.select === "function") {
-                targetInput.select();
-            }
-        }, 220);
+        // Focus first, then bring the row into view in the same frame (no delayed jump).
+        focusFieldWithCenteredScroll(targetInput);
     }
 
     function syncDifferentialPercentageValidation(options = {}) {
@@ -4875,7 +5557,7 @@ async function loadfunction() {
         if (selectiveReportMod) return selectiveReportMod;
         try {
             const origin = (typeof BASE_URL === "string" && BASE_URL) ? BASE_URL : window.location.origin;
-            selectiveReportMod = await import(`${origin}/js/selectiveReportEngine.mjs?v=1`);
+            selectiveReportMod = await import(`${origin}/js/selectiveReportEngine.mjs?v=2`);
         } catch (err) {
             console.warn("[LabReport] selectiveReportEngine unavailable:", err?.message || err);
         }
@@ -4894,8 +5576,7 @@ async function loadfunction() {
     function getRowPrintLabel(row) {
         if (!row) return "";
         if (row.getAttribute("data-row-role") === "documented-test") {
-            const lbl = row.querySelector(".lr-doc-print-bar span")?.textContent || "";
-            return lbl.replace(/^Include in Report:\s*/i, "").trim();
+            return (row.querySelector(".lr-doc-name")?.textContent || "").trim();
         }
         return (row.querySelector(".test-name-cell")?.textContent || row.querySelector(".test-name")?.textContent || "").trim();
     }
@@ -4913,6 +5594,45 @@ async function loadfunction() {
         return clone.outerHTML;
     }
 
+    // On-screen "include in report" state of a row: true / false, or null for rows
+    // without their own checkbox (remarks, method/instrument details, notes).
+    function getRowSelectionFlag(row) {
+        const cb = row?.querySelector?.(".lr-row-print-check");
+        if (!cb) return null;
+        if (row.getAttribute("data-row-role") === "multi-header") {
+            return Boolean(cb.checked || cb.indeterminate);
+        }
+        return Boolean(cb.checked);
+    }
+
+    function getSelectionCounts() {
+        const container = document.getElementById("tables-container");
+        const leafs = container
+            ? Array.from(container.querySelectorAll("tbody tr")).filter(
+                (tr) => tr.querySelector(".lr-row-print-check") && tr.getAttribute("data-row-role") !== "multi-header"
+            )
+            : [];
+        const selected = leafs.filter((tr) => tr.querySelector(".lr-row-print-check")?.checked).length;
+        return {
+            selected,
+            total: leafs.length,
+            isSubset: selected > 0 && selected < leafs.length,
+            isEmpty: leafs.length > 0 && selected === 0,
+        };
+    }
+
+    const REPORT_FORMAT_LABELS = {
+        reportFormat1: "Format 1",
+        reportFormat: "Format 2",
+        reportFormat3: "Format 3",
+        reportFormat4: "Format 4",
+        reportFormat5: "Format 5",
+    };
+
+    // Re-syncs every selection indicator; replaced by the real implementation once
+    // the controls are initialised.
+    let syncSelectionUi = () => {};
+
     function initializeSelectiveReportControls() {
         const container = document.getElementById("tables-container");
         if (!container || container.dataset.selInitialized === "true") return;
@@ -4924,10 +5644,11 @@ async function loadfunction() {
         const panelRowEl = document.getElementById("lrSelPanelRow");
         const matrixEl = document.getElementById("lrSelQuickMatrix");
         const toggleBtn = document.getElementById("lrSelToggleDetailsBtn");
+        const toggleLabelEl = document.getElementById("lrSelToggleLabel");
         const allBtn = document.getElementById("lrSelAllBtn");
         const noneBtn = document.getElementById("lrSelNoneBtn");
-        const selectedReportBtn = document.getElementById("selectedReportBtn");
-        const selectedReportLbl = document.getElementById("lrSelectedReportLabel");
+        const finalBtn = document.getElementById("finalBtn");
+        const finalLabelEl = document.getElementById("lrFinalLabel");
         const formatSelectEl = document.getElementById("lrSelectedFormatSelect");
 
         if (formatSelectEl) {
@@ -4937,7 +5658,7 @@ async function loadfunction() {
                     : user?.pdfFormat
             ).trim() || "reportFormat1";
             const opt0 = formatSelectEl.querySelector('option[value=""]');
-            if (opt0) opt0.textContent = `Default (${defFormat})`;
+            if (opt0) opt0.textContent = `Default (${REPORT_FORMAT_LABELS[defFormat] || defFormat})`;
         }
 
         const getAllSections = () => Array.from(container.querySelectorAll(".section"));
@@ -4947,6 +5668,8 @@ async function loadfunction() {
             );
         const getLeafRowsIn = (root) =>
             getSelectableRowsIn(root).filter((tr) => tr.getAttribute("data-row-role") !== "multi-header");
+        const countChecked = (rows) =>
+            rows.filter((tr) => tr.querySelector(".lr-row-print-check")?.checked).length;
 
         const getGroupChildParams = (groupRow) => {
             const tbody = groupRow?.closest("tbody");
@@ -4962,7 +5685,7 @@ async function loadfunction() {
             return tbody.querySelector(`tr[data-test-block-id="${CSS.escape(blockId)}"][data-row-role="multi-header"]`);
         };
 
-        // Map package memberships cleanly from testpanels.packages
+        // Map package memberships from testpanels.packages
         const packages = Array.isArray(testpanels?.packages) ? testpanels.packages : [];
         const packageMembersMap = new Map();
 
@@ -4970,21 +5693,31 @@ async function loadfunction() {
             const testNameSet = new Set(
                 (pkg?.testIds || []).map((t) => normalizeSelCmp(t?.Name || t?.testName)).filter(Boolean)
             );
+            const testIdSet = new Set(
+                (pkg?.testIds || []).map((t) => String(t?._id || t || "")).filter(Boolean)
+            );
             const panelNameSet = new Set(
                 (pkg?.pannelIds || []).map((p) => normalizeSelCmp(p?.name || p?.panelName)).filter(Boolean)
+            );
+            const panelIdSet = new Set(
+                (pkg?.pannelIds || []).map((p) => String(p?._id || p || "")).filter(Boolean)
             );
             const matchedRows = new Set();
 
             getAllSections().forEach((sec) => {
                 const secTitleNorm = normalizeSelCmp(sec.dataset.panelTitle || "");
-                const secIsInPkg = sec.dataset.isPanel === "1" && panelNameSet.has(secTitleNorm);
+                const secIsInPkg = sec.dataset.isPanel === "1" && (
+                    panelIdSet.has(String(sec.dataset.panelId || "")) || panelNameSet.has(secTitleNorm)
+                );
                 getSelectableRowsIn(sec).forEach((tr) => {
                     if (secIsInPkg) {
                         matchedRows.add(tr);
                         return;
                     }
+                    const blockId = String(tr.getAttribute("data-test-block-id") || "");
                     const rowNorm = normalizeSelCmp(getRowPrintLabel(tr));
-                    if (rowNorm && testNameSet.has(rowNorm)) {
+                    const isMember = (blockId && testIdSet.has(blockId)) || (rowNorm && testNameSet.has(rowNorm));
+                    if (isMember) {
                         matchedRows.add(tr);
                         if (tr.getAttribute("data-row-role") === "multi-header") {
                             getGroupChildParams(tr).forEach((ch) => matchedRows.add(ch));
@@ -4996,85 +5729,86 @@ async function loadfunction() {
         };
 
         const syncAllHierarchyStates = () => {
-            // 1. Sync multi-header checkboxes from their child params
+            // 1. Multi-parameter headers follow their parameters
             container.querySelectorAll('tr[data-row-role="multi-header"]').forEach((gRow) => {
                 const gCb = gRow.querySelector(".lr-row-print-check");
                 const params = getGroupChildParams(gRow);
                 if (!gCb || !params.length) return;
-                const checkedCount = params.filter((p) => p.querySelector(".lr-row-print-check")?.checked).length;
+                const checkedCount = countChecked(params);
                 gCb.checked = checkedCount === params.length;
                 gCb.indeterminate = checkedCount > 0 && checkedCount < params.length;
                 gRow.classList.toggle("lr-row-excluded", checkedCount === 0);
             });
 
-            // 2. Update row visual excluded styling
+            // 2. Row "excluded" styling
             getSelectableRowsIn(container).forEach((tr) => {
                 if (tr.getAttribute("data-row-role") === "multi-header") return;
                 const cb = tr.querySelector(".lr-row-print-check");
                 tr.classList.toggle("lr-row-excluded", Boolean(cb && !cb.checked));
             });
 
-            // 3. Sync section header checkboxes + panel pills
+            // 3. Section header checkboxes
             const sections = getAllSections();
             sections.forEach((sec) => {
                 const secCb = sec.querySelector(".lr-sec-print-check");
                 const leafs = getLeafRowsIn(sec);
                 if (!secCb || !leafs.length) return;
-                const checkedCount = leafs.filter((tr) => tr.querySelector(".lr-row-print-check")?.checked).length;
+                const checkedCount = countChecked(leafs);
                 secCb.checked = checkedCount === leafs.length;
                 secCb.indeterminate = checkedCount > 0 && checkedCount < leafs.length;
+                sec.classList.toggle("lr-section-excluded", checkedCount === 0);
             });
 
-            // 4. Sync quick panel chip checkboxes
+            // 4. Panel / test chips
             if (panelRowEl) {
-                panelRowEl.querySelectorAll("input[data-sec-idx]").forEach((cb) => {
-                    const idx = Number(cb.getAttribute("data-sec-idx"));
-                    const sec = sections[idx];
-                    if (!sec) return;
+                panelRowEl.querySelectorAll("input[data-sec-uid]").forEach((cb) => {
+                    const sec = container.querySelector(`.section[data-sec-uid="${CSS.escape(cb.getAttribute("data-sec-uid"))}"]`);
+                    const chip = cb.closest(".lr-sel-chip");
+                    if (!sec) {
+                        chip?.remove();
+                        return;
+                    }
                     const leafs = getLeafRowsIn(sec);
-                    const checkedCount = leafs.filter((tr) => tr.querySelector(".lr-row-print-check")?.checked).length;
+                    const checkedCount = countChecked(leafs);
                     cb.checked = leafs.length > 0 && checkedCount === leafs.length;
                     cb.indeterminate = checkedCount > 0 && checkedCount < leafs.length;
+                    const textEl = chip?.querySelector(".lr-sel-chip-text");
+                    if (textEl) textEl.textContent = sec.dataset.panelTitle || sec.dataset.catName || "Section";
+                    const countEl = chip?.querySelector(".lr-sel-count");
+                    if (countEl) countEl.textContent = `${checkedCount}/${leafs.length}`;
                 });
             }
 
-            // 5. Sync package chips
+            // 5. Package chips
             if (pkgRowEl) {
                 pkgRowEl.querySelectorAll("input[data-pkg-key]").forEach((cb) => {
                     const key = cb.getAttribute("data-pkg-key");
                     const rows = (packageMembersMap.get(key) || []).filter(
-                        (tr) => tr.getAttribute("data-row-role") !== "multi-header"
+                        (tr) => tr.isConnected && tr.getAttribute("data-row-role") !== "multi-header"
                     );
                     if (!rows.length) return;
-                    const checkedCount = rows.filter((tr) => tr.querySelector(".lr-row-print-check")?.checked).length;
+                    const checkedCount = countChecked(rows);
                     cb.checked = checkedCount === rows.length;
                     cb.indeterminate = checkedCount > 0 && checkedCount < rows.length;
                 });
             }
 
-            // 6. Update top badge & button labels
-            const allLeafs = getLeafRowsIn(container);
-            const selectedCount = allLeafs.filter((tr) => tr.querySelector(".lr-row-print-check")?.checked).length;
-            const totalCount = allLeafs.length;
-
+            // 6. Summary badge + Final Report button
+            const { selected, total, isSubset, isEmpty } = getSelectionCounts();
             if (badgeEl && summaryTextEl) {
-                badgeEl.classList.remove("is-subset", "is-empty");
-                if (selectedCount === 0) {
-                    badgeEl.classList.add("is-empty");
-                    summaryTextEl.textContent = `Report Selection: 0 / ${totalCount} items (Select at least 1)`;
-                } else if (selectedCount === totalCount) {
-                    summaryTextEl.textContent = `Report Selection: All Selected (${totalCount} / ${totalCount} — Full Report)`;
-                } else {
-                    badgeEl.classList.add("is-subset");
-                    summaryTextEl.textContent = `Selected Subset: ${selectedCount} / ${totalCount} items for Report`;
-                }
+                badgeEl.classList.toggle("is-empty", isEmpty);
+                badgeEl.classList.toggle("is-subset", isSubset);
+                summaryTextEl.textContent = isEmpty
+                    ? "Nothing selected to print"
+                    : isSubset
+                        ? `Printing ${selected} of ${total}`
+                        : `All ${total} selected`;
             }
-            if (selectedReportBtn && selectedReportLbl) {
-                selectedReportBtn.disabled = selectedCount === 0;
-                selectedReportLbl.textContent =
-                    selectedCount === totalCount
-                        ? `Selected Report (${totalCount})`
-                        : `Selected Report (${selectedCount}/${totalCount})`;
+            if (finalBtn && finalLabelEl) {
+                finalLabelEl.textContent = isSubset ? `Final Report (${selected}/${total})` : "Final Report";
+                finalBtn.title = isSubset
+                    ? `Save all results and open a report with only the ${selected} selected item(s) (Ctrl+Enter)`
+                    : "Save all results and open the report (Ctrl+Enter)";
             }
         };
 
@@ -5090,29 +5824,46 @@ async function loadfunction() {
         };
 
         const selectOnlyRows = (targetRows) => {
-            setRowsChecked(getSelectableRowsIn(container), false);
+            getSelectableRowsIn(container).forEach((tr) => {
+                const cb = tr.querySelector(".lr-row-print-check");
+                if (cb) {
+                    cb.checked = false;
+                    cb.indeterminate = false;
+                }
+            });
             setRowsChecked(targetRows, true);
-            syncAllHierarchyStates();
         };
 
-        // Build Quick Package & Panel chips cleanly
-        const sections = getAllSections();
+        const buildChip = (attrName, attrValue, labelText, countText) => {
+            const chip = document.createElement("div");
+            chip.className = "lr-sel-chip";
+            chip.innerHTML = `
+                <label>
+                    <input type="checkbox" checked />
+                    <span class="lr-sel-chip-text"></span>
+                    <span class="lr-sel-count"></span>
+                </label>
+                <button type="button" class="lr-sel-only-btn" title="Print only this">Only</button>
+            `;
+            const input = chip.querySelector("input");
+            input.setAttribute(attrName, attrValue);
+            chip.querySelector(".lr-sel-chip-text").textContent = labelText;
+            chip.querySelector(".lr-sel-count").textContent = countText;
+            return chip;
+        };
+
+        // Quick package chips
+        let chipCount = 0;
         if (pkgRowEl && packages.length > 0) {
-            pkgRowEl.style.display = "flex";
-            pkgRowEl.innerHTML = `<span class="lr-sel-group-lbl"><i class="fa-solid fa-box-open"></i> Packages:</span>`;
+            pkgRowEl.innerHTML = `<span class="lr-sel-group-lbl">Packages</span>`;
             packages.forEach((pkg, idx) => {
                 const pkgKey = String(pkg?._id || `pkg_${idx}`);
                 const members = findMemberCheckboxesForPackage(pkg);
                 packageMembersMap.set(pkgKey, members);
                 if (!members.length) return;
 
-                const chip = document.createElement("div");
-                chip.className = "lr-sel-chip";
-                chip.innerHTML = `
-                    <input type="checkbox" data-pkg-key="${pkgKey}" checked />
-                    <span>${pkg.packageName}</span>
-                    <button type="button" class="lr-sel-only-btn">Only</button>
-                `;
+                const leafCount = members.filter((tr) => tr.getAttribute("data-row-role") !== "multi-header").length;
+                const chip = buildChip("data-pkg-key", pkgKey, pkg.packageName || "Package", String(leafCount));
                 chip.querySelector("input").addEventListener("change", (e) => {
                     setRowsChecked(members, e.target.checked);
                 });
@@ -5120,22 +5871,23 @@ async function loadfunction() {
                     selectOnlyRows(members);
                 });
                 pkgRowEl.appendChild(chip);
+                chipCount += 1;
             });
-            if (matrixEl) matrixEl.classList.add("is-open");
+            pkgRowEl.style.display = pkgRowEl.querySelector(".lr-sel-chip") ? "flex" : "none";
         }
 
+        // Quick panel / test chips (keyed by a stable section uid, so they keep
+        // working after a section is moved to another category)
+        const sections = getAllSections();
         if (panelRowEl && sections.length > 0) {
-            panelRowEl.innerHTML = `<span class="lr-sel-group-lbl"><i class="fa-solid fa-vials"></i> Panels / Categories:</span>`;
+            panelRowEl.innerHTML = `<span class="lr-sel-group-lbl">Panels &amp; tests</span>`;
             sections.forEach((sec, idx) => {
+                const uid = sec.dataset.secUid || `sec_auto_${idx}`;
+                sec.dataset.secUid = uid;
                 const label = sec.dataset.panelTitle || sec.dataset.catName || `Section ${idx + 1}`;
                 const leafs = getLeafRowsIn(sec);
-                const chip = document.createElement("div");
-                chip.className = "lr-sel-chip";
-                chip.innerHTML = `
-                    <input type="checkbox" data-sec-idx="${idx}" checked />
-                    <span>${label} (${leafs.length})</span>
-                    <button type="button" class="lr-sel-only-btn">Only</button>
-                `;
+                if (!leafs.length) return;
+                const chip = buildChip("data-sec-uid", uid, label, `${leafs.length}/${leafs.length}`);
                 chip.querySelector("input").addEventListener("change", (e) => {
                     setRowsChecked(getSelectableRowsIn(sec), e.target.checked);
                 });
@@ -5143,13 +5895,17 @@ async function loadfunction() {
                     selectOnlyRows(getSelectableRowsIn(sec));
                 });
                 panelRowEl.appendChild(chip);
+                chipCount += 1;
             });
-            if (matrixEl && sections.length > 1) {
-                matrixEl.classList.add("is-open");
-            }
+        }
+        if (toggleLabelEl) {
+            toggleLabelEl.textContent = packages.length ? "Panels & packages" : "Panels & tests";
+        }
+        if (toggleBtn && chipCount === 0) {
+            toggleBtn.style.display = "none";
         }
 
-        // Delegate clicks/changes inside #tables-container for sections & rows
+        // Section / row checkboxes inside the tables
         container.addEventListener("change", (e) => {
             const target = e.target;
             if (!(target instanceof HTMLInputElement)) return;
@@ -5193,7 +5949,8 @@ async function loadfunction() {
         });
 
         toggleBtn?.addEventListener("click", () => {
-            matrixEl?.classList.toggle("is-open");
+            const isOpen = matrixEl?.classList.toggle("is-open");
+            toggleBtn.setAttribute("aria-expanded", isOpen ? "true" : "false");
         });
         allBtn?.addEventListener("click", () => {
             setRowsChecked(getSelectableRowsIn(container), true);
@@ -5202,84 +5959,102 @@ async function loadfunction() {
             setRowsChecked(getSelectableRowsIn(container), false);
         });
 
+        syncSelectionUi = syncAllHierarchyStates;
         syncAllHierarchyStates();
     }
 
-    async function buildSelectionManifestForSavedReport(savedReportDoc) {
+    // Plain-text comparison key for a saved / on-screen row. Saved rows come back
+    // HTML-escaped by the API's xss-clean middleware (`&lt;td …>Name&lt;/td>`),
+    // so decode before stripping tags.
+    function selectionAlignKey(raw) {
+        return normalizeSelCmp(
+            String(raw ?? "")
+                .replace(/&lt;/gi, "<")
+                .replace(/&gt;/gi, ">")
+        )
+            .replace(/&quot;/gi, "\"")
+            .replace(/&#0?39;/gi, "'")
+            .replace(/&amp;/gi, "&");
+    }
+
+    /**
+     * Builds the selective-print manifest for a freshly saved report.
+     *
+     * `selectionSnapshot` is captured by extractTableData() from the exact rows
+     * that were sent: [{ category, title, rows: [{ key, checked }] }]. The server
+     * may drop empty rows/tables but never reorders them, so a forward walk
+     * aligns every saved row with its on-screen checkbox exactly. Items are then
+     * matched by key only (`matchBy: "keys"`), so an unchecked test can no longer
+     * sneak back in because another test shares its name.
+     */
+    async function buildSelectionManifestForSavedReport(savedReportDoc, selectionSnapshot = []) {
         const mod = await loadSelectiveEngineSafe();
         if (!mod || !savedReportDoc) return null;
 
-        const container = document.getElementById("tables-container");
-        const sections = Array.from(container?.querySelectorAll(".section") || []);
         const tree = mod.buildReportSelectionTree(savedReportDoc, testpanels);
-        const leafItems = [];
-        tree.sections.forEach((sec) => {
-            const hasChildren = new Set(sec.items.filter((i) => i.parentKey).map((i) => i.parentKey));
-            sec.items.forEach((it) => {
-                if (it.kind === "group" && hasChildren.has(it.key)) return;
-                leafItems.push({ sec, it });
+        const savedCats = Array.isArray(savedReportDoc.CategoryAndTest) ? savedReportDoc.CategoryAndTest : [];
+        const snapTables = Array.isArray(selectionSnapshot) ? selectionSnapshot : [];
+        const savedRowKey = (t) => selectionAlignKey(t?.testName || t?.details || t?.remark || "");
+
+        let tablePtr = 0;
+        const flagsByCat = savedCats.map((cat) => {
+            const catKey = selectionAlignKey(cat?.category);
+            const titleKey = selectionAlignKey(cat?.title);
+            let j = tablePtr;
+            while (
+                j < snapTables.length &&
+                !(snapTables[j].categoryKey === catKey && snapTables[j].titleKey === titleKey)
+            ) {
+                j += 1;
+            }
+            if (j >= snapTables.length) return null;
+            tablePtr = j + 1;
+
+            const rows = snapTables[j].rows || [];
+            let rowPtr = 0;
+            return (Array.isArray(cat?.tests) ? cat.tests : []).map((test) => {
+                const key = savedRowKey(test);
+                let q = rowPtr;
+                while (q < rows.length && rows[q].key !== key) q += 1;
+                if (q >= rows.length) return null;
+                rowPtr = q + 1;
+                return rows[q].checked;
             });
         });
 
-        // Build per-(sectionTitle, label) queue of checked booleans from current DOM rows
-        const checkedQueueBySection = new Map();
-        sections.forEach((sec) => {
-            const catName = sec.closest(".grouped-section")?.querySelector("h2")?.textContent || sec.dataset.catName || "";
-            const panelTitle = sec.dataset.panelTitle || sec.querySelector("h3")?.textContent || "";
-            const isPanel = sec.dataset.isPanel === "1";
-            const bucketKey = `${normalizeSelCmp(catName)}::${normalizeSelCmp(isPanel ? panelTitle : catName)}`;
-            if (!checkedQueueBySection.has(bucketKey)) checkedQueueBySection.set(bucketKey, new Map());
-            const itemMap = checkedQueueBySection.get(bucketKey);
+        // Last-resort lookup for a row the walk could not place.
+        const container = document.getElementById("tables-container");
+        const domFallback = (label) => {
+            const norm = selectionAlignKey(label);
+            if (!norm || !container) return null;
+            const match = Array.from(container.querySelectorAll("tbody tr")).find((tr) =>
+                tr.querySelector(".lr-row-print-check") &&
+                tr.getAttribute("data-row-role") !== "multi-header" &&
+                selectionAlignKey(getRowPrintLabel(tr)) === norm
+            );
+            return match ? getRowSelectionFlag(match) : null;
+        };
 
-            sec.querySelectorAll("tbody tr").forEach((tr) => {
-                const cb = tr.querySelector(".lr-row-print-check");
-                if (!cb) return;
-                const role = tr.getAttribute("data-row-role");
-                if (role === "multi-header") return;
-
-                let hasVal = false;
-                if (role === "documented-test") {
-                    const ed = tr.querySelector("[id^='editorContent']");
-                    const uId = ed?.id?.replace("editorContent-", "");
-                    hasVal = Boolean(uId && getEditorContent(uId));
-                } else {
-                    const inp = tr.querySelector(".value-input");
-                    hasVal = inp ? !isBlankOrDotOnlyValue(inp.value) : true;
-                }
-                if (!hasVal) return;
-
-                const lblNorm = normalizeSelCmp(getRowPrintLabel(tr));
-                if (!itemMap.has(lblNorm)) itemMap.set(lblNorm, []);
-                itemMap.get(lblNorm).push(Boolean(cb.checked));
+        const leafItems = [];
+        tree.sections.forEach((sec) => {
+            const groupsWithChildren = new Set(sec.items.filter((i) => i.parentKey).map((i) => i.parentKey));
+            sec.items.forEach((it) => {
+                if (it.kind === "group" && groupsWithChildren.has(it.key)) return;
+                leafItems.push(it);
             });
         });
 
         const selectedKeys = [];
-        const selectedLabels = [];
+        const displayLabels = [];
         let allChecked = true;
 
-        leafItems.forEach(({ sec, it }) => {
-            const bucketKey = `${normalizeSelCmp(sec.categoryName)}::${normalizeSelCmp(sec.isPanel ? sec.panelTitle : sec.categoryName)}`;
-            const itemMap = checkedQueueBySection.get(bucketKey);
-            const normLabel = normalizeSelCmp(it.label);
-            let isChecked = true;
-
-            if (itemMap && itemMap.has(normLabel) && itemMap.get(normLabel).length > 0) {
-                isChecked = itemMap.get(normLabel).shift();
-            } else {
-                // Fallback match across DOM rows by label when categorized headings were merged
-                const domMatch = Array.from(container.querySelectorAll("tbody tr")).find((tr) => {
-                    const cb = tr.querySelector(".lr-row-print-check");
-                    return cb && tr.getAttribute("data-row-role") !== "multi-header" && normalizeSelCmp(getRowPrintLabel(tr)) === normLabel;
-                });
-                if (domMatch) {
-                    isChecked = Boolean(domMatch.querySelector(".lr-row-print-check")?.checked);
-                }
-            }
-
+        leafItems.forEach((it) => {
+            let flag = flagsByCat[it.catIdx]?.[it.testIdx];
+            if (flag === null || flag === undefined) flag = domFallback(it.label);
+            const isChecked = flag !== false;
             if (isChecked) {
                 selectedKeys.push(it.key);
-                selectedLabels.push(it.shortLabel || it.label);
+                displayLabels.push(it.shortLabel || it.label);
             } else {
                 allChecked = false;
             }
@@ -5290,28 +6065,538 @@ async function loadfunction() {
         }
 
         return {
-            version: 1,
+            version: 2,
+            matchBy: "keys",
             bookingId: savedReportDoc.bookingId || booking?.bookingId || "",
             reportId: String(savedReportDoc._id || ""),
             mode: allChecked ? "full" : "selected",
             allSelected: allChecked,
             selectedItemKeys: selectedKeys,
-            selectedLabels,
+            selectedLabels: [],
+            displayLabels,
             includeMoreDetails: true,
         };
     }
 
+    /* ======================================================================
+       Inline edits: rename test / parameter / panel, change category.
+       Changes go straight to the catalogue (tenant-scoped API) and the page
+       updates in place.
+       ====================================================================== */
+    function escapeHtmlText(value) {
+        return String(value ?? "").replace(/[&<>"']/g, (ch) => ({
+            "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;",
+        }[ch]));
+    }
+
+    async function postReportEdit(path, payload) {
+        const response = await fetch(`${BASE_URL}/api/v1/user/report-edit/${path}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "include",
+            body: JSON.stringify(payload || {}),
+        });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) {
+            throw new Error(body?.message || body?.error || "Update failed. Please try again.");
+        }
+        return body;
+    }
+
+    let reportCategoriesCache = null;
+    async function loadReportCategories() {
+        if (reportCategoriesCache) return reportCategoriesCache;
+        const body = await postReportEdit("categories", {});
+        reportCategoriesCache = Array.isArray(body?.data) ? body.data : [];
+        return reportCategoriesCache;
+    }
+
+    // Re-saves entered values so they stay attached after a rename (single-test
+    // and parameter values are keyed by their display name).
+    async function persistEnteredValuesQuietly() {
+        try {
+            await checkFields(false);
+        } catch (error) {
+            console.warn("[LabReport] Could not re-save entered values after rename:", error);
+        }
+    }
+
+    function replaceInvestigationName(oldName, newName) {
+        const oldKey = String(oldName || "").trim().toLowerCase();
+        if (!oldKey || !newName) return;
+        let changed = false;
+        uniquetestArray2 = uniquetestArray2.map((name) => {
+            if (String(name || "").trim().toLowerCase() === oldKey) {
+                changed = true;
+                return newName;
+            }
+            return name;
+        });
+        if (!changed) return;
+        uniquetestArray2 = [...new Set(uniquetestArray2)];
+        const invEl = document.querySelector("#lrApp .lr-pt__inv");
+        if (invEl) {
+            invEl.textContent = uniquetestArray2.join(", ");
+            invEl.title = invEl.textContent;
+        }
+    }
+
+    function startInlineEdit(anchorEl, { value, label = "Name", onSave }) {
+        if (!anchorEl || anchorEl.dataset.lrEditing === "1") return;
+        anchorEl.dataset.lrEditing = "1";
+
+        const wrap = document.createElement("span");
+        wrap.className = "lr-inline-edit lr-print-ui";
+        wrap.innerHTML = `
+            <input type="text" maxlength="200" aria-label="${escapeHtmlText(label)}" />
+            <button type="button" class="lr-icon-btn lr-inline-ok" title="Save (Enter)" aria-label="Save"><i class="fa-solid fa-check"></i></button>
+            <button type="button" class="lr-icon-btn lr-inline-cancel" title="Cancel (Esc)" aria-label="Cancel"><i class="fa-solid fa-xmark"></i></button>
+        `;
+        const input = wrap.querySelector("input");
+        input.value = value || "";
+        const previousDisplay = anchorEl.style.display;
+        anchorEl.style.display = "none";
+        anchorEl.after(wrap);
+        input.focus();
+        input.select();
+
+        let busy = false;
+        let closed = false;
+        const close = () => {
+            if (closed) return;
+            closed = true;
+            wrap.remove();
+            anchorEl.style.display = previousDisplay;
+            delete anchorEl.dataset.lrEditing;
+        };
+        const commit = async () => {
+            if (busy || closed) return;
+            const next = input.value.replace(/\s+/g, " ").trim();
+            if (!next) {
+                showStatusMessage(`${label} cannot be empty.`, "warn");
+                input.focus();
+                return;
+            }
+            if (next === String(value || "").trim()) {
+                close();
+                return;
+            }
+            busy = true;
+            wrap.classList.add("is-saving");
+            try {
+                await onSave(next);
+                close();
+            } catch (error) {
+                busy = false;
+                wrap.classList.remove("is-saving");
+                showStatusMessage(error?.message || "Could not save the change.", "error", 4500);
+                input.focus();
+            }
+        };
+
+        input.addEventListener("keydown", (event) => {
+            if (event.key === "Enter") {
+                event.preventDefault();
+                event.stopPropagation();
+                commit();
+            } else if (event.key === "Escape") {
+                event.preventDefault();
+                close();
+            }
+        });
+        wrap.querySelectorAll("button").forEach((btn) => {
+            // Keep focus in the input so blur does not cancel before the click lands.
+            btn.addEventListener("mousedown", (event) => event.preventDefault());
+        });
+        wrap.querySelector(".lr-inline-ok").addEventListener("click", commit);
+        wrap.querySelector(".lr-inline-cancel").addEventListener("click", close);
+        input.addEventListener("blur", () => {
+            window.setTimeout(() => {
+                if (!busy && !closed && !wrap.contains(document.activeElement)) close();
+            }, 150);
+        });
+    }
+
+    function applyTestRenameInDom(testId, oldName, newName) {
+        const container = document.getElementById("tables-container");
+        if (!container || !testId) return;
+        const escapedId = CSS.escape(String(testId));
+
+        container.querySelectorAll(`tr[data-test-block-id="${escapedId}"]`).forEach((row) => {
+            const role = row.getAttribute("data-row-role");
+            if (role === "documented-test") {
+                const nameEl = row.querySelector(".lr-doc-name");
+                if (nameEl) nameEl.textContent = newName;
+            } else if (role === "multi-header" || role === "single-test") {
+                const nameEl = row.querySelector(".test-name-cell");
+                if (nameEl) nameEl.textContent = newName;
+            }
+            if (role === "single-test") {
+                const input = row.querySelector(".value-input");
+                if (input) {
+                    input.dataset.id = newName;
+                    if (String(input.dataset.paramName || "").trim() === String(oldName || "").trim()) {
+                        input.dataset.paramName = newName;
+                    }
+                }
+            }
+        });
+
+        container.querySelectorAll(`.section[data-test-id="${escapedId}"]`).forEach((section) => {
+            const h3 = section.querySelector(".lr-sec-head-bar h3");
+            if (h3) {
+                h3.textContent = newName;
+                h3.title = newName;
+            }
+            section.dataset.panelTitle = newName;
+        });
+
+        replaceInvestigationName(oldName, newName);
+        syncSelectionUi();
+    }
+
+    function beginTestRename(anchorEl, testId) {
+        const oldName = (anchorEl?.textContent || "").trim();
+        startInlineEdit(anchorEl, {
+            value: oldName,
+            label: "Test name",
+            onSave: async (name) => {
+                const result = await postReportEdit("rename-test", { testId, name });
+                applyTestRenameInDom(testId, oldName, result?.name || name);
+                await persistEnteredValuesQuietly();
+                showStatusMessage("Test name updated.", "success");
+            },
+        });
+    }
+
+    function beginRowRename(row) {
+        if (!row) return;
+        const role = row.getAttribute("data-row-role");
+        const testId = row.getAttribute("data-test-block-id");
+        if (!testId) {
+            showStatusMessage("This row cannot be renamed here.", "warn");
+            return;
+        }
+
+        if (role === "param-row") {
+            const anchorEl = row.querySelector(".test-name-cell");
+            const paramId = row.getAttribute("data-param-id");
+            if (!anchorEl || !paramId) {
+                showStatusMessage("This parameter cannot be renamed here.", "warn");
+                return;
+            }
+            startInlineEdit(anchorEl, {
+                value: anchorEl.textContent.trim(),
+                label: "Parameter name",
+                onSave: async (name) => {
+                    const result = await postReportEdit("rename-test", { testId, parameterId: paramId, name });
+                    const finalName = result?.name || name;
+                    anchorEl.textContent = finalName;
+                    row.setAttribute("data-param-name", finalName);
+                    const input = row.querySelector(".value-input");
+                    if (input) {
+                        input.dataset.paramName = finalName;
+                        input.dataset.id = finalName.replace(/\s+/g, "");
+                    }
+                    syncSelectionUi();
+                    await persistEnteredValuesQuietly();
+                    showStatusMessage("Parameter name updated.", "success");
+                },
+            });
+            return;
+        }
+
+        const anchorEl = role === "documented-test"
+            ? row.querySelector(".lr-doc-name")
+            : row.querySelector(".test-name-cell");
+        if (anchorEl) beginTestRename(anchorEl, testId);
+    }
+
+    function beginSectionRename(section) {
+        const h3 = section?.querySelector(".lr-sec-head-bar h3");
+        if (!h3) return;
+
+        if (section.dataset.isPanel === "1" && section.dataset.panelId) {
+            const oldName = h3.textContent.trim();
+            startInlineEdit(h3, {
+                value: oldName,
+                label: "Panel name",
+                onSave: async (name) => {
+                    const result = await postReportEdit("rename-panel", { panelId: section.dataset.panelId, name });
+                    const finalName = result?.name || name;
+                    h3.textContent = finalName;
+                    h3.title = finalName;
+                    section.dataset.panelTitle = finalName;
+                    replaceInvestigationName(oldName, finalName);
+                    syncSelectionUi();
+                    showStatusMessage("Panel name updated.", "success");
+                },
+            });
+            return;
+        }
+
+        if (section.dataset.testId) {
+            beginTestRename(h3, section.dataset.testId);
+        }
+    }
+
+    function moveSectionToCategory(section, categoryName, orderId) {
+        const container = document.getElementById("tables-container");
+        if (!container || !section) return;
+        const oldGroup = section.closest(".grouped-section");
+        const key = normalizeCategoryKey(categoryName);
+
+        section.dataset.catName = categoryName;
+        section.dataset.catKey = key;
+        const pillText = section.querySelector(".lr-cat-pill__text");
+        if (pillText) pillText.textContent = categoryName;
+
+        const groups = Array.from(container.querySelectorAll(":scope > .grouped-section"));
+        let target = groups.find(
+            (group) => normalizeCategoryKey(group.querySelector(":scope > h2")?.textContent) === key
+        );
+        if (!target) {
+            target = document.createElement("div");
+            target.className = "grouped-section";
+            const heading = document.createElement("h2");
+            heading.className = "lr-category-heading";
+            heading.textContent = categoryName;
+            const order = resolveNumericOrder(orderId, 9999);
+            heading.setAttribute("data-order", String(order));
+            target.appendChild(heading);
+            const before = groups.find(
+                (group) => resolveNumericOrder(group.querySelector(":scope > h2")?.getAttribute("data-order"), 9999) > order
+            );
+            container.insertBefore(target, before || null);
+        }
+
+        target.appendChild(section);
+        if (oldGroup && oldGroup !== target && !oldGroup.querySelector(".section")) {
+            oldGroup.remove();
+        }
+        syncSelectionUi();
+        ensureElementVisible(section.querySelector(".lr-sec-head-bar") || section, { behavior: "smooth" });
+    }
+
+    async function beginCategoryChange(section, pill) {
+        if (!section || !pill || pill.dataset.lrEditing === "1") return;
+        const kind = section.dataset.isPanel === "1" ? "panel" : "test";
+        const id = kind === "panel" ? section.dataset.panelId : section.dataset.testId;
+        if (!id) return;
+
+        let categories;
+        try {
+            categories = await loadReportCategories();
+        } catch (error) {
+            showStatusMessage(error?.message || "Could not load categories.", "error");
+            return;
+        }
+        if (!categories.length) {
+            showStatusMessage("No categories found. Create one in Categories first.", "warn");
+            return;
+        }
+
+        const currentKey = normalizeCategoryKey(section.dataset.catName);
+        const current = categories.find((cat) => normalizeCategoryKey(cat.category) === currentKey) || null;
+
+        const select = document.createElement("select");
+        select.className = "lr-cat-select";
+        select.setAttribute("aria-label", "Category");
+        select.innerHTML = (current ? "" : '<option value="" selected disabled>Select category…</option>') +
+            categories.map((cat) => `<option value="${escapeHtmlText(cat._id)}">${escapeHtmlText(cat.category)}</option>`).join("");
+        if (current) select.value = current._id;
+
+        pill.dataset.lrEditing = "1";
+        pill.style.display = "none";
+        pill.after(select);
+        select.focus();
+
+        let closed = false;
+        const close = () => {
+            if (closed) return;
+            closed = true;
+            select.remove();
+            pill.style.display = "";
+            delete pill.dataset.lrEditing;
+        };
+
+        select.addEventListener("keydown", (event) => {
+            if (event.key === "Escape") {
+                event.preventDefault();
+                close();
+            }
+        });
+        select.addEventListener("blur", () => window.setTimeout(() => {
+            if (!select.disabled) close();
+        }, 150));
+        select.addEventListener("change", async () => {
+            const chosen = categories.find((cat) => cat._id === select.value);
+            if (!chosen || (current && chosen._id === current._id)) {
+                close();
+                return;
+            }
+            select.disabled = true;
+            try {
+                const result = await postReportEdit("change-category", { kind, id, categoryId: chosen._id });
+                const meta = result?.category || chosen;
+                close();
+                moveSectionToCategory(section, meta.category || chosen.category, meta.orderId ?? chosen.orderId);
+                showStatusMessage(`Moved to ${meta.category || chosen.category}.`, "success");
+            } catch (error) {
+                close();
+                showStatusMessage(error?.message || "Could not change the category.", "error", 4500);
+            }
+        });
+    }
+
+    function initializeInlineEditing() {
+        const container = document.getElementById("tables-container");
+        if (!container || container.dataset.inlineEditInit === "1") return;
+        container.dataset.inlineEditInit = "1";
+
+        container.addEventListener("click", (event) => {
+            const rowEdit = event.target.closest(".lr-edit-name");
+            if (rowEdit) {
+                event.preventDefault();
+                beginRowRename(rowEdit.closest("tr"));
+                return;
+            }
+            const titleEdit = event.target.closest(".lr-edit-title");
+            if (titleEdit) {
+                event.preventDefault();
+                beginSectionRename(titleEdit.closest(".section"));
+                return;
+            }
+            const catPill = event.target.closest(".lr-cat-pill");
+            if (catPill) {
+                event.preventDefault();
+                beginCategoryChange(catPill.closest(".section"), catPill);
+            }
+        });
+    }
+
+    /* ---- Collapsible interpretations (panel + per-test) ---- */
+    function refreshCollapsibles() {
+        const container = document.getElementById("tables-container");
+        if (!container) return;
+        container.querySelectorAll(".interpretations").forEach((box) => {
+            const content = box.querySelector(".pannelInterpretation");
+            if (!content) return;
+            const wasExpanded = box.classList.contains("is-expanded");
+            box.classList.remove("is-expanded");
+            const isShort = content.scrollHeight <= content.clientHeight + 2;
+            box.classList.toggle("is-short", isShort);
+            if (wasExpanded && !isShort) box.classList.add("is-expanded");
+            const btn = box.querySelector(".lr-interp-more");
+            if (btn) btn.textContent = box.classList.contains("is-expanded") ? "Show less" : "Show more";
+        });
+        container.querySelectorAll(".lr-detail-more").forEach((btn) => {
+            const cell = btn.closest(".lr-details-cell");
+            const details = cell?.querySelector(".test-details");
+            if (!details) {
+                btn.hidden = true;
+                return;
+            }
+            if (cell.classList.contains("is-expanded")) {
+                btn.hidden = false;
+                return;
+            }
+            btn.hidden = details.scrollHeight <= details.clientHeight + 2;
+        });
+    }
+
+    function initializeCollapsibles() {
+        const container = document.getElementById("tables-container");
+        if (!container || container.dataset.collapsibleInit === "1") return;
+        container.dataset.collapsibleInit = "1";
+
+        container.addEventListener("click", (event) => {
+            const interpBtn = event.target.closest(".lr-interp-more");
+            if (interpBtn) {
+                const box = interpBtn.closest(".interpretations");
+                const expanded = box?.classList.toggle("is-expanded");
+                interpBtn.textContent = expanded ? "Show less" : "Show more";
+                return;
+            }
+            const detailBtn = event.target.closest(".lr-detail-more");
+            if (detailBtn) {
+                const cell = detailBtn.closest(".lr-details-cell");
+                const expanded = cell?.classList.toggle("is-expanded");
+                detailBtn.textContent = expanded ? "Show less" : "Show more";
+            }
+        });
+
+        requestAnimationFrame(refreshCollapsibles);
+        // Web fonts / images can change heights after first paint.
+        window.setTimeout(refreshCollapsibles, 700);
+    }
+
+    /* ---- Fixed action dock ----------------------------------------------------
+       The bar is position: fixed so it is always on screen. Its left edge and
+       width follow the page content (sidebar open/collapsed, window resize),
+       and the page reserves matching bottom space so nothing hides under it. */
+    function initializeActionBarDock() {
+        const app = document.getElementById("lrApp");
+        const bar = document.getElementById("lrActionBar");
+        if (!app || !bar) return;
+
+        const sync = () => {
+            if (!app.isConnected) return;
+            const rect = app.getBoundingClientRect();
+            app.style.setProperty("--lr-bar-left", `${Math.round(rect.left)}px`);
+            app.style.setProperty("--lr-bar-width", `${Math.round(rect.width)}px`);
+            app.style.setProperty("--lr-bar-space", `${Math.ceil(bar.offsetHeight) + 20}px`);
+        };
+
+        sync();
+        window.__lrBarResizeObserver?.disconnect();
+        if ("ResizeObserver" in window) {
+            const observer = new ResizeObserver(() => sync());
+            observer.observe(app);
+            observer.observe(bar);
+            window.__lrBarResizeObserver = observer;
+        }
+        if (window.__lrBarSync) {
+            window.removeEventListener("resize", window.__lrBarSync);
+            document.getElementById("content-box")?.removeEventListener("transitionend", window.__lrBarSync);
+        }
+        window.__lrBarSync = sync;
+        window.addEventListener("resize", sync);
+        // Sidebar collapse animates the content margin.
+        document.getElementById("content-box")?.addEventListener("transitionend", sync);
+        window.setTimeout(sync, 350);
+    }
+
+    /* ---- Per-row page breaks only print when "Category on new page" is on ---- */
+    function syncPageBreakAvailability() {
+        const check1 = document.getElementById("check1");
+        const app = document.getElementById("lrApp");
+        const update = () => app?.classList.toggle("lr-pb-disabled", !check1?.checked);
+        update();
+        if (check1 && check1.dataset.lrBound !== "1") {
+            check1.dataset.lrBound = "1";
+            check1.addEventListener("change", update);
+        }
+    }
+
+    initializeActionBarDock();
     await renderData();
+    flushDocumentedEditorQueue();
     initializeSelectiveReportControls();
     initializeReportRowReordering();
+    initializeInlineEditing();
+    initializeTextValuePicker();
+    initializeCollapsibles();
     await loadTenantFormulas();
     addIconsToMatchingRows();
     recalculateAllFormulas();
     setupListeners();
     addInputListeners();
     syncDifferentialPercentageValidation();
+    syncPageBreakAvailability();
     await lisresult();
     await fetchEnteredResult();
+    scheduleEntryStats();
 
     // Extra safety pass in next frames to guarantee all dynamically rendered or animated rows are attached
     requestAnimationFrame(() => {
@@ -5345,7 +6630,7 @@ async function loadfunction() {
                     const dataId = input.getAttribute('data-id');
                     const matchingData = enteredValuesById.get(dataId);
 
-                    checkbox.checked = matchingData?.pagebreak || false;
+                    if (checkbox) checkbox.checked = matchingData?.pagebreak || false;
 
                     if (matchingData) {
                         input.value = matchingData.currentvalue;
@@ -5365,7 +6650,7 @@ async function loadfunction() {
                     const editorId = editorContainer.id;
                     const uniqueTestId = editorId.replace('editorContent-', ''); // âœ… Extract uniqueTestId
                     const matchingData = enteredValuesById.get(editorId);
-                    checkbox.checked = matchingData?.pagebreak || false;
+                    if (checkbox) checkbox.checked = matchingData?.pagebreak || false;
 
                     if (matchingData && matchingData.isDocumented === "true") {
                         const trySetEditor = () => {
@@ -5391,9 +6676,8 @@ async function loadfunction() {
         const getresultbutton = document.getElementById('getresult');
         const modifycase = document.getElementById('modifycase');
         const tablecontainer = document.querySelectorAll("#tables-container .section table tbody tr:not(.exclude)");
-        const bootalert = document.querySelector(".alert");
 
-        getresultbutton.style.display = "flex";
+        getresultbutton.style.display = "inline-flex";
 
         getresultbutton.addEventListener("click", fetchlisresult);
 
@@ -5404,6 +6688,7 @@ async function loadfunction() {
 
         async function fetchlisresult() {
             getresultbutton.disabled = true;
+            getresultbutton.classList.add("is-busy");
             try {
                 const response = await fetch(`${BASE_URL}/api/v1/user/getbarcoderesult`, {
                     method: "POST",
@@ -5415,15 +6700,8 @@ async function loadfunction() {
 
                 const data = await response.json();
 
-
                 if (!data.data) {
-                    bootalert.classList.remove("fade", "alert-success");
-                    bootalert.classList.add("show", "alert-danger");
-                    bootalert.textContent = data.message;
-                    setTimeout(() => {
-                        bootalert.classList.remove("show");
-                        bootalert.classList.add("fade");
-                    }, 10000)
+                    showStatusMessage(data.message || "No analyser results found for this sample.", "error", 5000);
                     return;
                 }
 
@@ -5433,26 +6711,17 @@ async function loadfunction() {
 
                 if (data.status === "success" && hasNonEmptyArray) {
                     populatelisresult(data);
-                    bootalert.classList.remove("fade", "alert-danger");
-                    bootalert.classList.add("show", "alert-success");
-                    bootalert.textContent = data.message;
+                    showStatusMessage(data.message || "Analyser results loaded.", "success", 3200);
                 } else {
-                    bootalert.classList.remove("fade", "alert-success");
-                    bootalert.classList.add("show", "alert-danger");
-                    bootalert.textContent = data.message;
+                    showStatusMessage(data.message || "No analyser results found for this sample.", "error", 4500);
                 }
 
             } catch (error) {
-                bootalert.classList.remove("fade", "alert-success");
-                bootalert.classList.add("show", "alert-danger");
-                bootalert.textContent = error.message;
+                showStatusMessage(error.message || "Could not fetch analyser results.", "error", 4500);
             } finally {
                 getresultbutton.disabled = false;
+                getresultbutton.classList.remove("is-busy");
             }
-            setTimeout(() => {
-                bootalert.classList.remove("show");
-                bootalert.classList.add("fade");
-            }, 3000)
         }
 
         function populatelisresult(data) {
@@ -5581,33 +6850,47 @@ async function loadfunction() {
     // for populating patient information
     function populateHea() {
 
-        document.getElementById("booking-registeration-number").innerText = booking.bookingId;
-        // document.getElementById("booking-registeration-number2").innerText = reg_id;
+        const esc = escapeHtmlText;
+        const show = (value) => {
+            const text = String(value ?? "").trim();
+            return text && !/^(undefined|null)$/i.test(text) ? text : "—";
+        };
+        const investigations = Array.isArray(uniquetestArray2) ? uniquetestArray2.join(", ") : String(uniquetestArray2 || "");
+        const ageText = show(booking.year);
+        const genderText = show(booking.gender);
+        const bookingIdText = show(booking.bookingId);
+
         const patientdetails = document.createElement("div");
-        patientdetails.classList.add("report-details-innerDiv2");
-        patientdetails.innerHTML = `<div class="left2">
-                <div class="infor-div"><div class="tags">Patient Name:</div><div class="value-header">${booking.patientName}</div></div>
-                <div class="infor-div"><div class="tags">Age / Sex:</div> <div class="value-header">${booking.year} / ${booking.gender}</div></div>
-                <div class="infor-div"><div class="tags">Referred By:</div> <div class="value-header">${booking.doctorName}</div></div>
-                <div class="infor-div"><div class="tags">Lab Name:</div> <div class="value-header">${booking.labName}</div></div>
-                <div class="infor-div"><div class="tags">Investigations:</div> <div class="value-header">${Array.isArray(uniquetestArray2) ? uniquetestArray2.join(", ") : uniquetestArray2}</div></div>
+        patientdetails.className = "lr-pt";
+        patientdetails.innerHTML = `
+            <div class="lr-pt__main">
+                <div class="lr-pt__identity">
+                    <span class="lr-pt__name">${esc(show(booking.patientName))}</span>
+                    ${bookingIdText !== "—" ? `<span class="lr-chip lr-chip--id" title="Booking ID">#${esc(bookingIdText)}</span>` : ""}
+                </div>
+                <dl class="lr-pt__meta">
+                    <dt>Age / Sex</dt><dd class="lr-pt__agesex">${esc(ageText)}<span class="lr-pt__sep">/</span>${esc(genderText)}</dd>
+                    <dt>Referred by</dt><dd title="${esc(show(booking.doctorName))}">${esc(show(booking.doctorName))}</dd>
+                    <dt>Lab</dt><dd title="${esc(show(booking.labName))}">${esc(show(booking.labName))}</dd>
+                    <dt>Investigations</dt><dd class="lr-pt__inv" title="${esc(investigations)}">${esc(investigations || "—")}</dd>
+                </dl>
             </div>
-            <div class="right2">
-                <div class="registered-div2">
-                    <div class="registeration-tag2">Registered on:</div>
-                    <input name="DateTime" type="datetime-local" id="registeredOn" value="${getRegisteredOnValue()}">
+            <div class="lr-pt__dates">
+                <div class="lr-dt">
+                    <label for="registeredOn">Registered</label>
+                    <input name="DateTime" type="datetime-local" id="registeredOn" value="${esc(getRegisteredOnValue())}">
                 </div>
-                <div class="registered-div2">
-                    <div class="registeration-tag2">Collected on:</div>
-                    <input name="DateTime" type="datetime-local" id="collectedOn" name="collectedOn" value="${getCollectedOnValue()}">
+                <div class="lr-dt">
+                    <label for="collectedOn">Collected</label>
+                    <input type="datetime-local" id="collectedOn" name="collectedOn" value="${esc(getCollectedOnValue())}">
                 </div>
-                <div class="registered-div2">
-                    <div class="registeration-tag2">Received on:</div>
-                    <input name="DateTime" type="datetime-local" id="receivedOn" name="receivedOn" value="${recievedOn}">
+                <div class="lr-dt">
+                    <label for="receivedOn">Received</label>
+                    <input type="datetime-local" id="receivedOn" name="receivedOn" value="${esc(recievedOn || "")}">
                 </div>
-                <div class="registered-div2">
-                    <div class="registeration-tag2">Reported on:</div>
-                    <input name="DateTime" type="datetime-local" id="reportedOn" name="reportedOn" value="${booking.reportedOn || ''}">
+                <div class="lr-dt">
+                    <label for="reportedOn">Reported</label>
+                    <input type="datetime-local" id="reportedOn" name="reportedOn" value="${esc(booking.reportedOn || "")}">
                 </div>
             </div>
             <div class="barcode-div2">
@@ -5620,7 +6903,7 @@ async function loadfunction() {
             </div>
 `;
 
-        document.querySelector(".report-details").appendChild(patientdetails);
+        (document.querySelector("#lrApp .report-details") || document.querySelector(".report-details"))?.appendChild(patientdetails);
 
         const reportedOnInput = document.getElementById('reportedOn');
         if (reportedOnInput) {
@@ -5882,6 +7165,7 @@ async function loadfunction() {
 
                 editorContainer.style.display = 'none';
                 displayArea.style.display = 'block';
+                refreshCollapsibles();
             });
 
             cancelButton.addEventListener('click', async function () {
@@ -5940,6 +7224,9 @@ async function loadfunction() {
     function extractTableData() {
         const tables = document.querySelectorAll("#tables-container .section table");
         const allTableData = [];
+        // Parallel record of the on-screen "include in report" state for every row
+        // sent, used to build an exact selective-print manifest after saving.
+        const selectionSnapshot = [];
         const completionMeta = {
             totalRows: 0,
             savedRows: 0,
@@ -5949,10 +7236,18 @@ async function loadfunction() {
 
         tables.forEach((table) => {
             const category = table.closest(".grouped-section").querySelector("h2")?.textContent || "Unknown Category";
-            const title = table.closest(".section").querySelector("h3")?.textContent || "Unknown Title";
+            const title = table.closest(".section").querySelector(".lr-sec-head-bar h3, h3")?.textContent || "Unknown Title";
 
             const rows = table.querySelectorAll("tbody tr:not(.exclude)");
             const tableData = [];
+            const tableRowFlags = [];
+            const pushRow = (sourceRow, entry) => {
+                tableData.push(entry);
+                tableRowFlags.push({
+                    key: selectionAlignKey(entry.testName || entry.details || entry.remark || ""),
+                    checked: getRowSelectionFlag(sourceRow),
+                });
+            };
             let tableNotes = null;
             let tableRemarks = null;
             let tableAdvice = null;
@@ -6052,7 +7347,7 @@ async function loadfunction() {
                 // result has been entered. The previous early return silently
                 // removed every blank-result test/parameter from the PDF.
                 if (testName || valueInput || unit || reference || editorContent || inputEl) {
-                    tableData.push({
+                    pushRow(row, {
                         pagebreak,
                         testName: editorContent || testName,
                         value: valueInput,
@@ -6076,7 +7371,7 @@ async function loadfunction() {
 
                 if (colspanCell.querySelector("#remarkoftest")) {
                     const value = colspanCell.querySelector("#remarkoftest").value;
-                    tableData.push({
+                    pushRow(row, {
                         pagebreak,
                         testName: null,
                         value: null,
@@ -6104,7 +7399,7 @@ async function loadfunction() {
 
                 const innerContent = colspanCell.querySelector(".test-details")?.innerHTML;
                 if (innerContent) {
-                    tableData.push({
+                    pushRow(row, {
                         pagebreak,
                         testName: null,
                         value: null,
@@ -6137,11 +7432,17 @@ async function loadfunction() {
                     advice: tableAdvice,
                     interpretation: tableInterpretation,
                 });
+                selectionSnapshot.push({
+                    categoryKey: selectionAlignKey(category),
+                    titleKey: selectionAlignKey(title),
+                    rows: tableRowFlags,
+                });
             }
         });
 
         return {
             allTableData,
+            selectionSnapshot,
             completionMeta,
             completionStatus: completionMeta.hasIncompleteValues ? "Partially Completed" : "Completed",
         };
@@ -6150,11 +7451,6 @@ async function loadfunction() {
     // for saving data 
     async function saveTablesToDatabase(saveOnly, { selective = false, formatOverride = "" } = {}) {
         const extractedData = extractTableData();
-        delete booking.__v;
-        delete booking.updatedAt;
-        delete booking._id;
-        delete booking.createdAt;
-        delete booking.tableData;
 
         const registeredOn = document.getElementById('registeredOn')?.value || "";
         const collectedOn = document.getElementById('collectedOn')?.value || "";
@@ -6175,6 +7471,14 @@ async function loadfunction() {
         try {
             localStorage.setItem("booking", JSON.stringify(booking));
         } catch (e) {}
+        // Send a trimmed copy; the in-memory booking keeps its _id so a second
+        // save (or entered-value sync) on this page still targets the right record.
+        const bookingPayload = { ...booking };
+        delete bookingPayload.__v;
+        delete bookingPayload.updatedAt;
+        delete bookingPayload._id;
+        delete bookingPayload.createdAt;
+        delete bookingPayload.tableData;
         const moredetails = document.getElementById('moredetails').value;
         const completionMeta = extractedData.completionMeta;
         const completionStatus = extractedData.completionStatus;
@@ -6194,7 +7498,7 @@ async function loadfunction() {
                 body: JSON.stringify({
                     reportData: extractedData.allTableData,
                     reg_id: booking.bookingId,
-                    booking,
+                    booking: bookingPayload,
                     registeredOn,
                     collectedOn, receivedOn, reportedOn, categorized, categorizedPDF: categorized, moredetails,
                     uniquetestArray: uniquetestArray2,
@@ -6226,22 +7530,26 @@ async function loadfunction() {
                 }
 
                 let targetUrl = `${BASE_URL}/admin/admin.html?page=${encodeURIComponent(resolvedPdfFormat)}&value1=${encodeURIComponent(barcodeId)}`;
+                let openedSelective = false;
                 if (selective) {
                     const mod = await loadSelectiveEngineSafe();
-                    const manifest = await buildSelectionManifestForSavedReport(result);
+                    const manifest = await buildSelectionManifestForSavedReport(result, extractedData.selectionSnapshot);
                     if (manifest?.empty) {
-                        showStatusMessage("Please select at least 1 test, panel, or package for Selected Report.", "error");
+                        showStatusMessage("All results are saved. Select at least one test to print.", "error", 4500);
                         return false;
                     }
-                    if (mod && manifest && manifest.mode === "selected" && !manifest.allSelected) {
+                    if (!mod || !manifest) {
+                        showStatusMessage("Results saved, but the selection could not be applied. Opening the full report.", "warn", 4500);
+                    } else if (manifest.mode === "selected" && !manifest.allSelected) {
                         const selKey = mod.generateSelectiveManifestKey(barcodeId);
                         mod.saveSelectionManifest(selKey, manifest);
                         targetUrl += `&selKey=${encodeURIComponent(selKey)}`;
+                        openedSelective = true;
                     }
                 }
 
                 showStatusMessage(
-                    selective ? "Full results saved safely. Opening Selected Report..." : "Report saved successfully. Opening Full Report...",
+                    openedSelective ? "All results saved. Opening report with the selected tests…" : "Report saved. Opening report…",
                     "success"
                 );
                 window.location.assign(targetUrl);
@@ -6330,7 +7638,14 @@ async function loadfunction() {
         }
 
         if (AllFieldsArray.length >= 0) {
-            const id = JSON.parse(localStorage.getItem("booking"))._id;
+            let id = bookingDbId;
+            if (!id) {
+                try {
+                    id = JSON.parse(localStorage.getItem("booking") || "null")?._id;
+                } catch {
+                    id = undefined;
+                }
+            }
 
             try {
                 const response = await fetch(`${BASE_URL}/api/v1/user/saveOrUpdateBookedTest`, {
@@ -6354,32 +7669,9 @@ async function loadfunction() {
         }
     }
 
-    // for scrolling animation
+    // Centre an element in the visible area (native smooth scroll, interruptible).
     function smoothScrollTo(element) {
-        const elementRect = element.getBoundingClientRect();
-        const targetPosition = elementRect.top + window.scrollY - (window.innerHeight / 2) + (elementRect.height / 2);
-        const startPosition = window.scrollY;
-        const distance = targetPosition - startPosition;
-        const duration = 600; // Adjust for smoother effect
-        let startTime = null;
-
-        function animation(currentTime) {
-            if (startTime === null) startTime = currentTime;
-            const timeElapsed = currentTime - startTime;
-            const progress = Math.min(timeElapsed / duration, 1);
-
-            window.scrollTo(0, startPosition + distance * easeInOutCubic(progress));
-
-            if (timeElapsed < duration) {
-                requestAnimationFrame(animation);
-            }
-        }
-
-        function easeInOutCubic(t) {
-            return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-        }
-
-        requestAnimationFrame(animation);
+        ensureElementVisible(element, { center: true, behavior: "smooth" });
     }
 
     async function editdoctorsvisibility() {
@@ -6406,107 +7698,107 @@ async function loadfunction() {
         }
     }
 
-    // Add an event listener for the Full Report submit button to trigger the API call
-    document.getElementById("finalBtn").addEventListener("click", async (event) => {
-        event.preventDefault(); // Prevent default form submission
-        const btn = event.currentTarget;
-        const formatOverride = document.getElementById("lrSelectedFormatSelect")?.value || "";
-        btn.disabled = true;
-        const reportedOnInput = document.getElementById('reportedOn');
-        if (reportedOnInput && (!reportedOnManuallyEdited || !reportedOnInput.value)) {
-            reportedOnInput.value = getCurrentReportedOnValue();
-        }
-        const returned = await checkFields(true);
-        if (!returned) {
-            btn.disabled = false;
+    /* ---- Save / Final Report ------------------------------------------------
+       Final Report always saves every result, then opens the report. When only
+       some tests are checked it opens the report with just those tests.
+
+       Differential count guard: if the WBC differential does not total 100, the
+       first click only warns (and highlights the rows). A second click within a
+       few seconds — or a double-click — finalises anyway. */
+    const DIFFERENTIAL_OVERRIDE_WINDOW_MS = 6000;
+    let reportSubmitInFlight = false;
+    let differentialOverrideUntil = 0;
+    let differentialFocusTimer = 0;
+
+    function setButtonBusy(btn, busy) {
+        if (!btn) return;
+        btn.disabled = busy;
+        btn.classList.toggle("is-busy", busy);
+    }
+
+    function disarmDifferentialOverride() {
+        differentialOverrideUntil = 0;
+        window.clearTimeout(differentialFocusTimer);
+        document.getElementById("finalBtn")?.classList.remove("is-armed");
+    }
+
+    async function runFinalReport(btn) {
+        if (reportSubmitInFlight) return;
+
+        const selection = getSelectionCounts();
+        if (selection.isEmpty) {
+            showStatusMessage("Nothing is selected to print. Tick at least one test, or use “Select all”.", "warn", 4500);
             return;
         }
-        await editdoctorsvisibility();
-        await saveTablesToDatabase(true, { selective: false, formatOverride });
-        btn.disabled = false;
-    });
 
-    // Selected Subset Report button: saves FULL results safely, then opens ONLY checked tests/panels/packages
-    const selectedReportButton = document.getElementById("selectedReportBtn");
-    if (selectedReportButton) {
-        selectedReportButton.addEventListener("click", async (event) => {
-            event.preventDefault();
-            const btn = event.currentTarget;
+        const diffState = getDifferentialPercentageState();
+        const diffInvalid = diffState.hasAnyValue && diffState.hasExpectedInputs && !diffState.isValid;
+        if (diffInvalid && Date.now() > differentialOverrideUntil) {
+            differentialOverrideUntil = Date.now() + DIFFERENTIAL_OVERRIDE_WINDOW_MS;
+            btn?.classList.add("is-armed");
+            syncDifferentialPercentageValidation();
+            showStatusMessage(
+                `Differential count totals ${diffState.total.toFixed(2)}, not 100. Please correct it — or click Final Report again (double-click) to continue anyway.`,
+                "warn",
+                DIFFERENTIAL_OVERRIDE_WINDOW_MS
+            );
+            // Jump to the rows only if the user does not immediately confirm.
+            window.clearTimeout(differentialFocusTimer);
+            differentialFocusTimer = window.setTimeout(() => {
+                if (!reportSubmitInFlight) focusDifferentialPercentageInputs(diffState.inputs);
+            }, 450);
+            window.setTimeout(() => {
+                if (Date.now() >= differentialOverrideUntil) btn?.classList.remove("is-armed");
+            }, DIFFERENTIAL_OVERRIDE_WINDOW_MS + 50);
+            return;
+        }
+        disarmDifferentialOverride();
+
+        reportSubmitInFlight = true;
+        setButtonBusy(btn, true);
+        try {
             const formatOverride = document.getElementById("lrSelectedFormatSelect")?.value || "";
-            btn.disabled = true;
             const reportedOnInput = document.getElementById('reportedOn');
             if (reportedOnInput && (!reportedOnManuallyEdited || !reportedOnInput.value)) {
                 reportedOnInput.value = getCurrentReportedOnValue();
             }
-            const returned = await checkFields(true);
-            if (!returned) {
-                btn.disabled = false;
-                return;
-            }
+            // Differential already checked above (and possibly overridden).
+            const returned = await checkFields(false);
+            if (!returned) return;
             await editdoctorsvisibility();
-            await saveTablesToDatabase(true, { selective: true, formatOverride });
-            btn.disabled = false;
-        });
+            await saveTablesToDatabase(true, { selective: selection.isSubset, formatOverride });
+        } finally {
+            reportSubmitInFlight = false;
+            setButtonBusy(btn, false);
+        }
     }
-    // Add an event listener for the submit button to trigger the API call
+
+    document.getElementById("finalBtn").addEventListener("click", (event) => {
+        event.preventDefault();
+        runFinalReport(event.currentTarget);
+    });
+
+    // Typing in the differential rows cancels a pending "click again" override.
+    document.getElementById("tables-container")?.addEventListener("input", () => {
+        if (differentialOverrideUntil) disarmDifferentialOverride();
+    });
+
+    let saveInFlight = false;
     document.getElementById("saveBtn").addEventListener("click", async (event) => {
         event.preventDefault(); // Prevent default form submission
-        event.target.disabled = true;
-        const returned = await checkFields(false);
-        if (!returned) {
-            event.target.disabled = false;
-            return;
+        if (saveInFlight || reportSubmitInFlight) return;
+        const btn = event.currentTarget;
+        saveInFlight = true;
+        setButtonBusy(btn, true);
+        try {
+            const returned = await checkFields(false);
+            if (!returned) return;
+            await editdoctorsvisibility();
+            await saveTablesToDatabase(false);
+        } finally {
+            saveInFlight = false;
+            setButtonBusy(btn, false);
         }
-        await editdoctorsvisibility();
-        await saveTablesToDatabase(false);
-        event.target.disabled = false;
-    });
-
-    // Ensure the buttons container starts hidden
-    document.getElementById("buttons-container").style.display = "none";
-
-    // Add event listener to the main container
-    const reorderContainerElement = document.getElementById("reorder-container");
-    if (reorderContainerElement) {
-        reorderContainerElement.addEventListener("click", function () {
-            const buttonsContainer = document.getElementById("buttons-container");
-            // Toggle the visibility of the buttons container
-            if (buttonsContainer && (buttonsContainer.style.display === "none" || buttonsContainer.style.display === "")) {
-                buttonsContainer.style.display = "flex";
-            } else if (buttonsContainer) {
-                buttonsContainer.style.display = "none";
-            }
-        });
-    }
-
-    // Add event listener to the document to hide the buttons container on outside click
-    document.addEventListener("click", function (event) {
-        const buttonsContainer = document.getElementById("buttons-container");
-        const reorderContainer = document.getElementById("reorder-container");
-
-        // Hide the buttons container if clicked outside
-        if (
-            buttonsContainer &&
-            reorderContainer &&
-            buttonsContainer.style.display === "flex" &&
-            !reorderContainer.contains(event.target) &&
-            !buttonsContainer.contains(event.target)
-        ) {
-            buttonsContainer.style.display = "none";
-        }
-    });
-
-    // Add event listeners for the buttons
-    document.getElementById("reorder-tables").addEventListener("click", function () {
-        window.open(`${BASE_URL}/admin.html?page=test&value1=&value2=`, '_blank');
-    });
-
-    document.getElementById("reorder-categories").addEventListener("click", function () {
-        window.open(`${BASE_URL}/admin.html?page=categories&value1=&value2=`, '_blank');
-    });
-
-    document.getElementById("reorder-pannels").addEventListener("click", function () {
-        window.open(`${BASE_URL}/admin.html?page=testPanels&value1=&value2=`, '_blank');
     });
 
     async function populatedoctorvisibility() {
@@ -6567,6 +7859,11 @@ function openModal(button) {
         modal.dataset.referenceTestName = firstColumnValue;
         modal.dataset.referenceTestId = testId;
         modal.dataset.referenceParamId = parameterId;
+    }
+    const modalTitle = document.getElementById('lrRefModalTitle');
+    if (modalTitle) {
+        const displayName = row?.querySelector('.test-name-cell')?.textContent?.trim() || firstColumnValue;
+        modalTitle.textContent = displayName ? `Reference range · ${displayName}` : 'Edit reference range';
     }
     fetchDefaultResults({
         testName: firstColumnValue,
@@ -6636,7 +7933,7 @@ function addRow() {
         newRow = document.createElement('div');
         newRow.className = 'row-container';
         newRow.innerHTML = `
-            <span class="delete-btn" onclick="deleteRow(this)">ðŸ—‘ï¸</span>
+            <span class="delete-btn" title="Remove range" onclick="deleteRow(this)"><i class="fa-solid fa-trash"></i></span>
             <div class="row-item">
                 <label for="sex">Sex</label>
                 <select name="sex" class="sex">
@@ -6798,10 +8095,11 @@ function syncRenderedReferenceValues(referenceTarget = {}, payload = {}) {
         if (referenceCell) {
             const editIcon = referenceCell.querySelector("i");
             referenceCell.textContent = "";
+            referenceCell.append(referenceText);
+            // Edit pencil sits right after the range text.
             if (editIcon) {
                 referenceCell.appendChild(editIcon);
             }
-            referenceCell.append(referenceText);
         }
         if (valueInput) {
             valueInput.dataset.referenceType = referenceType;
@@ -6938,7 +8236,7 @@ function populateRows(parameter) {
         rowContainer.classList.add('row-container');
 
         rowContainer.innerHTML = `
-            <span class="delete-btn" onclick="deleteRow(this)">ðŸ—‘ï¸</span>
+            <span class="delete-btn" title="Remove range" onclick="deleteRow(this)"><i class="fa-solid fa-trash"></i></span>
             <div class="row-item">
                 <label for="sex">Sex</label>
                 <select name="sex" class="sex">

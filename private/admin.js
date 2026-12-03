@@ -71,6 +71,7 @@ const ROUTE_META_MAP = {
   addCategory: { title: "Add Category", section: "Test Database", parent: "category" },
   editCategory: { title: "Edit Category", section: "Test Database", parent: "category" },
   formulaBuilder: { title: "Formula Builder", section: "Test Database", parent: "formulaBuilder" },
+  resultValues: { title: "Result Values", section: "Test Database", parent: "resultValues" },
   machineConnector: { title: "Machine Connector", section: "Settings", parent: "machineConnector" },
   generatebill: { title: "Generate Bill", section: "Billing", parent: "generatebill" },
   fullLedger: { title: "Track Ledger", section: "Finance", parent: "fullLedger" },
@@ -3598,6 +3599,7 @@ function applyStaffPermissions(currentUser) {
     hidePageElements("testPanels");
     hidePageElements("category");
     hidePageElements("formulaBuilder");
+    hidePageElements("resultValues");
   }
 }
 

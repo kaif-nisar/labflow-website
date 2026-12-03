@@ -517,6 +517,132 @@
       transform: none !important;
     }
 
+    /* Result Values preview card (MANAGE_RESULT_VALUES) */
+    .rvc-card { border-color: #0d9488; box-shadow: 0 4px 16px rgba(13, 148, 136, 0.08); }
+    .rvc-badge { background: #ccfbf1; color: #0f766e; }
+    .rvc-stats { display: flex; gap: 6px; flex-wrap: wrap; }
+    .rvc-stat {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 4px 10px; border-radius: 999px;
+      font-size: 12px; font-weight: 800;
+    }
+    .rvc-stat--create { background: #dcfce7; color: #166534; }
+    .rvc-stat--update { background: #dbeafe; color: #1e40af; }
+    .rvc-stat--delete { background: #fee2e2; color: #991b1b; }
+
+    .rvc-filter-wrap {
+      display: flex; align-items: center; gap: 8px;
+      padding: 7px 10px; margin-bottom: 10px;
+      background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;
+      color: #94a3b8; font-size: 12px;
+    }
+    .rvc-filter-wrap input {
+      flex: 1; min-width: 0; border: none; outline: none; background: transparent;
+      font-size: 13px; color: #0f172a;
+    }
+
+    .rvc-section { border: 1px solid #e2e8f0; border-radius: 10px; margin-bottom: 10px; overflow: hidden; }
+    .rvc-section-head {
+      display: flex; align-items: center; gap: 8px;
+      padding: 8px 12px; margin: 0; cursor: pointer;
+      font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .rvc-section--create .rvc-section-head { background: #f0fdf4; color: #166534; }
+    .rvc-section--update .rvc-section-head { background: #eff6ff; color: #1e40af; }
+    .rvc-section--delete .rvc-section-head { background: #fef2f2; color: #991b1b; }
+    .rvc-section-count { margin-left: auto; font-weight: 700; opacity: 0.8; text-transform: none; }
+
+    .rvc-list { max-height: 240px; overflow-y: auto; }
+    .rvc-row {
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+      padding: 7px 12px; margin: 0; cursor: pointer;
+      border-bottom: 1px solid #f1f5f9; font-size: 13px;
+      transition: background 0.15s, opacity 0.15s;
+    }
+    .rvc-row:last-child { border-bottom: none; }
+    .rvc-row:hover { background: #f8fafc; }
+    .rvc-row[hidden] { display: none; }
+    .rvc-row.is-off { opacity: 0.45; }
+    .rvc-row.is-off .rvc-name { text-decoration: line-through; }
+    .rvc-row input, .rvc-section-head input { width: 15px; height: 15px; accent-color: #0d9488; flex-shrink: 0; cursor: pointer; }
+    .rvc-name { font-weight: 700; color: #0f172a; min-width: 120px; word-break: break-word; }
+    .rvc-name--deleted { color: #991b1b; }
+    .rvc-meta { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+    .rvc-change { display: inline-flex; align-items: center; gap: 5px; }
+    .rvc-old { color: #64748b; text-decoration: line-through; }
+    .rvc-arrow { font-size: 10px; color: #94a3b8; }
+
+    .rvc-pill { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+    .rvc-pill.is-normal { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+    .rvc-pill.is-abnormal { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+    .rvc-group {
+      padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 600;
+      background: #f1f5f9; color: #334155; border: 1px solid #e2e8f0; white-space: nowrap;
+    }
+    .rvc-group.is-empty { font-style: italic; color: #64748b; }
+    .rvc-tag { font-size: 10.5px; font-weight: 700; color: #64748b; white-space: nowrap; }
+    .rvc-tag--custom { color: #7c3aed; }
+
+    .rvc-warning {
+      display: flex; gap: 8px; align-items: flex-start;
+      padding: 9px 12px; margin-bottom: 10px;
+      background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px;
+      font-size: 12px; color: #92400e; line-height: 1.45;
+    }
+    .rvc-warning i { margin-top: 2px; }
+    .rvc-skipped { font-size: 12px; color: #475569; margin-bottom: 4px; }
+    .rvc-skipped summary { cursor: pointer; font-weight: 700; color: #b45309; }
+    .rvc-skipped ul { margin: 6px 0 0; padding-left: 18px; line-height: 1.6; }
+
+    .rvc-apply { background: #0d9488; box-shadow: 0 2px 6px rgba(13, 148, 136, 0.25); }
+    .rvc-apply:hover { background: #0f766e; }
+    .rvc-apply.is-empty { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+    .rvc-undo {
+      display: inline-flex; align-items: center; gap: 8px;
+      margin: 8px 0 0 8px; padding: 8px 16px;
+      background: #ffffff; color: #b45309; border: 1px solid #fcd34d; border-radius: 6px;
+      font-size: 13px; font-weight: 700; cursor: pointer;
+    }
+    .rvc-undo:hover:not(:disabled) { background: #fffbeb; }
+    .rvc-undo:disabled { cursor: default; }
+    .rvc-undo.is-done { color: #065f46; border-color: #a7f3d0; background: #ecfdf5; }
+    .rvc-failed { margin: 8px 0 0; padding-left: 18px; font-size: 12px; color: #b45309; }
+
+    /* Auto-saved part of a result-values card */
+    .rvc-applied {
+      background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 10px;
+      padding: 10px 12px; margin-bottom: 12px;
+    }
+    .rvc-applied-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .rvc-applied-title { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 800; color: #166534; }
+    .rvc-applied-actions { display: inline-flex; gap: 8px; flex-wrap: wrap; }
+    .rvc-applied-actions .rvc-undo { margin: 0; padding: 6px 12px; font-size: 12px; }
+    .rvc-open {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 6px 12px; border-radius: 6px; border: none; cursor: pointer;
+      background: #0d9488; color: #ffffff; font-size: 12px; font-weight: 700;
+    }
+    .rvc-open:hover { background: #0f766e; }
+    .rvc-applied-details { margin-top: 8px; }
+    .rvc-applied-details > summary { cursor: pointer; font-size: 12px; font-weight: 700; color: #15803d; margin-bottom: 8px; }
+    .rvc-applied .rvc-section { background: #ffffff; }
+    .rvc-row.is-saved { cursor: default; }
+    .rvc-saved-tick { color: #16a34a; font-size: 12px; width: 15px; flex-shrink: 0; }
+    .rvc-pending-title {
+      display: flex; align-items: center; gap: 8px; margin: 4px 0 8px;
+      font-size: 12px; font-weight: 800; color: #991b1b; text-transform: uppercase; letter-spacing: 0.4px;
+    }
+
+    @media (max-width: 768px) {
+      .rvc-row { padding: 8px 10px; }
+      .rvc-name { min-width: 0; flex: 1; }
+      .rvc-meta { margin-left: 25px; width: 100%; }
+      .rvc-list { max-height: 200px; }
+      .rvc-undo { margin-left: 0; }
+    }
+
     /* Input Footer */
     .copilot-input-bar {
       background: #ffffff;
@@ -954,6 +1080,12 @@
     <button class="copilot-chip" data-prompt="Patient Amit Kumar, Age 32, Male, phone 9876543210 ki CBC aur HbA1c test booking laga do.">
       <i class="fa-solid fa-calendar-check" style="color: #059669;"></i> Patient Booking
     </button>
+    <button class="copilot-chip" data-prompt="Jo result values database me nahi hain wo sab add kar do — sahi Normal/Abnormal aur group ke saath.">
+      <i class="fa-solid fa-list-check" style="color: #0d9488;"></i> Add Missing Result Values
+    </button>
+    <button class="copilot-chip" data-prompt="Meri result values theek kar do — galat Normal/Abnormal flags, khaali groups, spelling aur duplicate values sahi karo.">
+      <i class="fa-solid fa-wand-magic-sparkles" style="color: #0d9488;"></i> Fix Result Values
+    </button>
   </div>
 
   <!-- Chat Messages Stream -->
@@ -972,6 +1104,7 @@
             <li><strong>डेटाबेस ऑडिट और सुधार:</strong> जैसे <em>"Mera pura test database audit karo aur jo kami hai unhe theek kardo"</em> — छूटे हुए मेथड, इंस्ट्रूमेंट और क्लीनिकल स्टैंडर्ड्स ऑटो-फिक्स करें।</li>
             <li><strong>नया टेस्ट / पैनल / पैकेज:</strong> जैसे <em>"Vitamin D3 का टेस्ट बना दो, प्राइस 800"</em> या <em>"Thyroid Panel bana do"</em>.</li>
             <li><strong>मरीज़ की बुकिंग:</strong> जैसे <em>"Rahul Sharma, Age 28M, CBC aur HbA1c book kardo"</em>.</li>
+            <li><strong>रिज़ल्ट वैल्यूज़ (एक या बल्क में):</strong> जैसे <em>"जो रिज़ल्ट वैल्यूज़ डेटाबेस में नहीं हैं वो ऐड कर दो"</em>, <em>"मेरी रिज़ल्ट वैल्यूज़ ठीक कर दो"</em>, <em>"Trace ko normal mark karo"</em> — जोड़ना और ठीक करना तुरंत सेव होता है (Undo के साथ), हटाने से पहले एक बार पुष्टि ली जाती है।</li>
           </ul>
           <p style="margin-top: 8px; font-size: 12px; color: #64748b;"><i class="fa-solid fa-paperclip"></i> फ़ोटो अपलोड करने के लिए नीचे पिन आइकॉन पर क्लिक करें या इमेज पेस्ट करें।</p>
         </div>
