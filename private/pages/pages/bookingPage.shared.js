@@ -3175,31 +3175,39 @@
             showMessage(data.message || 'Quick group successfully save ho gaya.', 'success');
         }
 
+        // Same 2-step cancel / delete dialog as All Cases (/js/bookingCancellation.js):
+        // restorable cancel with auto-delete timer, or instant permanent delete.
+        function loadBookingCancelDialogs() {
+            if (window.LabflowBookingCancel) return Promise.resolve(window.LabflowBookingCancel);
+            if (!window.__lbcModulePromise) {
+                window.__lbcModulePromise = new Promise((resolve, reject) => {
+                    const script = document.createElement('script');
+                    script.src = '/js/bookingCancellation.js?v=20261205';
+                    script.async = true;
+                    script.onload = () => (window.LabflowBookingCancel ? resolve(window.LabflowBookingCancel) : reject(new Error('Cancel dialog failed to start.')));
+                    script.onerror = () => {
+                        window.__lbcModulePromise = null;
+                        reject(new Error('Cancel dialog load nahi ho paya. Connection check karke dobara try karein.'));
+                    };
+                    document.head.appendChild(script);
+                });
+            }
+            return window.__lbcModulePromise;
+        }
+
         async function cancelCurrentBooking() {
             if (!state.booking?.bookingId) return;
-
-            const confirmed = window.confirm('Kya aap sure hain ki aap booking cancel karna chahte hain?');
-            if (!confirmed) {
-                return;
-            }
-
-            const response = await fetch(`${BASE}/api/v1/user/bookings/cancel`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ bookingId: state.booking.bookingId }),
+            const dialogs = await loadBookingCancelDialogs();
+            dialogs.open({
+                bookingId: state.booking.bookingId,
+                onDone: () => {
+                    setTimeout(() => {
+                        if (typeof window.loadPage === 'function') {
+                            window.loadPage('allcases');
+                        }
+                    }, 700);
+                },
             });
-            const data = await getResponseJson(response);
-
-            if (!response.ok) {
-                throw new Error(data.message || 'Booking cancel nahi ho saki');
-            }
-
-            showMessage(data.message || 'Booking successfully cancel ho gayi.', 'success');
-            setTimeout(() => {
-                if (typeof window.loadPage === 'function') {
-                    window.loadPage('allcases');
-                }
-            }, 700);
         }
 
         async function saveEditedBarcodes() {

@@ -10,12 +10,11 @@ const BOOKING_RETENTION_RULES = [
         label: "pending",
         statuses: ["pending"],
         monthsOld: 2
-    },
-    {
-        label: "cancelled",
-        statuses: ["cancelled", "canceled"],
-        monthsOld: 1
     }
+    // Cancelled bookings are NOT handled here: purgeExpiredCancelledBookings
+    // (utils/bookingCancellation.js) deletes them when their restore window
+    // ends — together with all their related data. Bookings cancelled before
+    // that feature keep the old rule (one month after the booking was created).
 ];
 
 const getCutoffDate = (monthsOld) => {

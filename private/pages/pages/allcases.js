@@ -1599,9 +1599,12 @@ async function allcases() {
         const isReportReady = booking ? booking.isreportready : false;
         const isEligibleForDownload = isDownloadEligible(booking?.status);
 
-        const cancelAction = isReportReady
-            ? ""
-            : `<button type="button" class="action-btn cancel-btn" data-action="cancel"><i class="fa-solid fa-rectangle-xmark"></i><span>Cancel</span></button>`;
+        // Cancel opens a 2-step dialog (recoverable cancel with auto-delete timer,
+        // or instant permanent delete); see /js/bookingCancellation.js.
+        const cancelAction = `
+            <div class="dropdown-divider"></div>
+            <button type="button" class="action-btn cancel-btn" data-action="cancel" title="${isReportReady ? "Report is ready — you can still cancel; it stays restorable until auto-delete" : "Cancel this booking (restorable)"}"><i class="fa-solid fa-ban"></i><span>Cancel Booking</span></button>
+            <button type="button" class="action-btn cancel-btn delete-booking-btn" data-action="delete-permanently" title="Delete this booking and all its data now"><i class="fa-solid fa-trash-can"></i><span>Delete Permanently</span></button>`;
 
         const downloadAction = isEligibleForDownload
             ? `<button type="button" class="action-btn download-report-btn is-pdf-action" data-action="download-report">
@@ -1687,7 +1690,9 @@ async function allcases() {
             } else if (action === "clinical") {
                 await handleClinicalBooking(bookingId, createdBy);
             } else if (action === "cancel") {
-                await handleCancelBooking(bookingId, createdBy);
+                await handleCancelBooking(bookingId, createdBy, "cancel");
+            } else if (action === "delete-permanently") {
+                await handleCancelBooking(bookingId, createdBy, "delete");
             }
         });
     }
@@ -1995,8 +2000,11 @@ async function allcases() {
             else if (target.classList.contains("clinical-btn")) {
                 await handleClinicalBooking(bookingId, createdBy);
             }
+            else if (target.classList.contains("delete-booking-btn")) {
+                await handleCancelBooking(bookingId, createdBy, "delete");
+            }
             else if (target.classList.contains("cancel-btn")) {
-                await handleCancelBooking(bookingId, createdBy);
+                await handleCancelBooking(bookingId, createdBy, "cancel");
             }
             else if (target.classList.contains("generate-bill-btn")) {
                 const bookingToBill = booking || (row.getAttribute("data-booking") ? JSON.parse(row.getAttribute("data-booking")) : null);
@@ -2131,65 +2139,44 @@ async function allcases() {
         await fetchBookings(currentPage);
     }
 
-    async function handleCancelBooking(bookingId, createdBy) {
-        const confirmation = window.confirm("Are you sure you want to cancel this booking?");
-        if (!confirmation) return;
-
-        const loadingMsg = document.createElement('div');
-        loadingMsg.textContent = 'Processing cancellation...';
-        loadingMsg.style.cssText = 'position:fixed;top:20px;right:20px;background:#333;color:#fff;padding:10px 20px;border-radius:5px;z-index:9999';
-        document.body.appendChild(loadingMsg);
-        try {
-            const response = await fetch(`${BASE_URL}/api/v1/user/bookings/cancel`, {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify({ bookingId })
+    // Shared cancel / delete / restore dialogs (also used by Cancelled Bookings).
+    const BOOKING_CANCEL_MODULE_URL = "/js/bookingCancellation.js?v=20261205";
+    function loadBookingCancelModule() {
+        if (window.LabflowBookingCancel) return Promise.resolve(window.LabflowBookingCancel);
+        if (!window.__lbcModulePromise) {
+            window.__lbcModulePromise = new Promise((resolve, reject) => {
+                const script = document.createElement("script");
+                script.src = BOOKING_CANCEL_MODULE_URL;
+                script.async = true;
+                script.onload = () => (window.LabflowBookingCancel ? resolve(window.LabflowBookingCancel) : reject(new Error("Cancel dialog failed to start.")));
+                script.onerror = () => {
+                    window.__lbcModulePromise = null;
+                    reject(new Error("Could not load the cancel dialog. Check your connection and try again."));
+                };
+                document.head.appendChild(script);
             });
+        }
+        return window.__lbcModulePromise;
+    }
 
-            if (!response.ok) {
-                const errorData = await response.json().catch(() => ({ message: 'Server error' }));
-                throw new Error(errorData.message || `HTTP error! status: ${response.status}`);
-            }
-
-            const res = await response.json();
-
-            if (res.success || response.ok) {
-                if (user && user.tenantId && user.tenantId.modelType !== "1layer") {
-                    showPopup(bookingId, createdBy);
-                    await fetchMessages(bookingId);
-                }
-                alert(res.message || 'Booking cancelled successfully');
-                await fetchBookings(currentPage);
-            } else {
-                throw new Error(res.message || 'Failed to cancel booking');
-            }
-
+    // mode: "cancel" (restorable, auto-delete timer) | "delete" (permanent, right now)
+    async function handleCancelBooking(bookingId, createdBy, mode = "cancel") {
+        try {
+            const dialogs = await loadBookingCancelModule();
+            dialogs.open({
+                bookingId,
+                mode,
+                onDone: async ({ action }) => {
+                    await fetchBookings(currentPage);
+                    // multi-layer labs: let the lab tell the franchisee why it was cancelled
+                    if (action === "cancelled" && user && user.tenantId && user.tenantId.modelType !== "1layer" && createdBy) {
+                        showPopup(bookingId, createdBy);
+                        await fetchMessages(bookingId);
+                    }
+                },
+            });
         } catch (error) {
-            console.error('Cancellation error:', error.message);
-
-            let errorMessage = 'Failed to cancel booking. ';
-
-            if (error.message && error.message.includes('Network')) {
-                errorMessage += 'Please check your internet connection.';
-            } else if (error.message && error.message.includes('timeout')) {
-                errorMessage += 'Request timed out. Please try again.';
-            } else if (error.message && (error.message.includes('401') || error.message.includes('Unauthorized'))) {
-                errorMessage += 'Session expired. Please login again.';
-            } else if (error.message && (error.message.includes('403') || error.message.includes('Forbidden'))) {
-                errorMessage += 'You do not have permission to cancel this booking.';
-            } else if (error.message && error.message.includes('404')) {
-                errorMessage += 'Booking not found.';
-            } else {
-                errorMessage += error.message || 'Please try again later.';
-            }
-
-            alert(errorMessage);
-        } finally {
-            if (loadingMsg && loadingMsg.parentNode) {
-                loadingMsg.parentNode.removeChild(loadingMsg);
-            }
+            showAppToast(error.message || "Could not open the cancel dialog.", "error");
         }
     }
 

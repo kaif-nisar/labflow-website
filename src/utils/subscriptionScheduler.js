@@ -5,6 +5,7 @@ import nodemailer from "nodemailer";
 import { Tenant } from "../models/tenant.model.js";
 import { cleanupCustomizationsOnStartup } from "./customizationCleanup.js";
 import { cleanupExpiredBookingsByTenant } from "./bookingRetentionCleanup.js";
+import { purgeExpiredCancelledBookings } from "./bookingCancellation.js";
 
 // Email transporter setup
 const transporter = nodemailer.createTransport({
@@ -56,6 +57,27 @@ export const scheduleCustomizationCleanup = () => {
       console.error("[Customization Cleanup] Scheduled cleanup failed:", error);
     }
   });
+};
+
+// Delete cancelled bookings whose restore window has ended (+ all their data) - every hour
+let isCancelledPurgeRunning = false;
+const runCancelledBookingPurge = async (label) => {
+  if (isCancelledPurgeRunning) return;
+  isCancelledPurgeRunning = true;
+  try {
+    const summary = await purgeExpiredCancelledBookings();
+    if (summary.purged || summary.failed) {
+      console.log(`[Cancelled Purge] ${label}: deleted ${summary.purged} booking(s), ${summary.records} record(s), ${summary.failed} failed`);
+    }
+  } catch (error) {
+    console.error(`[Cancelled Purge] ${label} failed:`, error);
+  } finally {
+    isCancelledPurgeRunning = false;
+  }
+};
+
+export const scheduleCancelledBookingPurge = () => {
+  cron.schedule("15 * * * *", () => runCancelledBookingPurge("hourly run"));
 };
 
 // Cleanup old tenant bookings - runs daily at 3:30 AM
@@ -142,6 +164,9 @@ export const initializeSchedulers = () => {
   scheduleExpiryWarnings();
   scheduleCustomizationCleanup();
   scheduleBookingRetentionCleanup();
+  scheduleCancelledBookingPurge();
+  // catch up on anything that expired while the server was down
+  setTimeout(() => runCancelledBookingPurge("startup run"), 60 * 1000);
   // Run once on server start
   (async () => {
     try {

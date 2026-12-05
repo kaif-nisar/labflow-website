@@ -1,429 +1,164 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <title>Cancelled Cases</title>
-    <link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css">
-    <style>
-        h1 {
-            font-size: 29px;
-            font-weight: bold;
-            margin: 20px;
-            margin-top: 4%;
-        }
+<style>
+    /* =====================================================================
+       CANCELLED BOOKINGS — restore or delete cancelled bookings before their
+       auto-delete timer ends. Namespaced under .cx-page (the admin shell keeps
+       class selectors global).
+       ===================================================================== */
+    .cx-page { padding: 14px 20px 36px; color: #0f172a; font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif; }
+    .cx-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+    .cx-title { margin: 0; font-size: 20px; font-weight: 800; letter-spacing: -0.02em; display: flex; align-items: center; gap: 9px; }
+    .cx-title i { color: #ea580c; }
+    .cx-sub { margin: 4px 0 0; font-size: 13px; color: #64748b; max-width: 760px; line-height: 1.5; }
+    .cx-btn { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 13px; border-radius: 9px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-size: 13px; font-weight: 700; cursor: pointer; font-family: inherit; white-space: nowrap; }
+    .cx-btn:hover:not(:disabled) { background: #f1f5f9; }
+    .cx-btn:disabled { opacity: .5; cursor: not-allowed; }
+    .cx-btn--restore { border-color: #a7f3d0; color: #047857; background: #ecfdf5; }
+    .cx-btn--restore:hover:not(:disabled) { background: #d1fae5; }
+    .cx-btn--delete { border-color: #fecaca; color: #b91c1c; background: #fef2f2; }
+    .cx-btn--delete:hover:not(:disabled) { background: #fee2e2; }
+    .cx-btn--primary { background: #166534; border-color: #166534; color: #fff; }
+    .cx-btn--primary:hover:not(:disabled) { background: #14532d; }
+    .cx-btn--sm { height: 30px; padding: 0 10px; font-size: 12.5px; }
 
-        .container-allcases {
-            min-width: 100%;
-            overflow: scroll;
-            scrollbar-width: none;
-        }
+    .cx-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; margin-bottom: 10px; }
+    .cx-stat { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid #dbe4ef; border-radius: 10px; background: #fff; cursor: pointer; text-align: left; font-family: inherit; color: inherit; transition: border-color .15s, box-shadow .15s; }
+    .cx-stat:hover { border-color: #94a3b8; }
+    .cx-stat.is-active { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, .12); }
+    .cx-stat-icon { width: 32px; height: 32px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; flex-shrink: 0; background: #f1f5f9; color: #475569; }
+    .cx-stat--danger .cx-stat-icon { background: #fef2f2; color: #dc2626; }
+    .cx-stat--warn .cx-stat-icon { background: #fffbeb; color: #d97706; }
+    .cx-stat--ok .cx-stat-icon { background: #ecfdf5; color: #059669; }
+    .cx-stat-label { display: block; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #64748b; }
+    .cx-stat-value { display: block; font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; }
 
-        .filter-section {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 10px;
-            margin-bottom: 20px;
-        }
+    .cx-filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; padding: 10px; border: 1px solid #dbe4ef; border-radius: 10px; background: #fff; margin-bottom: 10px; }
+    .cx-field { display: flex; flex-direction: column; min-width: 0; }
+    .cx-field label { font-size: 12px; font-weight: 600; color: #475467; margin-bottom: 5px; }
+    .cx-field input { height: 34px; padding: 0 10px; border: 1px solid #d5dde8; border-radius: 8px; font-size: 13px; color: #0f172a; background: #fff; box-sizing: border-box; width: 100%; font-family: inherit; }
+    .cx-field input:focus { outline: none; border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, .12); }
+    .cx-filter-actions { display: flex; gap: 8px; align-items: flex-end; }
+    .cx-filter-actions .cx-btn { flex: 1; justify-content: center; }
 
-        .filter-section div {
-            display: flex;
-            flex-direction: column;
-        }
+    .cx-bulk { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; margin-bottom: 10px; border: 1px solid #bfdbfe; border-radius: 10px; background: #eff6ff; font-size: 13px; font-weight: 700; color: #1e3a8a; }
+    .cx-bulk[hidden] { display: none; }
+    .cx-bulk-count { margin-right: auto; }
 
-        .filter-section label {
-            font-size: 14px;
-            margin-bottom: 5px;
-        }
+    .cx-table-wrap { overflow-x: auto; border: 1px solid #dbe4ef; border-radius: 10px; background: #fff; }
+    .cx-table { width: 100%; min-width: 980px; border-collapse: collapse; }
+    .cx-table th { background: #f8fafc; color: #475569; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; text-align: left; padding: 8px 10px; border-bottom: 1px solid #e2e8f0; white-space: nowrap; }
+    .cx-table td { padding: 9px 10px; border-bottom: 1px solid #edf1f6; font-size: 13px; vertical-align: top; }
+    .cx-table tr:last-child td { border-bottom: 0; }
+    .cx-table tbody tr:hover td { background: #fafcff; }
+    .cx-table tbody tr.is-selected td { background: #eff6ff; }
+    .cx-table input[type="checkbox"] { width: 16px; height: 16px; accent-color: #2563eb; cursor: pointer; }
+    .cx-reg { font-weight: 800; white-space: nowrap; }
+    .cx-muted { color: #64748b; font-size: 12px; }
+    .cx-tests { max-width: 220px; color: #1e293b; }
+    .cx-tests span { display: inline-block; margin: 0 4px 3px 0; padding: 1px 7px; border-radius: 6px; background: #f1f5f9; font-size: 11.5px; font-weight: 600; }
+    .cx-amount { font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .cx-reason { margin-top: 3px; max-width: 230px; font-size: 12px; color: #9a3412; background: #fff7ed; border: 1px solid #fed7aa; border-radius: 6px; padding: 2px 7px; display: inline-block; }
+    .cx-countdown { min-width: 150px; }
+    .cx-left { font-weight: 800; font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+    .cx-left.is-soon { color: #dc2626; }
+    .cx-left.is-week { color: #d97706; }
+    .cx-bar { height: 4px; border-radius: 99px; background: #eef2f6; overflow: hidden; margin: 5px 0 3px; }
+    .cx-bar i { display: block; height: 100%; border-radius: inherit; background: #22c55e; }
+    .cx-bar i.is-week { background: #f59e0b; }
+    .cx-bar i.is-soon { background: #ef4444; }
+    .cx-legacy { display: inline-block; margin-top: 3px; font-size: 11px; font-weight: 700; color: #64748b; background: #f1f5f9; border-radius: 5px; padding: 1px 6px; }
+    .cx-actions { display: flex; gap: 6px; white-space: nowrap; }
+    .cx-state td { padding: 34px 16px; text-align: center; color: #475467; font-weight: 600; }
+    .cx-state i { display: block; font-size: 26px; color: #94a3b8; margin-bottom: 8px; }
+    .cx-pager { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; font-size: 12.5px; font-weight: 600; color: #64748b; }
+    .cx-pager-btns { display: flex; gap: 8px; }
 
-        .filter-section input,
-        .filter-section select {
-            padding: 8px;
-            font-size: 14px;
-            border: 1px solid #ced4da;
-            border-radius: 4px;
-        }
+    html[data-theme="dark"] .cx-page { color: #e2e8f0; }
+    html[data-theme="dark"] .cx-stat, html[data-theme="dark"] .cx-filters, html[data-theme="dark"] .cx-table-wrap, html[data-theme="dark"] .cx-btn, html[data-theme="dark"] .cx-field input { background: #0f172a; border-color: #1e293b; color: #e2e8f0; }
+    html[data-theme="dark"] .cx-table th { background: #111c2e; color: #94a3b8; border-color: #1e293b; }
+    html[data-theme="dark"] .cx-table td { border-color: #1e293b; }
+    html[data-theme="dark"] .cx-table tbody tr:hover td { background: #111c2e; }
+    html[data-theme="dark"] .cx-tests span, html[data-theme="dark"] .cx-bar { background: #1e293b; color: #cbd5e1; }
 
-        .filter-section .checkbox-label {
-            display: flex;
-            align-items: center;
-        }
+    @media (max-width: 640px) {
+        .cx-page { padding: 12px 10px 24px; }
+        .cx-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .cx-filter-actions { grid-column: 1 / -1; }
+    }
+</style>
 
-        .filter-section .checkbox-label input {
-            margin-right: 5px;
-        }
-
-        .filter-section .buttons {
-            display: flex;
-            flex-direction: row;
-            align-items: self-end;
-            gap: 10px;
-        }
-
-        .filter-section .buttons button {
-            padding: 8px 16px;
-            font-size: 14px;
-            border: none;
-            border-radius: 4px;
-            cursor: pointer;
-            background-color: var(--color);
-            color: var(--base);
-        }
-
-        .filter-section .buttons button:nth-of-type(2) {
-            background-color: #b7b7b7;
-        }
-
-        .filter-section .buttons .search-btn {
-            background-color: var(--color);
-            color: white;
-        }
-
-        .filter-section .buttons .clear-btn {
-            background-color: #f8f9fa;
-            color: black;
-            border: 1px solid #ced4da;
-        }
-
-        table {
-            width: 100%;
-            border-collapse: collapse;
-            background-color: white;
-        }
-
-        table th,
-        table td {
-            padding: 10px;
-            text-align: left;
-            border: 1px solid #dee2e6;
-        }
-
-        table th {
-            background-color: #f1f3f5;
-            font-weight: bold;
-        }
-
-        table td .status-btn {
-            padding: 5px 10px;
-            color: white;
-            border: none;
-            border-radius: 4px;
-            cursor: pointer;
-            background-color: #dc3545;
-        }
-
-        table td .view-bill {
-            color: #007bff;
-            text-decoration: none;
-            margin-right: 10px;
-            cursor: pointer;
-        }
-
-        table td .edit-report {
-            color: #007bff;
-            text-decoration: none;
-            margin-right: 10px;
-            cursor: pointer;
-        }
-
-        table td .actions {
-            display: flex;
-            align-items: center;
-        }
-
-        table td .actions .more-options {
-            cursor: pointer;
-        }
-
-        /* Dropdown Menu Styling */
-        .allcases-dropdown-menu {
-            position: absolute;
-            right: 6rem;
-            background-color: #ffffff;
-            border: 1px solid #ddd;
-            border-radius: 4px;
-            padding: 8px;
-            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.15);
-            z-index: 1000;
-        }
-
-        .allcases-dropdown-menu a {
-            display: block;
-            padding: 5px;
-            text-decoration: none;
-            color: #333;
-        }
-
-        .allcases-dropdown-menu a:hover {
-            background-color: #f1f1f1;
-        }
-
-        .enter-result {
-            width: max-content;
-            border: 1px solid rgb(54, 54, 54);
-            border-radius: 5px;
-            display: inline-block;
-            margin-left: 1.5rem;
-        }
-
-        .enter-result i {
-            padding: 0.5rem 0.5rem;
-        }
-
-        .more-options {
-            margin-left: 2rem;
-        }
-
-        .ModifyCase i {
-            width: 1.15rem;
-        }
-
-        /* Popup styles */
-        #messagePopup {
-            display: none;
-            position: fixed;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            background: white;
-            padding: 20px;
-            box-shadow: 0px 4px 10px rgba(0, 0, 0, 0.2);
-            z-index: 1000;
-        }
-
-        #messagePopup h3 {
-            margin: 0;
-        }
-
-        #messages {
-            height: 100px;
-            overflow-y: auto;
-            background: #f9f9f9;
-            padding: 10px;
-        }
-
-        #messageInput {
-            width: 100%;
-            height: 60px;
-            margin: 10px 0px;
-            padding: 5px;
-            border: 1px solid black;
-        }
-
-        #sendMessage {
-            padding: 10px 20px;
-            background-color: #007BFF;
-            color: white;
-            border: none;
-            cursor: pointer;
-        }
-
-        #closePopup {
-            padding: 10px 20px;
-            background-color: #ccc;
-            border: none;
-            cursor: pointer;
-            margin-left: 10px;
-        }
-
-        /* Overlay styles */
-        #popupOverlay {
-            display: none;
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            background: rgba(0, 0, 0, 0.5);
-            z-index: 999;
-        }
-
-        .senderdivs p {
-            padding: 0.25rem 0.5rem;
-            border-radius: 5px;
-            background-color: rgb(54, 54, 54);
-            width: fit-content;
-            color: white;
-        }
-
-        .receiverdivs,
-        .senderdivs {
-            margin-bottom: 2px;
-        }
-
-        .receiverdivs {
-            display: flex;
-            justify-content: right;
-        }
-
-        .receiverdivs p {
-            padding: 0.25rem 0.5rem;
-            border-radius: 5px;
-            background-color: rgb(17, 145, 0);
-            width: fit-content;
-            color: white;
-        }
-
-        .preNext {
-            margin: 2rem 0rem;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-        }
-
-        .preNext button {
-            padding: 2px 10px;
-            font-size: 1rem;
-        }
-
-        .preNext span {
-            padding: 0px 5px;
-            font-size: 1rem;
-        }
-
-        .totalbarbook {
-            font-family: sans-serif;
-            padding: 5px 0px;
-            font-weight: 500;
-            letter-spacing: 1px;
-        }
-
-        .totalbarbook span {
-            color: #165524;
-        }
-
-        .cancelled-row {
-            background-color: rgba(220, 53, 69, 0.1) !important;
-        }
-
-        .restore-btn {
-            background-color: #28a745;
-            color: white;
-            border: none;
-            padding: 5px 10px;
-            border-radius: 4px;
-            cursor: pointer;
-            margin-right: 5px;
-        }
-
-        .restore-btn:hover {
-            background-color: #218838;
-        }
-
-        .page-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin: 20px 0px;
-            margin-top: 4%;
-        }
-
-        .page-actions {
-            display: flex;
-            gap: 10px;
-        }
-
-        .back-btn {
-            padding: 8px 16px;
-            background-color: #6c757d;
-            color: white;
-            border: none;
-            border-radius: 4px;
-            cursor: pointer;
-            text-decoration: none;
-            display: inline-block;
-        }
-
-        .back-btn:hover {
-            background-color: #5a6268;
-        }
-    </style>
-</head>
-
-<body>
-    <div class="page-header">
-        <h1>Cancelled Cases</h1>
+<div class="cx-page" id="cxPage">
+    <div class="cx-head">
+        <div>
+            <h1 class="cx-title"><i class="fa-solid fa-box-archive"></i> Cancelled Bookings</h1>
+            <p class="cx-sub">Cancelled bookings wait here until their timer ends, then they are <b>deleted automatically with all their data</b>. Restore any of them before that, or delete them now.</p>
+        </div>
+        <button type="button" class="cx-btn" data-cx="refresh"><i class="fa-solid fa-rotate"></i> Refresh</button>
     </div>
-    
-    <div class="filter-section">
-        <div>
-            <label for="reg-no">Booking No.</label>
-            <input type="text" id="reg-no">
-        </div>
-        <div>
-            <label for="patient-name">Patient Name</label>
-            <input type="text" id="patient-name">
-        </div>
-        <div>
-            <label for="franchisee" id="labelforchange">Franchisee</label>
-            <input type="text" id="franchisee">
-        </div>
-        <div>
-            <label for="gender">Gender</label>
-            <select id="gender">
-                <option value="">Select</option>
-                <option value="Male">Male</option>
-                <option value="Female">Female</option>
-                <option value="Other">Other</option>
-            </select>
-        </div>
-        <div>
-            <label for="patient-phone">Patient Phone</label>
-            <input type="text" id="patient-phone">
-        </div>
-        <div>
-            <label for="barcode">Barcode</label>
-            <input type="text" id="barcode">
-        </div>
-        <div id="layeredinput">
-            <label for="lab-name">Lab Name</label>
-            <input type="text" id="lab-name">
-        </div>
-        <div class="buttons">
-            <button id="search-btn">Search</button>
-            <button id="clearfield">Clear</button>
+
+    <div class="cx-stats">
+        <button type="button" class="cx-stat is-active" data-expiring="">
+            <span class="cx-stat-icon"><i class="fa-solid fa-ban"></i></span>
+            <span><span class="cx-stat-label">Cancelled</span><span class="cx-stat-value" data-stat="cancelled">0</span></span>
+        </button>
+        <button type="button" class="cx-stat cx-stat--danger" data-expiring="24h">
+            <span class="cx-stat-icon"><i class="fa-solid fa-hourglass-end"></i></span>
+            <span><span class="cx-stat-label">Deleting within 24 h</span><span class="cx-stat-value" data-stat="deletingIn24h">0</span></span>
+        </button>
+        <button type="button" class="cx-stat cx-stat--warn" data-expiring="7d">
+            <span class="cx-stat-icon"><i class="fa-solid fa-hourglass-half"></i></span>
+            <span><span class="cx-stat-label">Deleting within 7 days</span><span class="cx-stat-value" data-stat="deletingIn7d">0</span></span>
+        </button>
+        <div class="cx-stat cx-stat--ok" style="cursor:default">
+            <span class="cx-stat-icon"><i class="fa-solid fa-rotate-left"></i></span>
+            <span><span class="cx-stat-label">Restorable</span><span class="cx-stat-value" data-stat="restorable">0</span></span>
         </div>
     </div>
-    
-    <div class="totalbarbook">
-        <span id="totalbookings"></span>
+
+    <form class="cx-filters" data-cx="filters" autocomplete="off">
+        <div class="cx-field"><label for="cxRegNo">Booking No.</label><input id="cxRegNo" name="regNo" type="text"></div>
+        <div class="cx-field"><label for="cxPatient">Patient Name</label><input id="cxPatient" name="patientName" type="text"></div>
+        <div class="cx-field"><label for="cxPhone">Patient Phone</label><input id="cxPhone" name="patientPhone" type="text"></div>
+        <div class="cx-field"><label for="cxBarcode">Barcode</label><input id="cxBarcode" name="barcode" type="text"></div>
+        <div class="cx-field"><label for="cxParty" data-cx="party-label">Franchisee</label><input id="cxParty" name="party" type="text"></div>
+        <div class="cx-field"><label for="cxReason">Reason</label><input id="cxReason" name="reason" type="text"></div>
+        <div class="cx-filter-actions">
+            <button type="submit" class="cx-btn cx-btn--primary"><i class="fa-solid fa-magnifying-glass"></i> Search</button>
+            <button type="button" class="cx-btn" data-cx="clear">Clear</button>
+        </div>
+    </form>
+
+    <div class="cx-bulk" data-cx="bulk" hidden>
+        <span class="cx-bulk-count" data-cx="bulk-count">0 selected</span>
+        <button type="button" class="cx-btn cx-btn--sm cx-btn--restore" data-cx="bulk-restore"><i class="fa-solid fa-rotate-left"></i> Restore selected</button>
+        <button type="button" class="cx-btn cx-btn--sm cx-btn--delete" data-cx="bulk-delete"><i class="fa-solid fa-trash-can"></i> Delete selected now</button>
+        <button type="button" class="cx-btn cx-btn--sm" data-cx="bulk-clear">Clear selection</button>
     </div>
-    
-    <div class="container-allcases">
-        <table id="bookings-table">
+
+    <div class="cx-table-wrap">
+        <table class="cx-table">
             <thead>
                 <tr>
-                    <th>Booking No.</th>
-                    <th>Date</th>
+                    <th style="width:36px"><input type="checkbox" data-cx="select-all" aria-label="Select all on this page"></th>
+                    <th>Booking</th>
                     <th>Patient</th>
-                    <th id="tablecolfour">Franchisee</th>
-                    <th>Cancelled At</th>
+                    <th>Tests</th>
+                    <th>Amount</th>
+                    <th>Cancelled</th>
+                    <th>Auto-delete</th>
+                    <th>Actions</th>
                 </tr>
             </thead>
-            <tbody id="tbody"></tbody>
+            <tbody data-cx="tbody">
+                <tr class="cx-state"><td colspan="8"><i class="fa-solid fa-spinner fa-spin"></i>Loading cancelled bookings…</td></tr>
+            </tbody>
         </table>
-        
-        <div class="preNext">
-            <button id="previous">Previous</button>
-            <span id="pagecounter">
-                <div>1</div>
-            </span>
-            <button id="next">Next</button>
-        </div>
-
-        <!-- Popup Structure -->
-        <div id="messagePopup">
-            <div>
-                <h3>Messages</h3>
-                <div id="messages">
-                    <!-- Messages will be displayed here -->
-                </div>
-            </div>
-            <textarea id="messageInput" placeholder="Type your message here..."></textarea>
-            <button id="sendMessage">Send</button>
-            <button id="closePopup">Close</button>
-        </div>
-
-        <!-- Overlay to darken background -->
-        <div id="popupOverlay"></div>
     </div>
-</body>
-</html>
+
+    <div class="cx-pager">
+        <span data-cx="pager-text"></span>
+        <div class="cx-pager-btns">
+            <button type="button" class="cx-btn cx-btn--sm" data-cx="prev"><i class="fa-solid fa-chevron-left"></i> Previous</button>
+            <button type="button" class="cx-btn cx-btn--sm" data-cx="next">Next <i class="fa-solid fa-chevron-right"></i></button>
+        </div>
+    </div>
+</div>

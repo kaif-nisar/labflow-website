@@ -99,6 +99,46 @@ const doctorSnapshotSchema = new Schema(
     { _id: false }
 )
 
+// Cancellation lifecycle (see src/utils/bookingCancellation.js).
+// A cancelled booking stays restorable until purgeAt; after that it and all
+// related data are deleted by the purge job.
+const bookingCancellationSchema = new Schema(
+    {
+        cancelledAt: { type: Date },
+        cancelledBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+        cancelledByName: { type: String, default: "" },
+        reason: { type: String, default: "" },
+        previousStatus: { type: String, default: "" },
+        retentionDays: { type: Number, default: 30 },
+        purgeAt: { type: Date },
+        // ledger entries written by the cancellation (mirrored again on restore)
+        ledgerTransactionId: { type: String, default: "" },
+        walletAdjusted: { type: Boolean, default: false },
+        refundAmount: { type: Number, default: 0 },
+        commissionReversed: { type: Number, default: 0 },
+        targetId: { type: Schema.Types.ObjectId, default: null },
+        targetAmount: { type: Number, default: 0 },
+        // barcode state at cancel time, re-applied on restore
+        acceptedBarcodes: { type: [Schema.Types.Mixed], default: [] },
+        prePrintedBarcodes: { type: [String], default: [] },
+        restorable: { type: Boolean, default: true },
+        // set while a restore / purge is running (stale after 10 minutes)
+        lockedAt: { type: Date, default: null },
+    },
+    { _id: false }
+)
+
+const bookingLifecycleEventSchema = new Schema(
+    {
+        action: { type: String, enum: ['cancelled', 'restored'] },
+        at: { type: Date, default: Date.now },
+        by: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+        byName: { type: String, default: "" },
+        reason: { type: String, default: "" },
+    },
+    { _id: false }
+)
+
 const paymentEntrySchema = new Schema(
     {
         amount: { type: Number, required: true },
@@ -277,6 +317,14 @@ const TestBookingSchema = new Schema({
             createdAt: { type: Date, default: Date.now },
         },
     ],
+    cancellation: {
+        type: bookingCancellationSchema,
+        default: undefined
+    },
+    cancellationLog: {
+        type: [bookingLifecycleEventSchema],
+        default: []
+    },
     createdAt: { type: Date, default: Date.now }
 }, {
     timestamps: true
@@ -295,6 +343,9 @@ TestBookingSchema.index({ tenantId: 1, bookingId: 1 });
 TestBookingSchema.index({ tenantId: 1, patientName: 1 });
 TestBookingSchema.index({ tenantId: 1, patientPhone: 1 });
 TestBookingSchema.index({ tenantId: 1, paymentTracked: 1, paymentStatus: 1, createdAt: -1 });
+// Cancelled tab (newest cancellations first) and the auto-delete job
+TestBookingSchema.index({ tenantId: 1, status: 1, "cancellation.cancelledAt": -1 });
+TestBookingSchema.index({ status: 1, "cancellation.purgeAt": 1 });
 
 const newBooking = mongoose.model("testBooking", TestBookingSchema)
 

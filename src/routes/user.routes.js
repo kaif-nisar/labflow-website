@@ -233,11 +233,17 @@ import {
   getDashboardDataController,
   DeleteBookingByParamsController,
   SearchBookingController,
-  cancelBookingController,
   getBookingPaymentsController,
   addBookingPaymentController,
   patientLookupController
 } from "../controllers/NewBooking.controller.js";
+import {
+  cancelBookingsController,
+  restoreBookingsController,
+  deleteCancelledBookingsController,
+  cancelPreviewController,
+  cancelledBookingsListController
+} from "../controllers/bookingCancellation.controller.js";
 import {
   addDoctorsController, allDoctorsController,
   updateDoctorController, deleteDoctorController,
@@ -604,7 +610,13 @@ router.route("/get-booking-for-dashboard").get(verifyJWT, getDashboardDataContro
 router.route("/get-franchisee-all").get(verifyJWT, checkStaffPermission('canManageUsers'), fetchAllFranchisee)
 router.route('/analytics').get(verifyJWT, getBusinessAnalytics)
 router.route('/bookings/search').post(verifyJWT, SearchBookingController)
-router.route('/bookings/cancel').post(verifyJWT, cancelBookingController)
+// Booking cancellation lifecycle: cancel with auto-delete timer, restore,
+// instant / permanent delete (src/utils/bookingCancellation.js)
+router.route('/bookings/cancel').post(verifyJWT, checkStaffPermission('canManageBookings'), cancelBookingsController)
+router.route('/bookings/restore').post(verifyJWT, checkStaffPermission('canManageBookings'), restoreBookingsController)
+router.route('/bookings/delete-permanently').post(verifyJWT, checkStaffPermission('canManageBookings'), deleteCancelledBookingsController)
+router.route('/bookings/cancel-preview').post(verifyJWT, checkStaffPermission('canManageBookings'), cancelPreviewController)
+router.route('/bookings/cancelled').post(verifyJWT, checkStaffPermission('canManageBookings'), cancelledBookingsListController)
 router.route('/bookings/patient-lookup').get(verifyJWT, patientLookupController)
 router.route('/bookings/:bookingId/payments')
   .get(verifyJWT, getBookingPaymentsController)

@@ -1,416 +1,306 @@
-async function cancelledBookings() {
-    const islayerone = user.tenantId.modelType === "1layer";
+/* ==========================================================================
+   Cancelled Bookings — restore or delete cancelled bookings before their
+   auto-delete timer ends. API: /api/v1/user/bookings/{cancelled,restore,
+   delete-permanently}; dialogs: /js/bookingCancellation.js (shared with All Cases).
+   ========================================================================== */
+(function initializeCancelledBookingsPage() {
+    // The shell builds the page in a hidden staging box while the old copy (or a
+    // refresh snapshot) is still on screen: bind to the copy being built.
+    const root = (() => {
+        const pages = Array.from(document.querySelectorAll("#cxPage"));
+        return (
+            pages.find((p) => p.closest('[data-staging-content-box="true"]')) ||
+            pages.find((p) => !p.closest('[data-lf-snapshot="true"]')) ||
+            pages[0] ||
+            null
+        );
+    })();
+    if (!root) return;
 
-    // Safe DOM updates with null checks
-    const labelForChange = document.getElementById('labelforchange');
-    const tableColFour = document.getElementById('tablecolfour');
-    const tableColFive = document.getElementById('tablecolfive');
-    const layeredInput = document.getElementById('layeredinput');
+    const API = `${window.BASE_URL || window.location.origin}/api/v1/user`;
+    const MODULE_URL = "/js/bookingCancellation.js?v=20261205";
+    const LIMIT = 50;
+    const $ = (sel) => root.querySelector(sel);
+    const cx = (name) => root.querySelector(`[data-cx="${name}"]`);
+    const currentUser = typeof user !== "undefined" ? user : window.user;
+    const isOneLayer = currentUser?.tenantId?.modelType === "1layer";
 
-    if (labelForChange) labelForChange.textContent = islayerone ? "Doctor" : "Franchisee";
-    if (tableColFour) tableColFour.textContent = islayerone ? "Doctor" : "Franchisee";
-    if (tableColFive) tableColFive.textContent = islayerone ? "Barcodes" : "Barcodes";
-    if (layeredInput) layeredInput.style.display = islayerone ? "none" : "";
+    const state = {
+        page: 1,
+        total: 0,
+        expiring: "",
+        bookings: [],
+        selected: new Map(), // bookingId -> booking
+        clockOffset: 0,      // server time - client time
+        destroyed: false,
+    };
 
-    let currentPage = 1;
-    let totalPages = 1;
-    const limit = 100;
-    let intervalId;
+    /* ---------------- helpers ---------------- */
+    const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const inr = (n) => `₹${(Number(n) || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+    const fmt = (d) => new Date(d).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+    const now = () => Date.now() + state.clockOffset;
 
-    // Global variables for popup with null checks
-    const popup = document.getElementById("messagePopup");
-    const overlay = document.getElementById("popupOverlay");
-    const sendMessageBtn = document.getElementById("sendMessage");
-    const closePopupBtn = document.getElementById("closePopup");
-    const messagesDiv = document.getElementById("messages");
-
-    function showLoader() {
-        const loader = document.querySelector(".loader");
-        if (loader) loader.style.display = "flex";
+    function remaining(purgeAt) {
+        const ms = new Date(purgeAt).getTime() - now();
+        if (ms <= 0) return { text: "Deleting now", ms: 0 };
+        const minutes = Math.floor(ms / 60000);
+        const days = Math.floor(minutes / 1440);
+        const hours = Math.floor((minutes % 1440) / 60);
+        const mins = minutes % 60;
+        const text = days > 0 ? `${days}d ${hours}h left` : hours > 0 ? `${hours}h ${mins}m left` : `${Math.max(1, mins)}m left`;
+        return { text, ms };
     }
 
-    function hideLoader() {
-        const loader = document.querySelector(".loader");
-        if (loader) loader.style.display = "none";
-    }
-
-    async function fetchCancelledBookings(page = 1) {
-        currentPage = page;
-
-        // Gather search filters
-        const filters = {
-            regNo: document.getElementById("reg-no").value.trim(),
-            patientName: document.getElementById("patient-name").value.trim(),
-            gender: document.getElementById("gender").value.trim(),
-            patientPhone: document.getElementById("patient-phone").value.trim(),
-            labName: document.getElementById("lab-name").value.trim(),
-            franchisee: document.getElementById("franchisee").value.trim(),
-            barcode: document.getElementById("barcode").value.trim(),
-            status: "cancelled" // Only fetch cancelled bookings
-        };
-
-        try {
-            showLoader();
-
-            // Single API call - backend handles everything
-            const response = await fetch(`${BASE_URL}/api/v1/user/get-cancelled-bookings?page=${page}&limit=${limit}`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(filters)
+    function loadDialogs() {
+        if (window.LabflowBookingCancel) return Promise.resolve(window.LabflowBookingCancel);
+        if (!window.__lbcModulePromise) {
+            window.__lbcModulePromise = new Promise((resolve, reject) => {
+                const script = document.createElement("script");
+                script.src = MODULE_URL;
+                script.async = true;
+                script.onload = () => (window.LabflowBookingCancel ? resolve(window.LabflowBookingCancel) : reject(new Error("Dialog failed to start.")));
+                script.onerror = () => {
+                    window.__lbcModulePromise = null;
+                    reject(new Error("Could not load the dialog. Check your connection and try again."));
+                };
+                document.head.appendChild(script);
             });
+        }
+        return window.__lbcModulePromise;
+    }
 
-            const result = await response.json();
-            const bookings = result.bookings || [];
-            totalPages = Math.ceil(result.total / limit);
+    /* ---------------- data ---------------- */
+    function readFilters() {
+        const form = cx("filters");
+        const value = (name) => (form.elements[name]?.value || "").trim();
+        const filters = {
+            regNo: value("regNo"),
+            patientName: value("patientName"),
+            patientPhone: value("patientPhone"),
+            barcode: value("barcode"),
+            reason: value("reason"),
+            expiring: state.expiring,
+        };
+        if (isOneLayer) filters.doctorName = value("party");
+        else filters.franchisee = value("party");
+        return filters;
+    }
 
-            // Display counts with null checks
-            const totalBookingsEl = document.getElementById("totalbookings");
-            const pageCounterEl = document.getElementById("pagecounter");
-
-            if (totalBookingsEl) totalBookingsEl.innerText = `Total cancelled bookings: ${result.total}`;
-            if (pageCounterEl) pageCounterEl.innerHTML = `Page ${currentPage} of ${totalPages}`;
-
-            displayCancelledBookings(bookings);
+    async function load(page = state.page) {
+        state.page = page;
+        const tbody = cx("tbody");
+        tbody.innerHTML = `<tr class="cx-state"><td colspan="8"><i class="fa-solid fa-spinner fa-spin"></i>Loading cancelled bookings…</td></tr>`;
+        try {
+            const response = await fetch(`${API}/bookings/cancelled?page=${page}&limit=${LIMIT}`, {
+                method: "POST",
+                credentials: "include",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(readFilters()),
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok || data.success === false) {
+                throw new Error(data.message || (response.status === 403 ? "You don't have permission to manage bookings." : `Could not load (${response.status}).`));
+            }
+            if (state.destroyed) return;
+            state.clockOffset = data.serverNow ? new Date(data.serverNow).getTime() - Date.now() : 0;
+            state.total = data.total || 0;
+            state.bookings = data.bookings || [];
+            Object.entries(data.stats || {}).forEach(([key, val]) => {
+                const el = root.querySelector(`[data-stat="${key}"]`);
+                if (el) el.textContent = Number(val || 0).toLocaleString("en-IN");
+            });
+            render();
         } catch (error) {
-            console.error("Error fetching cancelled bookings:", error);
-        } finally {
-            hideLoader();
+            if (state.destroyed) return;
+            tbody.innerHTML = `<tr class="cx-state"><td colspan="8"><i class="fa-solid fa-circle-exclamation" style="color:#dc2626"></i>${esc(error.message)}</td></tr>`;
         }
     }
 
-    // Display cancelled bookings in table
-    function displayCancelledBookings(bookings) {
-        const tableBody = document.getElementById("tbody");
-        tableBody.innerHTML = "";
+    /* ---------------- rendering ---------------- */
+    function countdownCell(b) {
+        const left = remaining(b.purgeAt);
+        const soon = left.ms < 24 * 3600 * 1000;
+        const week = !soon && left.ms < 7 * 24 * 3600 * 1000;
+        const span = Math.max(1, new Date(b.purgeAt).getTime() - new Date(b.cancelledAt).getTime());
+        const pct = Math.max(0, Math.min(100, (left.ms / span) * 100));
+        const tone = soon ? "is-soon" : week ? "is-week" : "";
+        return `
+            <div class="cx-left ${tone}" data-left="${esc(b.bookingId)}"><i class="fa-regular fa-clock"></i> ${esc(left.text)}</div>
+            ${b.legacy ? "" : `<div class="cx-bar"><i class="${tone}" style="width:${pct.toFixed(1)}%"></i></div>`}
+            <div class="cx-muted" title="Deleted automatically with all its data">on ${esc(fmt(b.purgeAt))}</div>
+            ${b.legacy ? '<span class="cx-legacy" title="Cancelled before the restore timer existed: deleted one month after booking, cannot be restored">Old cancellation</span>' : ""}`;
+    }
 
-        if (!bookings.length) {
-            tableBody.innerHTML = `<tr><td colspan="6">No cancelled bookings found.</td></tr>`;
+    function render() {
+        const tbody = cx("tbody");
+        const pages = Math.max(1, Math.ceil(state.total / LIMIT));
+        const from = state.total ? (state.page - 1) * LIMIT + 1 : 0;
+        const to = Math.min(state.total, state.page * LIMIT);
+        cx("pager-text").textContent = state.total ? `Showing ${from}–${to} of ${state.total.toLocaleString("en-IN")} · Page ${state.page} of ${pages}` : "";
+        cx("prev").disabled = state.page <= 1;
+        cx("next").disabled = state.page >= pages;
+        root.querySelectorAll(".cx-stat[data-expiring]").forEach((btn) => btn.classList.toggle("is-active", btn.dataset.expiring === state.expiring));
+
+        if (!state.bookings.length) {
+            const filtered = Object.values(readFilters()).some(Boolean);
+            tbody.innerHTML = `<tr class="cx-state"><td colspan="8"><i class="fa-solid ${filtered ? "fa-filter-circle-xmark" : "fa-box-open"}"></i>${filtered ? "No cancelled bookings match these filters." : "No cancelled bookings. Cancel a booking from All Cases (⋮ menu) and it appears here."}</td></tr>`;
+            syncSelection();
             return;
         }
 
-        bookings.forEach((booking) => {
-            const row = document.createElement("tr");
-            row.classList.add("cancelled-row");
-
-            // Unique test names
-            const testNamesArray = [...new Set(
-                booking.tableData.flatMap(obj => obj.testName.split(",").map(name => name.trim()))
-            )];
-            const uniqueTestNames = testNamesArray.join(", ");
-
-            // Set custom attributes
-            row.setAttribute("data-test-names", uniqueTestNames);
-            row.setAttribute("age", booking.year);
-            row.setAttribute("gender", booking.gender);
-            row.setAttribute("data-booking-id", booking.bookingId);
-            row.setAttribute("data-patient-phone", booking.patientPhone);
-            row.setAttribute("data-lab-name", booking.labName);
-            row.setAttribute("data-updated-at", booking.updatedAt);
-            row.setAttribute("data-created-by", booking.createdBy);
-            row.setAttribute("data-booking", JSON.stringify(booking));
-
-            // Create barcode HTML
-            let barcodeHtml = '';
-            if (booking.barcodeDetails && booking.barcodeDetails.length > 0) {
-                barcodeHtml = booking.barcodeDetails.map(detail => {
-                    return `<span style="display: inline-flex; align-items: center; margin: 2px 4px 2px 0; white-space: nowrap;">${detail.barcode}</span>`;
-                }).join('');
-            } else {
-                barcodeHtml = booking.acceptedbarcode ? booking.acceptedbarcode.join(" ") : "";
-            }
-
-            // Format dates
-            const bookingDate = new Date(booking.date).toLocaleDateString();
-            const createdAt = booking.updatedAt ? new Date(booking.updatedAt).toLocaleString() : 'N/A';
-
-            // HTML for row - Removed Actions column
-            row.innerHTML = `
-                        <td class="reg-no">${booking.bookingId}</td>
-                        <td>${bookingDate}<br>${booking.time}</td>
-                        <td>${booking.patientName}</td>
-                        <td>${islayerone ? (booking.doctorName || "") : (booking.createdbyuser || "")}</td>
-                        <td>${createdAt}</td>`;
-
-            tableBody.appendChild(row);
-        });
+        tbody.innerHTML = state.bookings.map((b) => {
+            const selected = state.selected.has(b.bookingId);
+            const tests = b.tests || [];
+            const party = isOneLayer ? b.doctorName : b.franchisee;
+            return `
+                <tr data-id="${esc(b.bookingId)}" class="${selected ? "is-selected" : ""}">
+                    <td><input type="checkbox" data-cx-check ${selected ? "checked" : ""} aria-label="Select booking ${esc(b.bookingId)}"></td>
+                    <td>
+                        <div class="cx-reg">#${esc(b.bookingId)}</div>
+                        <div class="cx-muted">Booked ${esc(fmt(b.bookedAt))}</div>
+                        ${b.previousStatus ? `<div class="cx-muted">Was: ${esc(b.previousStatus)}${b.reportReady ? " · report ready" : ""}</div>` : ""}
+                    </td>
+                    <td>
+                        <div style="font-weight:700">${esc(b.patientName || "")}</div>
+                        <div class="cx-muted">${esc([b.age && `${b.age} yrs`, b.gender, b.patientPhone].filter(Boolean).join(" · "))}</div>
+                        ${party ? `<div class="cx-muted">${isOneLayer ? "Dr." : "By"} ${esc(party)}</div>` : ""}
+                    </td>
+                    <td class="cx-tests">${tests.slice(0, 4).map((t) => `<span>${esc(t)}</span>`).join("")}${tests.length > 4 ? `<span>+${tests.length - 4}</span>` : ""}</td>
+                    <td>
+                        <div class="cx-amount">${inr(b.total)}</div>
+                        ${b.refundAmount > 0 ? `<div class="cx-muted" style="color:#047857">${inr(b.refundAmount)} refunded</div>` : ""}
+                    </td>
+                    <td>
+                        <div>${esc(fmt(b.cancelledAt))}</div>
+                        ${b.cancelledBy ? `<div class="cx-muted">by ${esc(b.cancelledBy)}</div>` : ""}
+                        ${b.reason ? `<span class="cx-reason" title="${esc(b.reason)}">${esc(b.reason.length > 60 ? `${b.reason.slice(0, 60)}…` : b.reason)}</span>` : ""}
+                    </td>
+                    <td class="cx-countdown">${countdownCell(b)}</td>
+                    <td>
+                        <div class="cx-actions">
+                            <button type="button" class="cx-btn cx-btn--sm cx-btn--restore" data-cx-act="restore" ${b.canRestore ? "" : "disabled"} title="${b.canRestore ? "Restore to All Cases" : b.legacy ? "Cancelled before restore was supported" : "Restore window has ended"}"><i class="fa-solid fa-rotate-left"></i> Restore</button>
+                            <button type="button" class="cx-btn cx-btn--sm cx-btn--delete" data-cx-act="delete" title="Delete now with all its data"><i class="fa-solid fa-trash-can"></i></button>
+                        </div>
+                    </td>
+                </tr>`;
+        }).join("");
+        syncSelection();
     }
 
-    // Event delegation for table actions - Removed since Actions column is removed
-    const tableBody = document.getElementById("tbody");
-    if (tableBody) {
-        tableBody.addEventListener("click", async function (e) {
-            e.preventDefault();
-            const target = e.target.closest("a");
-            if (!target) return;
-
-            const row = target.closest("tr");
-            const booking = JSON.parse(row.getAttribute("data-booking"));
-            const bookingId = row.getAttribute("data-booking-id");
-            const createdBy = row.getAttribute("data-created-by");
-
-            if (target.classList.contains("view-bill")) {
-                saveBookingToLocalStorage(booking, row);
-                // You can implement a view details page here
-                alert("View details functionality would open here");
-            }
-            else if (target.classList.contains("view-messages")) {
-                showPopup(bookingId, createdBy);
-                await fetchMessages(bookingId);
-            }
-        });
+    function syncSelection() {
+        const count = state.selected.size;
+        cx("bulk").hidden = count === 0;
+        cx("bulk-count").textContent = `${count} selected`;
+        const restorable = [...state.selected.values()].filter((b) => b.canRestore).length;
+        cx("bulk-restore").disabled = restorable === 0;
+        cx("bulk-restore").innerHTML = `<i class="fa-solid fa-rotate-left"></i> Restore ${restorable && restorable !== count ? `${restorable} restorable` : "selected"}`;
+        const ids = state.bookings.map((b) => b.bookingId);
+        const onPage = ids.filter((id) => state.selected.has(id)).length;
+        const all = cx("select-all");
+        all.checked = ids.length > 0 && onPage === ids.length;
+        all.indeterminate = onPage > 0 && onPage < ids.length;
     }
 
-    async function restoreBooking(bookingId) {
+    // Live countdown without re-rendering the table.
+    const ticker = setInterval(() => {
+        if (state.destroyed || !document.body.contains(root)) {
+            clearInterval(ticker);
+            return;
+        }
+        state.bookings.forEach((b) => {
+            const el = root.querySelector(`[data-left="${CSS.escape(b.bookingId)}"]`);
+            if (el) el.lastChild.textContent = ` ${remaining(b.purgeAt).text}`;
+        });
+    }, 30000);
+
+    /* ---------------- actions ---------------- */
+    const afterChange = ({ results = [] } = {}) => {
+        results.filter((r) => r.ok).forEach((r) => state.selected.delete(r.bookingId));
+        load(state.page);
+    };
+
+    async function restore(bookings) {
         try {
-            const response = await fetch(`${BASE_URL}/api/v1/user/restore-booking`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ bookingId, status: "pending" }),
-            });
-
-            if (response.ok) {
-                const result = await response.json();
-                alert(result.message || "Booking restored successfully!");
-                return true;
-            } else {
-                const error = await response.json();
-                alert(error.message || "Failed to restore booking");
-                return false;
-            }
+            (await loadDialogs()).restore({ bookings, onDone: afterChange });
         } catch (error) {
-            console.error("Error restoring booking:", error);
-            alert("An error occurred while restoring the booking");
-            return false;
+            window.alert(error.message);
         }
     }
 
-    function showPopup(bookingId, createdBy) {
-        if (messagesDiv) messagesDiv.innerHTML = '';
-
-        const messageInput = document.getElementById("messageInput");
-        if (messageInput) {
-            messageInput.setAttribute("data-created-by", createdBy);
-            messageInput.setAttribute("data-booking-id", bookingId);
-        }
-
-        if (popup) popup.style.display = "block";
-        if (overlay) overlay.style.display = "block";
-    }
-
-    async function fetchMessages(bookingId) {
-        if (messagesDiv) messagesDiv.innerHTML = '';
-        let lastMessageId = null;
-        let isFetching = false;
-
-        if (intervalId) {
-            clearInterval(intervalId);
-        }
-
+    async function remove(bookings) {
         try {
-            const response = await fetch(`${BASE_URL}/api/v1/user/getConversationByBookingId`, {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify({ bookingId }),
-            });
-
-            if (response.ok) {
-                const responseData = await response.json();
-                displayMessages(responseData.conversation.messages);
-                if (responseData.conversation.messages.length > 0) {
-                    lastMessageId = responseData.conversation.messages[responseData.conversation.messages.length - 1]._id;
-                }
-            } else {
-                console.log("Failed to fetch conversation");
-                return;
-            }
-
-            intervalId = setInterval(async function () {
-                if (isFetching) return;
-
-                isFetching = true;
-                try {
-                    const response = await fetch(`${BASE_URL}/api/v1/user/getConversationByBookingId`, {
-                        method: "POST",
-                        headers: {
-                            "Content-Type": "application/json",
-                        },
-                        body: JSON.stringify({ bookingId }),
-                    });
-
-                    if (!response.ok) {
-                        console.log("Failed to fetch conversation");
-                        return;
-                    }
-
-                    const responseData = await response.json();
-                    const newMessages = responseData.conversation.messages.filter(message =>
-                        !lastMessageId || message._id > lastMessageId
-                    );
-
-                    if (newMessages.length > 0) {
-                        displayMessages(newMessages);
-                        lastMessageId = newMessages[newMessages.length - 1]._id;
-                    }
-                } catch (error) {
-                    console.error("Error fetching conversation:", error);
-                } finally {
-                    isFetching = false;
-                }
-            }, 2000);
-
+            (await loadDialogs()).deleteCancelled({ bookings, onDone: afterChange });
         } catch (error) {
-            console.error("Error sending message:", error);
+            window.alert(error.message);
         }
     }
 
-    function displayMessages(messages) {
-        if (!messagesDiv) return;
-
-        messages.forEach(message => {
-            const div = document.createElement('div');
-            const textTag = document.createElement('p');
-
-            if (message.senderId === userId) {
-                div.className = 'receiverdivs';
-                textTag.className = 'receivertext';
-            } else {
-                div.className = 'senderdivs';
-                textTag.className = 'sendertext';
-            }
-
-            textTag.textContent = message.message;
-            div.appendChild(textTag);
-            messagesDiv.appendChild(div);
-        });
-
-        messagesDiv.scrollTop = messagesDiv.scrollHeight;
-    }
-
-    function closePopup() {
-        if (intervalId) {
-            clearInterval(intervalId);
+    root.addEventListener("click", (event) => {
+        const act = event.target.closest("[data-cx-act]");
+        if (act) {
+            const id = act.closest("tr")?.dataset.id;
+            const booking = state.bookings.find((b) => b.bookingId === id);
+            if (!booking) return;
+            if (act.dataset.cxAct === "restore") restore([booking]);
+            else if (act.dataset.cxAct === "delete") remove([booking]);
+            return;
         }
-        if (popup) popup.style.display = "none";
-        if (overlay) overlay.style.display = "none";
-    }
+        const named = event.target.closest("[data-cx]");
+        const stat = event.target.closest(".cx-stat[data-expiring]");
+        if (stat) {
+            state.expiring = stat.dataset.expiring;
+            load(1);
+            return;
+        }
+        if (!named) return;
+        switch (named.dataset.cx) {
+            case "refresh": load(state.page); break;
+            case "clear":
+                cx("filters").reset();
+                state.expiring = "";
+                load(1);
+                break;
+            case "prev": load(Math.max(1, state.page - 1)); break;
+            case "next": load(state.page + 1); break;
+            case "bulk-clear": state.selected.clear(); render(); break;
+            case "bulk-restore": restore([...state.selected.values()].filter((b) => b.canRestore)); break;
+            case "bulk-delete": remove([...state.selected.values()]); break;
+            default: break;
+        }
+    });
 
-    function saveBookingToLocalStorage(booking, row) {
-        const regId = row.cells[0].innerText;
-        localStorage.setItem("booking", JSON.stringify(booking));
-        localStorage.setItem("regId", JSON.stringify(regId));
-    }
-
-    function setupEventListeners() {
-        const nextBtn = document.getElementById("next");
-        const prevBtn = document.getElementById("previous");
-        const searchBtn = document.getElementById("search-btn");
-        const clearBtn = document.getElementById("clearfield");
-
-        if (nextBtn) {
-            nextBtn.addEventListener("click", () => {
-                if (currentPage < totalPages) fetchCancelledBookings(currentPage + 1);
+    root.addEventListener("change", (event) => {
+        if (event.target.matches("[data-cx-check]")) {
+            const id = event.target.closest("tr")?.dataset.id;
+            const booking = state.bookings.find((b) => b.bookingId === id);
+            if (!booking) return;
+            if (event.target.checked) state.selected.set(id, booking);
+            else state.selected.delete(id);
+            event.target.closest("tr").classList.toggle("is-selected", event.target.checked);
+            syncSelection();
+        } else if (event.target.matches('[data-cx="select-all"]')) {
+            state.bookings.forEach((b) => {
+                if (event.target.checked) state.selected.set(b.bookingId, b);
+                else state.selected.delete(b.bookingId);
             });
+            render();
         }
+    });
 
-        if (prevBtn) {
-            prevBtn.addEventListener("click", () => {
-                if (currentPage > 1) fetchCancelledBookings(currentPage - 1);
-            });
-        }
+    cx("filters").addEventListener("submit", (event) => {
+        event.preventDefault();
+        load(1);
+    });
 
-        if (searchBtn) {
-            searchBtn.addEventListener("click", () => {
-                fetchCancelledBookings(1);
-            });
-        }
+    const partyLabel = cx("party-label");
+    if (partyLabel) partyLabel.textContent = isOneLayer ? "Doctor" : "Franchisee";
 
-        if (clearBtn) {
-            clearBtn.addEventListener("click", () => {
-                const regNoEl = document.getElementById("reg-no");
-                const patientNameEl = document.getElementById("patient-name");
-                const genderEl = document.getElementById("gender");
-                const patientPhoneEl = document.getElementById("patient-phone");
-                const barcodeEl = document.getElementById("barcode");
-                const labNameEl = document.getElementById("lab-name");
-                const franchiseeEl = document.getElementById("franchisee");
+    window.cleanupCurrentPage = () => {
+        state.destroyed = true;
+        clearInterval(ticker);
+    };
 
-                if (regNoEl) regNoEl.value = "";
-                if (patientNameEl) patientNameEl.value = "";
-                if (genderEl) genderEl.value = "";
-                if (patientPhoneEl) patientPhoneEl.value = "";
-                if (barcodeEl) barcodeEl.value = "";
-                if (labNameEl) labNameEl.value = "";
-                if (franchiseeEl) franchiseeEl.value = "";
-
-                fetchCancelledBookings(1);
-            });
-        }
-
-        if (sendMessageBtn) {
-            sendMessageBtn.addEventListener("click", async function () {
-                const Input = document.getElementById("messageInput");
-                if (!Input) return;
-
-                const messageInput = Input.value.trim();
-                const receiver = Input.getAttribute('data-created-by');
-                const bookingId = Input.getAttribute('data-booking-id');
-
-                if (!messageInput) {
-                    return alert('Message field is empty');
-                }
-
-                try {
-                    const response = await fetch(`${BASE_URL}/api/v1/user/saveConversation`, {
-                        method: "POST",
-                        headers: {
-                            "Content-Type": "application/json",
-                        },
-                        body: JSON.stringify({
-                            senderId: userId,
-                            receiverId: receiver,
-                            bookingId,
-                            message: messageInput
-                        }),
-                    });
-
-                    if (!response.ok) {
-                        throw new Error("Failed to send data to API");
-                    }
-
-                    const responseData = await response.json();
-                    alert('Message sent successfully');
-                    displayMessages([{
-                        senderId: userId,
-                        message: messageInput
-                    }]);
-                    Input.value = "";
-                } catch (error) {
-                    console.error("Error sending message:", error);
-                }
-            });
-        }
-
-        if (closePopupBtn) {
-            closePopupBtn.addEventListener("click", closePopup);
-        }
-    }
-
-    setupEventListeners();
-    await fetchCancelledBookings(1);
-}
-
-async function initialization() {
-    const loader = document.querySelector(".loader");
-    if (loader) loader.style.display = "flex";
-    try {
-        await cancelledBookings();
-    } catch (error) {
-        console.log(error);
-    } finally {
-        if (loader) loader.style.display = "none";
-    }
-}
-
-initialization();
+    loadDialogs().catch(() => {}); // warm up so the first click opens instantly
+    window.subpageReady = load(1);
+})();
