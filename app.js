@@ -16,6 +16,7 @@ import qrReportRouter from "./src/routes/qrReport.routes.js";
 import offlineReportRouter from "./src/routes/offlineReport.routes.js";
 import marketingRouter from "./src/routes/marketing.routes.js";
 import offlineMigrationRouter from "./src/routes/offlineMigration.routes.js";
+import dataRetentionRouter from "./src/routes/dataRetention.routes.js";
 import {
     verifyJWT,
     verifySuperAdmin,
@@ -25,7 +26,6 @@ import {
     isTokenValidationError
 } from "./middlewares/auth.middleware.js";
 import { initializeSchedulers } from "./src/utils/subscriptionScheduler.js";
-import { cleanupCustomizationsOnStartup } from "./src/utils/customizationCleanup.js";
 
 
 const app = express();
@@ -565,6 +565,7 @@ app.use("/api/v1/user", userRouter);
 app.use("/api/v1/qr-reports", qrReportRouter);
 app.use("/api/v1/offline-reports", offlineReportRouter);
 app.use("/api/v1/offline-migration", offlineMigrationRouter);
+app.use("/api/v1/data-retention", dataRetentionRouter);
 app.use("/r", qrReportRouter);
 app.use("/api/v1/target", targetRouter);
 app.use("/", marketingRouter);
@@ -893,7 +894,9 @@ app.use((error, req, res, next) => {
 
 Connect_DB()
     .then(async () => {
-        await cleanupCustomizationsOnStartup();
+        // Data cleanup is handled by the retention engine (Super Admin -> Data Cleanup),
+        // which keeps documented bookings for 1 year. The old startup cleanup deleted
+        // every customization older than a month and is gone on purpose.
 
         const PORT = Number(process.env.PORT) || 3000;
         let portRetryCount = 0;

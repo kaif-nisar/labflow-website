@@ -574,9 +574,19 @@ function notificationFilter(booking) {
     };
 }
 
+/** _ids of the booking's saved reports (PDF settings / offline copies point at them). */
+async function bookingReportIds(booking) {
+    const rows = await reports.find({ tenantId: booking.tenantId, bookingId: booking.bookingId }).select("_id").lean();
+    return rows.map((r) => r._id);
+}
+
 // Everything that belongs to one booking. Ledger is deliberately absent.
-function relatedDataTargets(booking) {
+// The main PDF generator saves customizations by reportId only (no bookingId /
+// tenantId), so PDF data is matched by the report ids as well - otherwise those
+// documents (the largest in the database) stayed behind as orphans.
+function relatedDataTargets(booking, reportIds = []) {
     const scoped = { tenantId: booking.tenantId, bookingId: booking.bookingId };
+    const pdfScoped = reportIds.length ? { $or: [{ reportId: { $in: reportIds } }, scoped] } : scoped;
     const notifications = () => mongoose.connection?.db?.collection("notifications") || null;
     return [
         { key: "acceptedBarcodes", label: "Sample barcode records", count: () => acceptedBarcode.countDocuments(scoped), remove: () => acceptedBarcode.deleteMany(scoped) },
@@ -584,9 +594,9 @@ function relatedDataTargets(booking) {
         { key: "reports", label: "Saved reports", count: () => reports.countDocuments(scoped), remove: () => reports.deleteMany(scoped) },
         { key: "invoices", label: "Saved bills / invoices", count: () => invoices.countDocuments(scoped), remove: () => invoices.deleteMany(scoped) },
         { key: "conversations", label: "Message threads", count: () => Conversation.countDocuments(scoped), remove: () => Conversation.deleteMany(scoped) },
-        { key: "offlineReports", label: "Offline report links", count: () => OfflineReport.countDocuments(scoped), remove: () => OfflineReport.deleteMany(scoped) },
+        { key: "offlineReports", label: "Offline report links", count: () => OfflineReport.countDocuments(pdfScoped), remove: () => OfflineReport.deleteMany(pdfScoped) },
         { key: "qrLinks", label: "QR report links", count: () => QrReportLink.countDocuments(scoped), remove: () => QrReportLink.deleteMany(scoped) },
-        { key: "reportSettings", label: "Report print settings", count: () => customization.countDocuments(scoped), remove: () => customization.deleteMany(scoped) },
+        { key: "reportSettings", label: "Report print settings", count: () => customization.countDocuments(pdfScoped), remove: () => customization.deleteMany(pdfScoped) },
         {
             key: "notifications",
             label: "Notifications",
@@ -598,8 +608,9 @@ function relatedDataTargets(booking) {
 
 /** Counts of what a permanent delete would remove (for the confirmation dialog). */
 export async function previewPurge(booking) {
+    const reportIds = await bookingReportIds(booking).catch(() => []);
     const items = await Promise.all(
-        relatedDataTargets(booking).map(async (t) => {
+        relatedDataTargets(booking, reportIds).map(async (t) => {
             try {
                 return { key: t.key, label: t.label, count: Number(await t.count()) || 0 };
             } catch {
@@ -630,6 +641,8 @@ export async function purgeCancelledBooking({ booking, expectExpired = false }) 
     }
 
     const deleted = {};
+    // read before the reports are deleted below
+    const reportIds = await bookingReportIds(claimed);
     // pre-printed barcodes back to the pool + accepted barcode docs gone
     await releasePrePrintedBarcodesForBooking({
         tenantId: claimed.tenantId,
@@ -637,7 +650,7 @@ export async function purgeCancelledBooking({ booking, expectExpired = false }) 
         bookingId: claimed.bookingId,
         cleanupAcceptedBarcodes: true,
     });
-    for (const t of relatedDataTargets(claimed)) {
+    for (const t of relatedDataTargets(claimed, reportIds)) {
         try {
             const result = await t.remove();
             if (result?.deletedCount) deleted[t.key] = result.deletedCount;

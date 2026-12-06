@@ -3,9 +3,8 @@ import cron from "node-cron";
 import { User } from "../models/user.model.js";
 import nodemailer from "nodemailer";
 import { Tenant } from "../models/tenant.model.js";
-import { cleanupCustomizationsOnStartup } from "./customizationCleanup.js";
-import { cleanupExpiredBookingsByTenant } from "./bookingRetentionCleanup.js";
 import { purgeExpiredCancelledBookings } from "./bookingCancellation.js";
+import { initDataRetentionScheduler } from "./dataRetention/scheduler.js";
 
 // Email transporter setup
 const transporter = nodemailer.createTransport({
@@ -46,19 +45,6 @@ export const scheduleExpiryWarnings = () => {
   });
 };
 
-// Cleanup customizations - runs daily at 3:00 AM
-export const scheduleCustomizationCleanup = () => {
-  cron.schedule("0 3 * * *", async () => {
-    try {
-      console.log("[Customization Cleanup] Scheduled cleanup started");
-      await cleanupCustomizationsOnStartup();
-      console.log("[Customization Cleanup] Scheduled cleanup completed");
-    } catch (error) {
-      console.error("[Customization Cleanup] Scheduled cleanup failed:", error);
-    }
-  });
-};
-
 // Delete cancelled bookings whose restore window has ended (+ all their data) - every hour
 let isCancelledPurgeRunning = false;
 const runCancelledBookingPurge = async (label) => {
@@ -78,19 +64,6 @@ const runCancelledBookingPurge = async (label) => {
 
 export const scheduleCancelledBookingPurge = () => {
   cron.schedule("15 * * * *", () => runCancelledBookingPurge("hourly run"));
-};
-
-// Cleanup old tenant bookings - runs daily at 3:30 AM
-export const scheduleBookingRetentionCleanup = () => {
-  cron.schedule("30 3 * * *", async () => {
-    try {
-      console.log("[Booking Retention] Scheduled cleanup started");
-      await cleanupExpiredBookingsByTenant();
-      console.log("[Booking Retention] Scheduled cleanup completed");
-    } catch (error) {
-      console.error("[Booking Retention] Scheduled cleanup failed:", error);
-    }
-  });
 };
 
 // Send expiry warning email
@@ -162,9 +135,11 @@ const sendExpiryWarningEmail = async (user) => {
 export const initializeSchedulers = () => {
   scheduleSubscriptionCheck();
   scheduleExpiryWarnings();
-  scheduleCustomizationCleanup();
-  scheduleBookingRetentionCleanup();
   scheduleCancelledBookingPurge();
+  // Booking / customization retention: Super Admin -> Data Cleanup (auto mode).
+  // The old 3:00 / 3:30 AM jobs deleted customizations and pending bookings
+  // without checking documented tests (and left their data behind) - removed.
+  initDataRetentionScheduler();
   // catch up on anything that expired while the server was down
   setTimeout(() => runCancelledBookingPurge("startup run"), 60 * 1000);
   // Run once on server start

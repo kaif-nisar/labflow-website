@@ -635,15 +635,22 @@ export const clearAuthCookies = (res) => {
 
 const setAuthCookies = (res, tokens) => applyAuthCookiesToResponse(res, tokens);
 
+// The session user (loaded on every authenticated request) skips the activity
+// log: it is only read by the activity pages, which query it themselves, and it
+// is by far the largest part of a user document (several MB for busy staff).
+// Activities are only ever added with atomic $push updates, so a session
+// document without them can still be saved safely.
+const USER_SESSION_SELECT = "-password -refreshToken -activities";
+
 const loadUserSession = async (userId) => {
   return User.findById(userId)
-    .select(USER_SAFE_SELECT)
-    .populate("createdBy")
+    .select(USER_SESSION_SELECT)
+    .populate({ path: "createdBy", select: USER_SESSION_SELECT })
     .populate({
       path: "tenantId",
       populate: {
         path: "adminDetails.userId",
-        select: USER_SAFE_SELECT,
+        select: USER_SESSION_SELECT,
       },
     });
 };

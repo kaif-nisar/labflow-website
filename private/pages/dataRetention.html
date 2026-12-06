@@ -1,0 +1,464 @@
+<div class="drx-app">
+    <style>
+        .drx-app {
+            --drx-surface: #ffffff;
+            --drx-page: #f6f7fb;
+            --drx-ink: #191919;
+            --drx-ink-2: #666666;
+            --drx-ink-3: #8a8a8a;
+            --drx-border: rgba(11, 11, 11, 0.10);
+            --drx-grid: #e7e7e7;
+            --drx-accent: #257de0;
+            --drx-accent-strong: #1b64be;
+            --drx-accent-track: #cce3fd;
+            --drx-accent-wash: #eef5fe;
+            --drx-good: #0aac23;
+            --drx-good-ink: #006c10;
+            --drx-warning: #fbb315;
+            --drx-warning-ink: #8a5a00;
+            --drx-critical: #dc3c3d;
+            --drx-critical-ink: #b42324;
+            --drx-critical-wash: #fdeeee;
+            padding: 22px 24px 40px;
+            color: var(--drx-ink);
+            font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+            background: var(--drx-page);
+            min-height: 100%;
+            box-sizing: border-box;
+        }
+        .drx-app *, .drx-app *::before, .drx-app *::after { box-sizing: border-box; }
+        .drx-app label { margin: 0; }
+        .drx-app code { color: #1f2937; background: #f3f4f6; padding: 1px 5px; border-radius: 4px; font-size: 11.5px; word-break: break-all; }
+        .drx-app h1, .drx-app h3 { color: inherit; }
+        .drx-app p { margin-bottom: 0; }
+        .drx-app .drx-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+        .drx-app .drx-title { margin: 0 0 4px; font-size: 24px; font-weight: 700; display: flex; align-items: center; gap: 10px; }
+        .drx-app .drx-subtitle { margin: 0; color: var(--drx-ink-2); font-size: 13.5px; max-width: 780px; line-height: 1.5; }
+        .drx-app .drx-header-actions { display: flex; gap: 8px; align-items: center; }
+
+        .drx-app .drx-btn { display: inline-flex; align-items: center; gap: 7px; padding: 8px 15px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; border: 1px solid transparent; background: var(--drx-accent); color: #fff; transition: background .15s ease, box-shadow .15s ease; line-height: 1.2; }
+        .drx-app .drx-btn:hover:not(:disabled) { background: var(--drx-accent-strong); }
+        .drx-app .drx-btn:disabled { opacity: .5; cursor: not-allowed; }
+        .drx-app .drx-btn-outline { background: var(--drx-surface); color: var(--drx-ink); border-color: #cfd5de; }
+        .drx-app .drx-btn-outline:hover:not(:disabled) { background: #f3f5f8; }
+        .drx-app .drx-btn-danger { background: var(--drx-critical); }
+        .drx-app .drx-btn-danger:hover:not(:disabled) { background: var(--drx-critical-ink); }
+        .drx-app .drx-btn-sm { padding: 5px 10px; font-size: 12px; border-radius: 6px; }
+
+        .drx-app .drx-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--drx-grid); margin-bottom: 18px; flex-wrap: wrap; }
+        .drx-app .drx-tab { background: none; border: none; padding: 10px 14px; font-size: 13.5px; font-weight: 600; color: var(--drx-ink-2); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; display: inline-flex; align-items: center; gap: 7px; }
+        .drx-app .drx-tab:hover { color: var(--drx-ink); }
+        .drx-app .drx-tab.is-active { color: var(--drx-accent-strong); border-bottom-color: var(--drx-accent); }
+        .drx-app .drx-panel { display: none; }
+        .drx-app .drx-panel.is-active { display: block; }
+
+        .drx-app .drx-card { background: var(--drx-surface); border: 1px solid var(--drx-border); border-radius: 12px; padding: 18px; margin-bottom: 16px; }
+        .drx-app .drx-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+        .drx-app .drx-card-title { margin: 0; font-size: 15px; font-weight: 700; }
+        .drx-app .drx-card-sub { margin: 3px 0 0; font-size: 12.5px; color: var(--drx-ink-2); line-height: 1.45; }
+        .drx-app .drx-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; }
+        .drx-app .drx-grid-2 > .drx-card { margin-bottom: 0; }
+
+        .drx-app .drx-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 16px; }
+        .drx-app .drx-kpi { background: var(--drx-surface); border: 1px solid var(--drx-border); border-radius: 12px; padding: 14px 16px; }
+        .drx-app .drx-kpi-label { font-size: 12.5px; color: var(--drx-ink-2); margin-bottom: 6px; }
+        .drx-app .drx-kpi-value { font-size: 24px; font-weight: 650; line-height: 1.15; }
+        .drx-app .drx-kpi-note { font-size: 12px; color: var(--drx-ink-2); margin-top: 6px; line-height: 1.4; }
+
+        .drx-app .drx-meter { height: 10px; border-radius: 5px; background: var(--drx-accent-track); overflow: hidden; position: relative; }
+        .drx-app .drx-meter-fill { height: 100%; border-radius: 5px; background: var(--drx-accent); }
+        .drx-app .drx-meter-fill.is-warning { background: var(--drx-warning); }
+        .drx-app .drx-meter-fill.is-critical { background: var(--drx-critical); }
+        .drx-app .drx-status { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; }
+        .drx-app .drx-status.is-good { color: var(--drx-good-ink); }
+        .drx-app .drx-status.is-warning { color: var(--drx-warning-ink); }
+        .drx-app .drx-status.is-critical { color: var(--drx-critical-ink); }
+
+        .drx-app .drx-bars { display: flex; flex-direction: column; gap: 9px; }
+        .drx-app .drx-bar-row { display: grid; grid-template-columns: minmax(120px, 190px) 1fr minmax(70px, auto); align-items: center; gap: 12px; padding: 3px 4px; border-radius: 6px; outline: none; }
+        .drx-app .drx-bar-row:hover, .drx-app .drx-bar-row:focus-visible { background: var(--drx-accent-wash); }
+        .drx-app .drx-bar-name { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .drx-app .drx-bar-track { height: 10px; position: relative; }
+        .drx-app .drx-bar-fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--drx-accent); border-radius: 0 4px 4px 0; min-width: 2px; }
+        .drx-app .drx-bar-fill.is-warning { background: var(--drx-warning); }
+        .drx-app .drx-bar-fill.is-critical { background: var(--drx-critical); }
+        .drx-app .drx-bar-row:hover .drx-bar-fill { filter: brightness(1.08); }
+        .drx-app .drx-bar-value { font-size: 12.5px; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .drx-app .drx-bar-axis { display: grid; grid-template-columns: minmax(120px, 190px) 1fr minmax(70px, auto); gap: 12px; margin-top: 2px; }
+        .drx-app .drx-bar-axis span { border-top: 1px solid #c2c2c2; }
+
+        .drx-app .drx-tooltip { position: fixed; z-index: 100000; pointer-events: none; background: var(--drx-surface); border: 1px solid var(--drx-border); border-radius: 8px; box-shadow: 0 6px 22px rgba(15, 23, 42, .14); padding: 8px 10px; font-size: 12px; color: var(--drx-ink); max-width: 280px; display: none; }
+        .drx-app .drx-tooltip strong { display: block; font-size: 13.5px; margin-bottom: 2px; }
+        .drx-app .drx-tooltip .drx-tip-row { display: flex; justify-content: space-between; gap: 14px; color: var(--drx-ink-2); }
+        .drx-app .drx-tooltip .drx-tip-row b { color: var(--drx-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+        .drx-app .drx-table-wrap { overflow-x: auto; border: 1px solid var(--drx-grid); border-radius: 10px; }
+        .drx-app table.drx-table { width: 100%; border-collapse: collapse; font-size: 12.5px; background: var(--drx-surface); }
+        .drx-app table.drx-table th { text-align: left; font-weight: 600; color: var(--drx-ink-2); background: #fafbfc; padding: 8px 10px; border-bottom: 1px solid var(--drx-grid); white-space: nowrap; position: sticky; top: 0; }
+        .drx-app table.drx-table td { padding: 8px 10px; border-bottom: 1px solid #f0f1f3; vertical-align: top; }
+        .drx-app table.drx-table tr:last-child td { border-bottom: none; }
+        .drx-app table.drx-table td.num, .drx-app table.drx-table th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .drx-app table.drx-table tr.is-clickable { cursor: pointer; }
+        .drx-app table.drx-table tr.is-clickable:hover td { background: var(--drx-accent-wash); }
+        .drx-app .drx-scroll { max-height: 420px; overflow: auto; }
+
+        .drx-app .drx-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; background: #eef0f3; color: #3d4450; white-space: nowrap; }
+        .drx-app .drx-pill.is-good { background: #e7f7ea; color: var(--drx-good-ink); }
+        .drx-app .drx-pill.is-warning { background: #fff5dc; color: var(--drx-warning-ink); }
+        .drx-app .drx-pill.is-critical { background: var(--drx-critical-wash); color: var(--drx-critical-ink); }
+        .drx-app .drx-pill.is-info { background: var(--drx-accent-wash); color: var(--drx-accent-strong); }
+
+        .drx-app .drx-banner { display: none; background: var(--drx-surface); border: 1px solid var(--drx-accent-track); border-left: 4px solid var(--drx-accent); border-radius: 10px; padding: 14px 16px; margin-bottom: 16px; }
+        .drx-app .drx-banner.is-visible { display: block; }
+        .drx-app .drx-banner-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
+        .drx-app .drx-banner-title { font-weight: 700; font-size: 14px; display: flex; gap: 8px; align-items: center; }
+        .drx-app .drx-banner-msg { font-size: 12.5px; color: var(--drx-ink-2); margin-top: 7px; }
+
+        .drx-app .drx-note { font-size: 12.5px; line-height: 1.5; padding: 10px 12px; border-radius: 8px; background: var(--drx-accent-wash); color: #1d3c66; margin: 10px 0; }
+        .drx-app .drx-note.is-warning { background: #fff7e3; color: #6b4600; }
+        .drx-app .drx-note.is-danger { background: var(--drx-critical-wash); color: #7d1b1c; }
+
+        .drx-app .drx-choice-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+        .drx-app .drx-choice { border: 1px solid #d7dce3; border-radius: 10px; padding: 12px 14px; cursor: pointer; background: var(--drx-surface); display: flex; gap: 10px; align-items: flex-start; }
+        .drx-app .drx-choice:hover { border-color: var(--drx-accent); }
+        .drx-app .drx-choice.is-selected { border-color: var(--drx-accent); box-shadow: 0 0 0 3px var(--drx-accent-wash); }
+        .drx-app .drx-choice input { margin-top: 3px; }
+        .drx-app .drx-choice b { display: block; font-size: 13.5px; margin-bottom: 3px; }
+        .drx-app .drx-choice span { font-size: 12px; color: var(--drx-ink-2); line-height: 1.4; }
+
+        .drx-app .drx-field-label { font-size: 12.5px; font-weight: 700; margin: 14px 0 7px; display: block; }
+        .drx-app .drx-check { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; padding: 5px 0; cursor: pointer; }
+        .drx-app .drx-check input { margin-top: 2px; }
+        .drx-app .drx-check small { display: block; color: var(--drx-ink-2); font-size: 11.5px; }
+        .drx-app .drx-checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 2px 18px; }
+        .drx-app .drx-input, .drx-app .drx-select { padding: 7px 10px; border: 1px solid #cfd5de; border-radius: 7px; font-size: 13px; background: #fff; color: var(--drx-ink); min-width: 0; }
+        .drx-app .drx-input:focus, .drx-app .drx-select:focus { outline: 2px solid var(--drx-accent-track); border-color: var(--drx-accent); }
+        .drx-app .drx-inline { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+        .drx-app .drx-tenant-box { border: 1px solid #d7dce3; border-radius: 10px; padding: 10px; margin-top: 8px; display: none; }
+        .drx-app .drx-tenant-box.is-open { display: block; }
+        .drx-app .drx-tenant-list { max-height: 230px; overflow: auto; margin-top: 8px; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0 14px; }
+        .drx-app .drx-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--drx-grid); }
+        .drx-app .drx-muted { color: var(--drx-ink-2); font-size: 12.5px; }
+        .drx-app .drx-empty { padding: 26px; text-align: center; color: var(--drx-ink-2); font-size: 13px; }
+        .drx-app .drx-section-title { font-size: 13px; font-weight: 700; margin: 18px 0 8px; }
+        .drx-app .drx-samples { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
+        .drx-app .drx-sample-list { list-style: none; margin: 0; padding: 0; font-size: 12px; max-height: 260px; overflow: auto; border: 1px solid var(--drx-grid); border-radius: 8px; }
+        .drx-app .drx-sample-list li { padding: 7px 10px; border-bottom: 1px solid #f0f1f3; line-height: 1.4; }
+        .drx-app .drx-sample-list li:last-child { border-bottom: none; }
+        .drx-app .drx-sample-list code { font-size: 11.5px; background: #f3f4f6; padding: 1px 5px; border-radius: 4px; }
+        .drx-app details.drx-details { border: 1px solid var(--drx-grid); border-radius: 8px; margin-top: 8px; background: var(--drx-surface); }
+        .drx-app details.drx-details > summary { cursor: pointer; padding: 9px 12px; font-size: 12.5px; font-weight: 600; }
+        .drx-app details.drx-details > div { padding: 0 12px 12px; }
+        .drx-app .drx-switch { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; font-weight: 600; font-size: 14px; }
+        .drx-app .drx-switch input { width: 40px; height: 22px; appearance: none; -webkit-appearance: none; background: #cfd5de; border-radius: 11px; position: relative; cursor: pointer; transition: background .15s; margin: 0; }
+        .drx-app .drx-switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left .15s; }
+        .drx-app .drx-switch input:checked { background: var(--drx-good); }
+        .drx-app .drx-switch input:checked::after { left: 21px; }
+        .drx-app .drx-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 18px; margin-top: 10px; }
+        .drx-app .drx-form-grid label { font-size: 12.5px; font-weight: 600; display: flex; flex-direction: column; gap: 5px; }
+        .drx-app .drx-form-grid label small { font-weight: 400; color: var(--drx-ink-2); }
+
+        .drx-app .drx-modal-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, .45); z-index: 99990; display: none; align-items: center; justify-content: center; padding: 20px; }
+        .drx-app .drx-modal-backdrop.is-open { display: flex; }
+        .drx-app .drx-modal { background: var(--drx-surface); border-radius: 14px; width: min(720px, 100%); max-height: 90vh; display: flex; flex-direction: column; box-shadow: 0 20px 60px rgba(15, 23, 42, .3); }
+        .drx-app .drx-modal-head { padding: 16px 20px; border-bottom: 1px solid var(--drx-grid); display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+        .drx-app .drx-modal-head h3 { margin: 0; font-size: 16px; }
+        .drx-app .drx-modal-body { padding: 16px 20px; overflow: auto; font-size: 13px; line-height: 1.5; }
+        .drx-app .drx-modal-foot { padding: 12px 20px; border-top: 1px solid var(--drx-grid); display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+        .drx-app .drx-x { background: none; border: none; font-size: 20px; cursor: pointer; color: var(--drx-ink-2); line-height: 1; }
+        .drx-app .drx-toast { position: fixed; right: 22px; bottom: 22px; z-index: 99995; background: #1f2937; color: #fff; padding: 11px 16px; border-radius: 10px; font-size: 13px; box-shadow: 0 10px 30px rgba(0,0,0,.25); max-width: 420px; display: none; }
+        .drx-app .drx-toast.is-error { background: var(--drx-critical-ink); }
+        .drx-app .drx-toast.is-visible { display: block; }
+        @media (max-width: 640px) {
+            .drx-app { padding: 14px; }
+            .drx-app .drx-bar-row, .drx-app .drx-bar-axis { grid-template-columns: 1fr minmax(64px, auto); }
+            .drx-app .drx-bar-row .drx-bar-track { grid-column: 1 / -1; order: 3; }
+            .drx-app .drx-bar-axis { display: none; }
+        }
+    </style>
+
+    <div class="drx-header">
+        <div>
+            <h1 class="drx-title"><i class="fas fa-broom"></i> Data Cleanup &amp; Storage</h1>
+            <p class="drx-subtitle">Retention rules are fixed and checked for every booking, tenant by tenant: normal and WIDAL-only bookings are deleted after 2 months, documented bookings are kept for 1 year, cancelled bookings go after 2 months. Every cleanup starts with a preview; nothing is deleted without one.</p>
+        </div>
+        <div class="drx-header-actions">
+            <button class="drx-btn drx-btn-outline" id="drxRefresh" type="button"><i class="fas fa-rotate"></i> Refresh</button>
+        </div>
+    </div>
+
+    <div class="drx-banner" id="drxBanner" role="status" aria-live="polite">
+        <div class="drx-banner-head">
+            <div class="drx-banner-title"><i class="fas fa-circle-notch fa-spin"></i> <span id="drxBannerTitle">Job running</span></div>
+            <button class="drx-btn drx-btn-outline drx-btn-sm" id="drxBannerStop" type="button"><i class="fas fa-stop"></i> Stop safely</button>
+        </div>
+        <div class="drx-meter" aria-hidden="true"><div class="drx-meter-fill" id="drxBannerFill" style="width:0%"></div></div>
+        <div class="drx-banner-msg" id="drxBannerMsg"></div>
+    </div>
+
+    <div class="drx-tabs" role="tablist">
+        <button class="drx-tab is-active" data-tab="overview" type="button" role="tab"><i class="fas fa-chart-pie"></i> Overview</button>
+        <button class="drx-tab" data-tab="cleanup" type="button" role="tab"><i class="fas fa-broom"></i> Cleanup</button>
+        <button class="drx-tab" data-tab="auto" type="button" role="tab"><i class="fas fa-robot"></i> Auto mode</button>
+        <button class="drx-tab" data-tab="speed" type="button" role="tab"><i class="fas fa-gauge-high"></i> Speed &amp; indexes</button>
+        <button class="drx-tab" data-tab="history" type="button" role="tab"><i class="fas fa-clock-rotate-left"></i> History</button>
+    </div>
+
+    <!-- ============================== OVERVIEW ============================== -->
+    <section class="drx-panel is-active" data-panel="overview">
+        <div class="drx-kpis" id="drxKpis"><div class="drx-empty">Loading storage information…</div></div>
+
+        <div class="drx-grid-2">
+            <div class="drx-card">
+                <div class="drx-card-head">
+                    <div>
+                        <h3 class="drx-card-title">Which collection uses the most space</h3>
+                        <p class="drx-card-sub">Size on disk including indexes, largest first. Hover a bar for details; the full table is below.</p>
+                    </div>
+                </div>
+                <div id="drxCollectionBars"></div>
+            </div>
+            <div class="drx-card">
+                <div class="drx-card-head">
+                    <div>
+                        <h3 class="drx-card-title">Retention rules (fixed)</h3>
+                        <p class="drx-card-sub">These periods are built into the server and cannot be shortened from here.</p>
+                    </div>
+                </div>
+                <div id="drxPolicy"></div>
+                <div class="drx-note">Anything that cannot be identified with certainty (a test deleted from the catalog, a documented result without a known test) is treated as documented and kept 1 year. Ledger entries, franchisee targets and pre-printed barcode stock are never deleted.</div>
+            </div>
+        </div>
+
+        <div class="drx-card" style="margin-top:16px">
+            <div class="drx-card-head">
+                <div>
+                    <h3 class="drx-card-title">Largest user documents (16 MB limit)</h3>
+                    <p class="drx-card-sub">Login and action history is stored inside each user. MongoDB refuses to grow a document past 16 MB, and big documents slow down every request of that user. "Activity logs" cleanup trims them.</p>
+                </div>
+            </div>
+            <div id="drxUserDocs"></div>
+        </div>
+
+        <div class="drx-card">
+            <div class="drx-card-head">
+                <div>
+                    <h3 class="drx-card-title">Bookings per tenant</h3>
+                    <p class="drx-card-sub">Age split of every tenant's bookings. Bookings older than 2 months are checked by the cleanup; documented ones stay until they are 1 year old.</p>
+                </div>
+            </div>
+            <div class="drx-table-wrap drx-scroll" id="drxTenantBookings"></div>
+        </div>
+
+        <div class="drx-card">
+            <div class="drx-card-head">
+                <div>
+                    <h3 class="drx-card-title">Storage per tenant</h3>
+                    <p class="drx-card-sub" id="drxAnalysisSub">Measures every document once (takes a few minutes, best at a quiet time). The result is kept in History.</p>
+                </div>
+                <button class="drx-btn drx-btn-outline" id="drxAnalyze" type="button"><i class="fas fa-magnifying-glass-chart"></i> Analyze storage per tenant</button>
+            </div>
+            <div id="drxTenantStorage"></div>
+        </div>
+
+        <div class="drx-card">
+            <details class="drx-details" open>
+                <summary>All collections (table)</summary>
+                <div class="drx-table-wrap drx-scroll" id="drxCollectionTable"></div>
+            </details>
+        </div>
+    </section>
+
+    <!-- ============================== CLEANUP ============================== -->
+    <section class="drx-panel" data-panel="cleanup">
+        <div class="drx-card">
+            <div class="drx-card-head">
+                <div>
+                    <h3 class="drx-card-title">1. What do you want to clean?</h3>
+                    <p class="drx-card-sub">Every cleanup runs a preview first. The preview changes nothing and shows exactly what would be deleted and what is protected.</p>
+                </div>
+            </div>
+            <div class="drx-choice-grid" id="drxKindChoices">
+                <label class="drx-choice is-selected"><input type="radio" name="drxKind" value="bookings" checked><div><b>Bookings (retention rules)</b><span>Old bookings and their data, tenant by tenant, by the fixed rules.</span></div></label>
+                <label class="drx-choice"><input type="radio" name="drxKind" value="orphans"><div><b>Orphan data</b><span>Results, reports, PDFs and other records whose booking no longer exists.</span></div></label>
+                <label class="drx-choice"><input type="radio" name="drxKind" value="lisData"><div><b>LIS raw data</b><span>Analyzer messages older than 2 months (kept while their booking is kept).</span></div></label>
+                <label class="drx-choice"><input type="radio" name="drxKind" value="activityLogs"><div><b>Activity logs</b><span>Old login / action history inside user documents (makes the app faster).</span></div></label>
+            </div>
+
+            <div id="drxOptBookings">
+                <span class="drx-field-label">2. Tenants</span>
+                <div class="drx-inline">
+                    <label class="drx-check"><input type="radio" name="drxTenantMode" value="all" checked> All tenants (each one checked separately)</label>
+                    <label class="drx-check"><input type="radio" name="drxTenantMode" value="some"> Only selected tenants</label>
+                </div>
+                <div class="drx-tenant-box" id="drxTenantBox">
+                    <div class="drx-inline">
+                        <input class="drx-input" id="drxTenantSearch" type="search" placeholder="Search tenant…" style="flex:1;min-width:200px">
+                        <button class="drx-btn drx-btn-outline drx-btn-sm" id="drxTenantNone" type="button">Clear</button>
+                    </div>
+                    <div class="drx-tenant-list" id="drxTenantList"></div>
+                    <div class="drx-muted" id="drxTenantCount" style="margin-top:6px"></div>
+                </div>
+
+                <span class="drx-field-label">3. Which data</span>
+                <div class="drx-checks" id="drxScopeList"></div>
+                <div class="drx-note is-warning" id="drxScopeNote" style="display:none">Partial cleanup: the bookings themselves stay, only the selected data of bookings that are past their retention period is removed.</div>
+            </div>
+
+            <div id="drxOptOrphans" style="display:none">
+                <span class="drx-field-label">2. Which orphan data</span>
+                <div class="drx-checks" id="drxOrphanList"></div>
+                <div class="drx-note">Orphans follow the same rules: nothing younger than 2 months is touched, and documented reports / PDFs are kept 1 year.</div>
+            </div>
+
+            <div id="drxOptActivity" style="display:none">
+                <span class="drx-field-label">2. How much history to keep</span>
+                <div class="drx-form-grid">
+                    <label>Keep the last (months)<input class="drx-input" id="drxActMonths" type="number" min="1" max="24" step="1"></label>
+                    <label>Maximum entries per user<input class="drx-input" id="drxActMax" type="number" min="5000" max="40000" step="1000"></label>
+                </div>
+            </div>
+
+            <div id="drxOptLis" style="display:none">
+                <div class="drx-note">Deletes analyzer messages older than 2 months whose sample barcode does not belong to a booking that is still kept.</div>
+            </div>
+
+            <div class="drx-actions">
+                <button class="drx-btn" id="drxPreviewBtn" type="button"><i class="fas fa-eye"></i> Run preview (nothing is deleted)</button>
+                <button class="drx-btn drx-btn-danger" id="drxExecuteBtn" type="button" disabled><i class="fas fa-trash"></i> Delete permanently…</button>
+                <span class="drx-muted" id="drxExecuteHint">Run a preview for this selection first.</span>
+            </div>
+        </div>
+
+        <div id="drxPreviewResult"></div>
+    </section>
+
+    <!-- ============================== AUTO ============================== -->
+    <section class="drx-panel" data-panel="auto">
+        <div class="drx-card">
+            <div class="drx-card-head">
+                <div>
+                    <h3 class="drx-card-title">Automatic cleanup</h3>
+                    <p class="drx-card-sub">Once a night (India time window) the enabled modules run one after another in the background, with exactly the same rules and checks as a manual run. Results appear in History.</p>
+                </div>
+                <label class="drx-switch"><input type="checkbox" id="drxAutoEnabled"> <span id="drxAutoState">Off</span></label>
+            </div>
+            <div id="drxAutoStatus"></div>
+            <span class="drx-field-label">Modules</span>
+            <div class="drx-checks">
+                <label class="drx-check"><input type="checkbox" id="drxModBookings"> <span>Bookings (retention rules)<small>full cleanup: booking + all its data</small></span></label>
+                <label class="drx-check"><input type="checkbox" id="drxModOrphans"> <span>Orphan data<small>records whose booking is gone</small></span></label>
+                <label class="drx-check"><input type="checkbox" id="drxModLis"> <span>LIS raw data<small>analyzer messages older than 2 months</small></span></label>
+                <label class="drx-check"><input type="checkbox" id="drxModActivity"> <span>Activity logs<small>optional: trim login / action history inside user documents</small></span></label>
+                <label class="drx-check"><input type="checkbox" id="drxModCompact"> <span>Compact afterwards<small>give freed space back to the disk (heavy I/O)</small></span></label>
+            </div>
+            <div class="drx-form-grid">
+                <label>Window start (India time, hour)<input class="drx-input" id="drxWinStart" type="number" min="0" max="23"></label>
+                <label>Window end (hour)<input class="drx-input" id="drxWinEnd" type="number" min="1" max="24"></label>
+                <label>Max bookings per night<input class="drx-input" id="drxMaxBookings" type="number" min="100" max="200000" step="100"><small>the rest continues the next night</small></label>
+                <label>Max minutes per night<input class="drx-input" id="drxMaxMinutes" type="number" min="10" max="360" step="5"></label>
+                <label>Activity logs: keep months<input class="drx-input" id="drxAutoActMonths" type="number" min="1" max="24"></label>
+                <label>Activity logs: max entries per user<input class="drx-input" id="drxAutoActMax" type="number" min="5000" max="40000" step="1000"></label>
+            </div>
+            <div class="drx-actions">
+                <button class="drx-btn" id="drxSaveAuto" type="button"><i class="fas fa-floppy-disk"></i> Save settings…</button>
+                <button class="drx-btn drx-btn-outline" id="drxRunAutoNow" type="button"><i class="fas fa-play"></i> Run the auto cleanup now…</button>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============================== SPEED ============================== -->
+    <section class="drx-panel" data-panel="speed">
+        <div class="drx-card">
+            <div class="drx-card-head">
+                <div>
+                    <h3 class="drx-card-title">Required indexes</h3>
+                    <p class="drx-card-sub">Indexes the app and the cleanup need for fast lookups by booking. Creating them is safe and does not change any data.</p>
+                </div>
+                <button class="drx-btn" id="drxEnsureIdx" type="button"><i class="fas fa-bolt"></i> Create missing indexes</button>
+            </div>
+            <div id="drxMissingIdx"><div class="drx-muted">Open this tab to load the index report.</div></div>
+        </div>
+        <div class="drx-card">
+            <div class="drx-card-head">
+                <div>
+                    <h3 class="drx-card-title">Compact (re-index &amp; give free space back)</h3>
+                    <p class="drx-card-sub">MongoDB keeps the space of deleted documents inside the collection file. Compact rebuilds the collection and its indexes and returns that space to the disk. Reads and writes keep working, but it is heavy - best at night.</p>
+                </div>
+            </div>
+            <div id="drxCompactList"></div>
+            <div class="drx-actions">
+                <button class="drx-btn drx-btn-danger" id="drxCompactBtn" type="button" disabled><i class="fas fa-compress"></i> Compact selected…</button>
+                <span class="drx-muted">Collections with at least 64 MB and 20% reusable space are listed.</span>
+            </div>
+        </div>
+        <div class="drx-card">
+            <div class="drx-card-head">
+                <div>
+                    <h3 class="drx-card-title">Redundant indexes</h3>
+                    <p class="drx-card-sub">An index whose keys are the exact beginning of another index adds work to every insert / update without speeding up any query. Only redundant indexes that are not defined in the application code can be dropped here.</p>
+                </div>
+            </div>
+            <div id="drxRedundantIdx"></div>
+        </div>
+        <div class="drx-card">
+            <details class="drx-details">
+                <summary>All indexes per collection</summary>
+                <div id="drxAllIdx"></div>
+            </details>
+        </div>
+    </section>
+
+    <!-- ============================== HISTORY ============================== -->
+    <section class="drx-panel" data-panel="history">
+        <div class="drx-card">
+            <div class="drx-card-head">
+                <div>
+                    <h3 class="drx-card-title">Cleanup history</h3>
+                    <p class="drx-card-sub">Every preview and every deletion, with what was deleted per tenant and per collection. Deletion lists are kept about 13 months, preview lists 7 days.</p>
+                </div>
+                <div class="drx-inline">
+                    <select class="drx-select" id="drxHistKind">
+                        <option value="">All types</option>
+                        <option value="bookings">Bookings</option>
+                        <option value="orphans">Orphan data</option>
+                        <option value="lisData">LIS raw data</option>
+                        <option value="activityLogs">Activity logs</option>
+                        <option value="auto">Auto runs</option>
+                        <option value="compact">Compact</option>
+                        <option value="indexes">Indexes</option>
+                        <option value="analyze">Storage analysis</option>
+                    </select>
+                    <select class="drx-select" id="drxHistMode">
+                        <option value="">Preview + delete</option>
+                        <option value="execute">Only executed</option>
+                        <option value="preview">Only previews</option>
+                    </select>
+                </div>
+            </div>
+            <div class="drx-table-wrap" id="drxHistory"></div>
+            <div class="drx-actions" style="justify-content:space-between">
+                <span class="drx-muted" id="drxHistInfo"></span>
+                <div class="drx-inline">
+                    <button class="drx-btn drx-btn-outline drx-btn-sm" id="drxHistPrev" type="button">Previous</button>
+                    <button class="drx-btn drx-btn-outline drx-btn-sm" id="drxHistNext" type="button">Next</button>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- confirmation modal -->
+    <div class="drx-modal-backdrop" id="drxModal" aria-hidden="true">
+        <div class="drx-modal" role="dialog" aria-modal="true" aria-labelledby="drxModalTitle">
+            <div class="drx-modal-head">
+                <h3 id="drxModalTitle">Confirm</h3>
+                <button class="drx-x" type="button" data-drx-close aria-label="Close">&times;</button>
+            </div>
+            <div class="drx-modal-body" id="drxModalBody"></div>
+            <div class="drx-modal-foot" id="drxModalFoot"></div>
+        </div>
+    </div>
+
+    <div class="drx-tooltip" id="drxTooltip" role="tooltip"></div>
+    <div class="drx-toast" id="drxToast" role="status" aria-live="polite"></div>
+</div>
