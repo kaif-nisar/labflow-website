@@ -139,6 +139,17 @@ const bookingLifecycleEventSchema = new Schema(
     { _id: false }
 )
 
+const reportReleaseSchema = new Schema(
+    {
+        released: { type: Boolean, default: false },
+        at: { type: Date, default: Date.now },
+        by: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+        byName: { type: String, default: "" },
+        note: { type: String, default: "" },
+    },
+    { _id: false }
+)
+
 const paymentEntrySchema = new Schema(
     {
         amount: { type: Number, required: true },
@@ -305,6 +316,12 @@ const TestBookingSchema = new Schema({
     payments: {
         type: [paymentEntrySchema],
         default: []
+    },
+    // Lab override: let the patient download the report while a due is still
+    // pending (see src/utils/reportPaymentGate.js). Absent = locked while due.
+    reportRelease: {
+        type: reportReleaseSchema,
+        default: undefined
     },
     tenantId: { type: mongoose.Schema.Types.ObjectId, ref: 'Tenant' },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, // Reference to the creator

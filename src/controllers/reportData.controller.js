@@ -14,6 +14,7 @@ import {
     resolveCompletionStatus,
 } from "../utils/reportCompletion.js";
 import { syncBookingStatusFromReport } from "../utils/bookingStatus.js";
+import { buildPaymentDuePayload, checkReportAccess, resolveDueContact } from "../utils/reportPaymentGate.js";
 import {
     buildReportActionPayload,
     buildReportActionSummary,
@@ -500,15 +501,25 @@ const getReportControlleruser = asyncHandler(async (req, res) => {
         throw new ApiError(400, "Please try again after sometime, report not found");
     }
 
+    // Public route (QR code / WhatsApp link): no report data while a due is pending.
+    const access = await checkReportAccess({ tenantId, bookingId: reportDoc.bookingId, report: reportDoc });
+    res.set("Cache-Control", "private, no-store");
+    if (access.locked) {
+        return res.status(402).json(buildPaymentDuePayload(access));
+    }
+
     const user = await User.findOne({ tenantId }).select("pdfFormat").lean();
     const usertenant = await Tenant.findById(tenantId).select("modelType").lean();
-    const hydratedReport = await hydrateReportForResponse(reportDoc, {
-        tenantId,
-        pdfFormat: user?.pdfFormat,
-        layerOne: usertenant?.modelType,
-    });
+    const [hydratedReport, labContact] = await Promise.all([
+        hydrateReportForResponse(reportDoc, {
+            tenantId,
+            pdfFormat: user?.pdfFormat,
+            layerOne: usertenant?.modelType,
+        }),
+        resolveDueContact({ tenantId, booking: access.booking, report: reportDoc }).catch(() => null),
+    ]);
 
-    return res.status(200).json(hydratedReport);
+    return res.status(200).json({ ...hydratedReport, labContact });
 });
 
 const trackReportActionController = asyncHandler(async (req, res) => {

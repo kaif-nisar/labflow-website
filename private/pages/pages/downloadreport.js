@@ -1,141 +1,282 @@
-async function loadInfoandDownloadreport() {
-    // Get the query string from the current URL
-    const urlParams = new URLSearchParams(window.location.search);
+/*
+ * Public report download page (opened from the report QR code and the
+ * WhatsApp report link).
+ *
+ * The server decides whether the patient may have the report: while money is
+ * due on the booking, both /ReportData-user and /get-pdf-user answer
+ * HTTP 402 with { code: "PAYMENT_DUE", payment, contact } and no report data.
+ * This page only renders that decision.
+ */
+(function () {
+    'use strict';
 
-    // Extract the value of the 'value' parameter
-    const value1 = urlParams.get('value');
-    const tenantId = urlParams.get('id');
-	//console.log("this is a value1:",value1)
+    const root = document.getElementById('dlrApp');
+    if (!root || root.dataset.dlrReady) return;
+    root.dataset.dlrReady = '1';
 
-    let patientDetails;
+    const params = new URLSearchParams(window.location.search);
+    const reportKey = (params.get('value') || '').trim();
+    const tenantId = (params.get('id') || '').trim();
 
-    patientDetails = await fetchreport();
-    details();
+    const PAYMENT_DUE = 'PAYMENT_DUE';
+    const $ = (name) => root.querySelector(`[data-dlr="${name}"]`);
+    const downloadBtn = root.querySelector('#download-btn');
 
-    async function fetchreport() {
+    let report = null;
+    let busy = false;
+
+    const inr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 2 });
+    const money = (value) => inr.format(Number(value) || 0);
+
+    const formatDate = (value) => {
+        if (!value) return '';
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return '';
+        return new Intl.DateTimeFormat('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }).format(date);
+    };
+
+    const titleCase = (value) => String(value || '')
+        .trim()
+        .replace(/\s+/g, ' ')
+        .toLowerCase()
+        .replace(/(^|[\s.'-])(\S)/g, (_, sep, ch) => sep + ch.toUpperCase());
+
+    const setText = (name, value) => {
+        const el = $(name);
+        if (el) el.textContent = value || '';
+    };
+
+    const showState = (state) => {
+        root.querySelectorAll('[data-state]').forEach((el) => {
+            el.hidden = el.dataset.state !== state;
+        });
+    };
+
+    const setLabName = (name) => {
+        const clean = String(name || '').trim();
+        setText('lab-name', clean || 'Lab report');
+        if (clean) document.title = `Lab report | ${clean}`;
+    };
+
+    const setReference = (bookingId) => {
+        const ref = $('ref');
+        if (!ref) return;
+        ref.hidden = !bookingId;
+        ref.textContent = bookingId ? `Booking ID: ${bookingId}` : '';
+    };
+
+    const setStatus = (name, message, tone) => {
+        const el = $(name);
+        if (!el) return;
+        el.textContent = message || '';
+        el.classList.toggle('is-error', tone === 'error');
+        el.classList.toggle('is-ok', tone === 'ok');
+    };
+
+    /* ---------- phone helpers (Indian 10-digit numbers get +91) ---------- */
+
+    const phoneDigits = (value) => {
+        let digits = String(value || '').replace(/\D/g, '');
+        if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2);
+        if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
+        return digits;
+    };
+    const internationalPhone = (digits) => (digits.length === 10 ? `91${digits}` : digits);
+    const displayPhone = (digits) => (digits.length === 10 ? `+91 ${digits.slice(0, 5)} ${digits.slice(5)}` : `+${digits}`);
+
+    /* ---------- states ---------- */
+
+    function showError(title, text) {
+        setText('error-title', title || 'Report unavailable');
+        setText('error-text', text || 'Something went wrong. Please try again in a moment.');
+        showState('error');
+    }
+
+    function showReady(data) {
+        report = data;
+        setLabName(data?.labContact?.labName);
+        setText('patient-name', titleCase(data.patientName) || 'Patient');
+        const meta = [data.year, titleCase(data.gender), formatDate(data.date || data.createdAt)].filter(Boolean);
+        setText('patient-meta', meta.join(' · '));
+        setReference(data.bookingId);
+        setStatus('download-status', '');
+        showState('ready');
+    }
+
+    function showLocked(payload) {
+        report = null;
+        const booking = payload?.booking || {};
+        const payment = payload?.payment || {};
+        const contact = payload?.contact || {};
+
+        setLabName(contact.labName);
+        setText('locked-patient', booking.patientName || 'Patient');
+        setText('locked-meta', formatDate(booking.date));
+        setText('amount-net', money(payment.net));
+        setText('amount-paid', money(payment.paid));
+        setText('amount-due', money(payment.due));
+
+        const digits = phoneDigits(contact.phone);
+        const hasPhone = digits.length >= 7;
+        const contactBox = $('contact');
+        contactBox.hidden = !hasPhone;
+        $('no-phone-note').hidden = hasPhone;
+
+        if (hasPhone) {
+            const who = contact.name || contact.labName || 'Lab';
+            setText('contact-name', who);
+            const metaParts = [contact.role, contact.labName && contact.labName !== who ? contact.labName : ''];
+            setText('contact-meta', metaParts.filter(Boolean).join(' · '));
+            setText('contact-phone', displayPhone(digits));
+
+            const callLink = $('call-link');
+            callLink.href = `tel:+${internationalPhone(digits)}`;
+            callLink.setAttribute('aria-label', `Call ${who} on ${displayPhone(digits)}`);
+
+            const waText = [
+                'Hello,',
+                `I would like to pay the pending amount of ${money(payment.due)}`
+                + `${booking.bookingId ? ` for booking ${booking.bookingId}` : ''}`
+                + `${booking.patientName ? ` (${booking.patientName})` : ''}`
+                + ' so that I can download my lab report.',
+            ].join('\n');
+            $('wa-link').href = `https://wa.me/${internationalPhone(digits)}?text=${encodeURIComponent(waText)}`;
+        }
+
+        setReference(booking.bookingId);
+        showState('locked');
+    }
+
+    /* ---------- API ---------- */
+
+    async function readJson(response) {
         try {
-            const response = await fetch(`/api/v1/user/ReportData-user`, {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify({ value1, tenantId })
-            });
-
-            if (!response.ok) {
-               throw new Error("something went wrong")
-            }
-
-            // Wait for the response to be parsed as JSON
             return await response.json();
-
-        } catch (error) {
-		//alert("reportdata not fetch");
-            console.log(error)
+        } catch {
+            return null;
         }
     }
 
-    async function autogeneratingpdf({ labinchargesign = null, checkBox = false, labinchargeinfo = "",
-        backgroundImageUrl = null, headermargin, footermargin, marginRight, marginLeft,
-        labinchargesignurl = null, selectedFontSize, RowSpacing, HighLow, HLinred: HLinred,
-        BoldRow, showInvest, DownloadPdf = false, bookingId } = {}) {
-        // Disable the button and show the loader (optional)
-        const buttonLoader = document.getElementById('button-loader');
+    async function loadReport() {
+        if (!reportKey || !tenantId) {
+            showError('Invalid report link', 'This link is incomplete. Please scan the QR code on your report again or open the link from your message.');
+            return;
+        }
 
-        buttonLoader.style.display = 'flex';
-        this.disable = true;
+        showState('loading');
+        let response;
+        try {
+            response = await fetch('/api/v1/user/ReportData-user', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                cache: 'no-store',
+                body: JSON.stringify({ value1: reportKey, tenantId }),
+            });
+        } catch {
+            showError('No connection', 'We could not reach the server. Please check your internet connection and try again.');
+            return;
+        }
+
+        const data = await readJson(response);
+        if (response.status === 402 && data?.code === PAYMENT_DUE) {
+            showLocked(data);
+            return;
+        }
+        if (!response.ok || !data || !data._id) {
+            showError(
+                'Report not found',
+                'We could not find this report. It may not be ready yet, or the link may have expired. Please contact your lab.'
+            );
+            return;
+        }
+        showReady(data);
+    }
+
+    async function downloadReport() {
+        if (busy || !report?._id) return;
+        busy = true;
+        downloadBtn.disabled = true;
+        setText('download-label', 'Preparing PDF…');
+        setStatus('download-status', 'This can take a few seconds.');
 
         try {
-            // loader.style.display = 'flex';
-            const response = await fetch(`/api/v1/user/get-pdf-user`, {
+            const response = await fetch('/api/v1/user/get-pdf-user', {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                // body: JSON.stringify({ htmlContent, cssContent, header, footer, backgroundImageUrl, value1 }),
+                headers: { 'Content-Type': 'application/json', Accept: 'application/pdf' },
+                cache: 'no-store',
+                // Same print options the page has always sent (null = lab's saved setting).
                 body: JSON.stringify({
-                    value1: patientDetails._id, labinchargesign, checkBox, labinchargeinfo, backgroundImageUrl, headermargin, footermargin, marginRight
-                    , footermargin, marginRight, marginLeft, labinchargeinfo,
-                    labinchargesignurl, selectedFontSize, RowSpacing, HighLow, HLinred,
-                    BoldRow, showInvest, DownloadPdf, bookingId
-                })
+                    value1: report._id,
+                    labinchargesign: null,
+                    checkBox: false,
+                    labinchargeinfo: '',
+                    backgroundImageUrl: null,
+                    headermargin: null,
+                    footermargin: null,
+                    marginRight: null,
+                    marginLeft: null,
+                    labinchargesignurl: null,
+                    selectedFontSize: null,
+                    RowSpacing: null,
+                    HighLow: null,
+                    HLinred: null,
+                    BoldRow: null,
+                    showInvest: null,
+                    DownloadPdf: false,
+                    pdfFormat: report.pdfFormat,
+                    layerOne: report.layerOne,
+                }),
             });
 
+            const type = response.headers.get('content-type') || '';
+            if (response.status === 402 || type.includes('application/json')) {
+                const data = await readJson(response);
+                if (data?.code === PAYMENT_DUE) {
+                    showLocked(data);
+                    return;
+                }
+                throw new Error(data?.message || 'PDF generation failed');
+            }
             if (!response.ok) throw new Error('PDF generation failed');
 
-            // Create a Blob from the response
-            const pdfBlob = await response.blob();
-
-            // Create a URL for the Blob
-            const pdfUrl = URL.createObjectURL(pdfBlob);
-
-            // Automatically trigger the download
-            const link = document.createElement('a'); // Create a hidden <a> element
-            link.href = pdfUrl; // Set the Blob URL
-            link.download = `${patientDetails.patientName}.pdf`; // Specify the filename for the download
-            document.body.appendChild(link); // Add the link to the DOM
-            link.click(); // Programmatically trigger a click event
-            document.body.removeChild(link); // Remove the link from the DOM
-            URL.revokeObjectURL(pdfUrl); // Release memory for the Blob URL
+            const blob = await response.blob();
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            const safeName = String(report.patientName || 'Lab report').replace(/[^\w .()-]+/g, '_').trim() || 'Lab report';
+            link.href = url;
+            link.download = `${safeName}.pdf`;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 30000);
+            setStatus('download-status', 'Your report has been downloaded.', 'ok');
         } catch (error) {
-            console.error('Error generating PDF:', error);
+            console.error('Report download failed:', error);
+            setStatus('download-status', 'The report could not be downloaded. Please try again.', 'error');
         } finally {
-            // buttonText.style.display = 'flex';
-            buttonLoader.style.display = 'none';
-            this.disable = false;
+            busy = false;
+            downloadBtn.disabled = false;
+            setText('download-label', 'Download report');
         }
     }
 
-    // Attach the function to the button click event
-    document.getElementById('download-btn').addEventListener('click', async function (e) {
-//alert("download button clicked");
-        const button = e.target;
+    async function recheckPayment() {
+        const button = $('recheck');
         button.disabled = true;
+        setStatus('recheck-status', 'Checking payment status…');
         try {
-            // Use the existing autogeneratingpdf function to download the PDF
-            await autogeneratingpdf({
-                value1: patientDetails._id, // Pass necessary params for PDF generation
-                labinchargesign: null,
-                checkBox: false,
-                labinchargeinfo: "",
-                backgroundImageUrl: null,
-                headermargin: null,
-                footermargin: null,
-                marginRight: null,
-                marginLeft: null,
-                labinchargesignurl: null,
-                selectedFontSize: null,
-                RowSpacing: null,
-                HighLow: null,
-                HLinred: null,
-                BoldRow: null,
-                showInvest: null,
-                DownloadPdf: false,
-                bookingId: patientDetails.bookingId
-            });
-        } catch (error) {
-            console.error(error);
+            await loadReport();
+            if (!root.querySelector('[data-state="locked"]').hidden) {
+                setStatus('recheck-status', 'The payment has not been updated yet. Please try again after the lab records it.', 'error');
+            }
         } finally {
             button.disabled = false;
         }
-    });
-
-
-    function details() {
-        const name = document.querySelector('.self h2');
-        const AgeDate = document.querySelector('.self p');
-
-        // Create a Date object from the string
-        const dateObj = new Date(patientDetails.date);
-
-        // Extract the date in the desired format (YYYY-MM-DD)
-        const dateOnly = dateObj.toISOString().split('T')[0];
-
-        name.innerHTML = `${patientDetails.patientName}`;
-
-        AgeDate.innerHTML = `${patientDetails.year} / ${patientDetails.gender} <br> ${dateOnly}`;
-
     }
-}
 
-loadInfoandDownloadreport();
+    downloadBtn.addEventListener('click', downloadReport);
+    $('recheck').addEventListener('click', recheckPayment);
+    $('retry').addEventListener('click', loadReport);
+
+    loadReport();
+})();

@@ -40,6 +40,7 @@ import {
     buildPaymentEntry,
     buildInitialPaymentState,
 } from "../utils/bookingPayment.js";
+import { evaluatePaymentLock } from "../utils/reportPaymentGate.js";
 import {
     createBookingCatalogResolvers,
     matchesBookingSampleType,
@@ -4358,7 +4359,22 @@ const getAllCancelledBookingsController = asyncHandler(async (req, res) => {
 // Patient payments / dues
 // ============================================================
 
+/** Patient-side report lock for this booking (QR / WhatsApp / download page). */
+const serializeReportAccess = (booking) => {
+    const lock = evaluatePaymentLock(booking);
+    const release = booking.reportRelease || null;
+    return {
+        locked: lock.locked,
+        reason: lock.reason,
+        released: Boolean(release?.released),
+        releasedAt: release?.released ? release.at : null,
+        releasedByName: release?.released ? (release.byName || "") : "",
+        releaseNote: release?.released ? (release.note || "") : "",
+    };
+};
+
 const serializeBookingPayment = (booking) => ({
+    reportAccess: serializeReportAccess(booking),
     bookingId: booking.bookingId,
     patientName: booking.patientName,
     total: roundMoney(booking.total),
@@ -4387,7 +4403,7 @@ const getBookingPaymentsController = asyncHandler(async (req, res) => {
     }
 
     const booking = await newBooking.findOne(buildBookingAccessQuery(req, bookingId))
-        .select("bookingId patientName total discountamount netAmount amountPaid dueAmount paymentStatus paymentTracked paymentMode payments status")
+        .select("bookingId patientName total discountamount netAmount amountPaid dueAmount paymentStatus paymentTracked paymentMode payments status reportRelease")
         .lean();
 
     if (!booking) {
@@ -4457,6 +4473,70 @@ const addBookingPaymentController = asyncHandler(async (req, res) => {
 });
 
 /**
+ * POST /bookings/:bookingId/report-release  { release: boolean, note?: string }
+ *
+ * Lets the lab hand the report to a patient who still owes money (credit
+ * patient, urgent case, corporate billing...) without recording a fake
+ * payment. Turning it off locks the report again while the due remains.
+ * Every change is stamped with who / when / why.
+ */
+const setReportReleaseController = asyncHandler(async (req, res) => {
+    const bookingId = String(req.params.bookingId || "").trim();
+    const release = req.body?.release === true || req.body?.release === "true";
+    const note = String(req.body?.note || "").trim().slice(0, 200);
+
+    if (!bookingId) {
+        return res.status(400).json({ message: "bookingId is required" });
+    }
+
+    const booking = await newBooking.findOne(buildBookingAccessQuery(req, bookingId));
+    if (!booking) {
+        return res.status(404).json({ message: "Booking not found" });
+    }
+    if (isCancelledStatus(booking.status)) {
+        return res.status(400).json({ message: "This booking is cancelled." });
+    }
+
+    const actorName = String(req.user.fullName || req.user.username || "").trim();
+    booking.reportRelease = {
+        released: release,
+        at: new Date(),
+        by: req.user._id,
+        byName: actorName,
+        note,
+    };
+    await booking.save();
+
+    if (req.user.role === "staff") {
+        await User.findByIdAndUpdate(req.user._id, {
+            $push: {
+                activities: {
+                    activityType: "other",
+                    details: {
+                        staffId: req.user._id,
+                        staffName: req.user.fullName,
+                        action: release
+                            ? `${req.user.fullName} released the report for booking ${booking.bookingId} before full payment`
+                            : `${req.user.fullName} locked the report for booking ${booking.bookingId} until payment`,
+                        bookingName: booking.patientName,
+                        bookingId: booking.bookingId,
+                    },
+                    reference: { model: "Booking", id: booking._id },
+                    timestamp: new Date()
+                }
+            }
+        });
+    }
+
+    const view = booking.paymentTracked ? booking.toObject() : { ...booking.toObject(), ...computePaymentFields(booking) };
+    return res.status(200).json(new ApiResponse(
+        200,
+        serializeBookingPayment(view),
+        release ? "Report released to the patient." : "Report locked until the due is paid."
+    ));
+});
+
+/**
  * GET /bookings/patient-lookup?phone=XXXXXXXXXX
  * Repeat-patient helper for the booking page: last known details,
  * visit count and outstanding dues for this phone number.
@@ -4514,6 +4594,7 @@ const patientLookupController = asyncHandler(async (req, res) => {
 export {
     getBookingPaymentsController,
     addBookingPaymentController,
+    setReportReleaseController,
     patientLookupController,
 canceledBookings,
     loadAllBooking,

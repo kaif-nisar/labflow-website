@@ -1343,6 +1343,16 @@ async function allcases() {
             .lfpay-hist strong { white-space: nowrap; }
             .lfpay-empty { color: #94a3b8; font-size: 12.5px; }
             .lfpay-loading { padding: 34px 0; text-align: center; color: #64748b; font-size: 13px; }
+            .lfpay-access { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 14px; padding: 10px 12px; border: 1px solid #fde68a; border-radius: 10px; background: #fffbeb; color: #92400e; }
+            .lfpay-access > i { margin-top: 2px; }
+            .lfpay-access > div { flex: 1; min-width: 0; }
+            .lfpay-access strong { display: block; font-size: 13px; }
+            .lfpay-access p { margin: 2px 0 0; font-size: 12px; line-height: 1.4; color: #a16207; }
+            .lfpay-access button { flex-shrink: 0; height: 30px; padding: 0 12px; border: 1px solid currentColor; border-radius: 8px; background: #fff; color: inherit; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+            .lfpay-access button:disabled { opacity: .6; cursor: progress; }
+            .lfpay-access.is-open { border-color: #bfdbfe; background: #eff6ff; color: #1e40af; }
+            .lfpay-access.is-open p { color: #1d4ed8; }
+            #lfpayAccessErr { margin: -6px 0 12px; }
             @keyframes lfpayFade { from { opacity: 0; } to { opacity: 1; } }
             @keyframes lfpayUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
             @media (max-width: 520px) {
@@ -1358,6 +1368,11 @@ async function allcases() {
             html[data-theme="dark"] .lfpay-modes input:checked + span { background: #0f172a; color: #e2e8f0; }
             html[data-theme="dark"] .lfpay-x { background: #1e293b; color: #cbd5e1; }
             html[data-theme="dark"] .lfpay-hist li { border-color: #1e293b; }
+            html[data-theme="dark"] .lfpay-access { background: #2a1f08; border-color: #713f12; color: #fcd34d; }
+            html[data-theme="dark"] .lfpay-access p { color: #fde68a; }
+            html[data-theme="dark"] .lfpay-access.is-open { background: #0b1d3a; border-color: #1e3a8a; color: #93c5fd; }
+            html[data-theme="dark"] .lfpay-access.is-open p { color: #bfdbfe; }
+            html[data-theme="dark"] .lfpay-access button { background: transparent; }
         `;
         document.head.appendChild(style);
     }
@@ -1410,12 +1425,35 @@ async function allcases() {
                 </li>`).join("")}</ul>`
             : `<div class="lfpay-empty">Abhi tak koi payment record nahi hua.</div>`;
 
+        // Patient report lock (QR code / WhatsApp link) while a due is pending.
+        const access = data.reportAccess || null;
+        const showAccess = Boolean(access) && data.paymentTracked && due > 0;
+        const accessHtml = !showAccess ? "" : (access.released ? `
+            <div class="lfpay-access is-open">
+                <i class="fas fa-lock-open"></i>
+                <div>
+                    <strong>Report released to the patient</strong>
+                    <p>The patient can download the report before paying.${access.releasedByName ? ` Released by ${escapeHtml(access.releasedByName)}` : ""}${access.releasedAt ? ` on ${escapeHtml(formatPaymentDate(access.releasedAt))}` : ""}.</p>
+                </div>
+                <button type="button" data-release="false">Lock again</button>
+            </div>` : `
+            <div class="lfpay-access">
+                <i class="fas fa-lock"></i>
+                <div>
+                    <strong>Report locked for the patient</strong>
+                    <p>The QR code and WhatsApp link show a payment-due notice with your phone number until the full amount is paid.</p>
+                </div>
+                <button type="button" data-release="true">Release</button>
+            </div>`);
+
         body.innerHTML = `
             <div class="lfpay-figs">
                 <div class="lfpay-fig"><span>Bill</span><strong>${escapeHtml(formatRupee(data.netAmount))}</strong></div>
                 <div class="lfpay-fig is-paid"><span>Paid</span><strong>${escapeHtml(formatRupee(data.amountPaid))}</strong></div>
                 <div class="lfpay-fig ${due > 0 ? "is-due" : "is-paid"}"><span>Due</span><strong>${escapeHtml(formatRupee(due))}</strong></div>
             </div>
+            ${accessHtml}
+            <div class="lfpay-err" id="lfpayAccessErr"></div>
             ${formHtml}
             <div class="lfpay-hist"><h4>Payment history</h4>${historyHtml}</div>
         `;
@@ -1425,6 +1463,30 @@ async function allcases() {
                 const input = body.querySelector("#lfpayAmount");
                 if (input) { input.value = btn.dataset.fill; input.focus(); }
             });
+        });
+
+        body.querySelector("[data-release]")?.addEventListener("click", async (event) => {
+            const button = event.currentTarget;
+            const release = button.dataset.release === "true";
+            const errEl = body.querySelector("#lfpayAccessErr");
+            if (errEl) errEl.style.display = "none";
+            button.disabled = true;
+            button.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+            try {
+                const response = await fetch(`${BASE_URL}/api/v1/user/bookings/${encodeURIComponent(data.bookingId)}/report-release`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ release }),
+                });
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(result.message || "Could not update report access.");
+                showAppToast(release ? `Report released · #${data.bookingId}` : `Report locked until paid · #${data.bookingId}`, "success");
+                renderPaymentModalBody(modal, result.data || data);
+            } catch (error) {
+                if (errEl) { errEl.textContent = error.message || "Could not update report access."; errEl.style.display = "block"; }
+                button.disabled = false;
+                button.textContent = release ? "Release" : "Lock again";
+            }
         });
 
         const saveBtn = body.querySelector("#lfpaySave");

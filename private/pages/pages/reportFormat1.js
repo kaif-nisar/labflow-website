@@ -1360,6 +1360,25 @@
             },
         };
 
+        // The WhatsApp link opens the public download page, which the server keeps
+        // locked while money is due. Tell the sender before the patient finds out.
+        let shareDueNotice = '';
+        const refreshShareDueNotice = async () => {
+            shareDueNotice = '';
+            const bookingId = String(report?.bookingId || '').trim();
+            if (!bookingId) return;
+            try {
+                const response = await fetch(`/api/v1/user/bookings/${encodeURIComponent(bookingId)}/payments`, { cache: 'no-store' });
+                if (!response.ok) return;
+                const data = (await response.json())?.data || {};
+                if (!data.reportAccess?.locked) return;
+                const due = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(Number(data.dueAmount) || 0);
+                shareDueNotice = `Payment of ${due} is due on this booking. Until it is paid, the patient will see a payment-due notice with your phone number instead of the report. To share it anyway, release the report from All Cases > Payment.`;
+            } catch {
+                shareDueNotice = '';
+            }
+        };
+
         const applyShareMode = (mode, { focusInput = false } = {}) => {
             if (!shareModeMeta[mode]) {
                 mode = 'email';
@@ -1373,7 +1392,9 @@
             emailButton.classList.toggle('is-active', mode === 'email');
 
             shareTitle.textContent = meta.title;
-            shareModeHint.textContent = meta.hint;
+            const showDueNotice = mode === 'whatsapp' && Boolean(shareDueNotice);
+            shareModeHint.textContent = showDueNotice ? shareDueNotice : meta.hint;
+            shareModeHint.classList.toggle('is-payment-due', showDueNotice);
 
             contactInput.type = meta.inputType;
             contactInput.inputMode = meta.inputMode;
@@ -1402,6 +1423,7 @@
             setEmailStatus();
             setActionFeedback('Report preview prepare ho rahi hai...', 'info', { autoHideMs: 0 });
             try {
+                const dueNoticeTask = refreshShareDueNotice();
                 const latestPayload = await collectPdfPayload();
                 const pdfResponse = await fetchWithTopLoaderControl(`/api/v1/user/get-pdf`, {
                     method: 'POST',
@@ -1422,6 +1444,7 @@
                 inputField.style.display = 'flex';
                 shareDrafts.email = resolveDefaultEmail();
                 shareDrafts.whatsapp = resolveDefaultWhatsappNumber();
+                await dueNoticeTask;
                 applyShareMode(shareDrafts.whatsapp ? 'whatsapp' : 'email', { focusInput: true });
                 setActionFeedback('Report preview ready hai. WhatsApp ya email choose karke send karein.', 'success');
             } catch (error) {

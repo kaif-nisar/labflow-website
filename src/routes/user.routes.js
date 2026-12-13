@@ -162,6 +162,7 @@ import {
   assignSingleTestPrice,
   getBusinessAnalytics,
 } from "../controllers/commission.controller.js";
+import { getStatementAccounts, getLedgerStatement } from "../controllers/ledgerStatement.controller.js";
 import {
   barcodegeneratecontroller,
   getBarcodeSettingsController,
@@ -235,6 +236,7 @@ import {
   SearchBookingController,
   getBookingPaymentsController,
   addBookingPaymentController,
+  setReportReleaseController,
   patientLookupController
 } from "../controllers/NewBooking.controller.js";
 import {
@@ -610,6 +612,9 @@ router.route("/ledger-summary").get(verifyJWT, getLedgerSummary)
 router.route("/total-commission").get(verifyJWT, totalCommission)
 router.route("/account-summary").get(verifyJWT, checkStaffPermission('canManagePayments'), accountSummary)
 router.route("/ledgerEntries").get(verifyJWT, checkStaffPermission('canManagePayments'), getLedgerEntries);
+// Track Ledger page: account picker (self + downline) and the full statement
+router.route("/ledger-statement/accounts").get(verifyJWT, checkStaffPermission('canManagePayments'), getStatementAccounts);
+router.route("/ledger-statement").get(verifyJWT, checkStaffPermission('canManagePayments'), getLedgerStatement);
 router.route("/bookings-search").get(verifyJWT, searchit)
 router.route("/assign-single-test-price").post(verifyJWT, checkStaffPermission('canManageTest'), assignSingleTestPrice)
 router.route("/verify-pin").post(verifyJWT, checkStaffPermission('canManagePayments'), verifyPin)
@@ -629,6 +634,9 @@ router.route('/bookings/patient-lookup').get(verifyJWT, patientLookupController)
 router.route('/bookings/:bookingId/payments')
   .get(verifyJWT, getBookingPaymentsController)
   .post(verifyJWT, addBookingPaymentController)
+// Release / re-lock the patient's report while a due is pending
+router.route('/bookings/:bookingId/report-release')
+  .post(verifyJWT, checkStaffPermission('canManagePayments'), setReportReleaseController)
 // Upload UPI Screenshot
 export const uploadUpiScreenshot = async (req, res) => {
   try {

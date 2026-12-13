@@ -4,163 +4,504 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="referrer" content="no-referrer">
+    <title>Download your lab report</title>
     <link href="/vendor/fontawesome/css/all.min.css" rel="stylesheet" />
-    <title>Download report</title>
+    <style>
+        .dlr-body {
+            margin: 0;
+            min-height: 100vh;
+            background: #f3f5f9;
+        }
+
+        .dlr {
+            --dlr-ink: #0f172a;
+            --dlr-text: #334155;
+            --dlr-muted: #64748b;
+            --dlr-line: #e2e8f0;
+            --dlr-card: #ffffff;
+            --dlr-brand: #1d4ed8;
+            --dlr-brand-dark: #1e40af;
+            --dlr-ok: #15803d;
+            --dlr-ok-bg: #ecfdf3;
+            --dlr-warn: #b45309;
+            --dlr-warn-bg: #fffbeb;
+            --dlr-warn-line: #fde68a;
+            --dlr-due: #b91c1c;
+            --dlr-wa: #128c4a;
+            box-sizing: border-box;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 16px;
+            padding: 32px 16px;
+            font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+            font-size: 15px;
+            line-height: 1.5;
+            color: var(--dlr-text);
+        }
+
+        .dlr *,
+        .dlr *::before,
+        .dlr *::after {
+            box-sizing: border-box;
+        }
+
+        .dlr [hidden] {
+            display: none !important;
+        }
+
+        .dlr-brand {
+            text-align: center;
+        }
+
+        .dlr-brand-name {
+            margin: 0;
+            font-size: 20px;
+            font-weight: 700;
+            color: var(--dlr-ink);
+            letter-spacing: -0.01em;
+        }
+
+        .dlr-brand-sub {
+            margin: 2px 0 0;
+            font-size: 13px;
+            color: var(--dlr-muted);
+        }
+
+        .dlr-card {
+            width: min(100%, 440px);
+            background: var(--dlr-card);
+            border: 1px solid var(--dlr-line);
+            border-radius: 16px;
+            box-shadow: 0 10px 30px rgba(15, 23, 42, 0.06);
+            padding: 28px 24px;
+        }
+
+        .dlr-icon {
+            width: 52px;
+            height: 52px;
+            margin: 0 auto 14px;
+            border-radius: 14px;
+            display: grid;
+            place-items: center;
+            font-size: 22px;
+            color: var(--dlr-brand);
+            background: #eff4ff;
+        }
+
+        .dlr-icon.is-ok {
+            color: var(--dlr-ok);
+            background: var(--dlr-ok-bg);
+        }
+
+        .dlr-icon.is-warn {
+            color: var(--dlr-warn);
+            background: var(--dlr-warn-bg);
+        }
+
+        .dlr-icon.is-error {
+            color: var(--dlr-due);
+            background: #fef2f2;
+        }
+
+        .dlr-title {
+            margin: 0;
+            text-align: center;
+            font-size: 20px;
+            font-weight: 700;
+            color: var(--dlr-ink);
+        }
+
+        .dlr-lead {
+            margin: 6px 0 0;
+            text-align: center;
+            color: var(--dlr-muted);
+        }
+
+        .dlr-patient {
+            margin: 20px 0 0;
+            padding: 14px 16px;
+            border: 1px solid var(--dlr-line);
+            border-radius: 12px;
+            background: #f8fafc;
+        }
+
+        .dlr-patient-name {
+            margin: 0;
+            font-size: 16px;
+            font-weight: 650;
+            color: var(--dlr-ink);
+            overflow-wrap: anywhere;
+        }
+
+        .dlr-patient-meta {
+            margin: 2px 0 0;
+            font-size: 13px;
+            color: var(--dlr-muted);
+        }
+
+        .dlr-rows {
+            margin: 20px 0 0;
+            padding: 0;
+            border: 1px solid var(--dlr-line);
+            border-radius: 12px;
+            overflow: hidden;
+        }
+
+        .dlr-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            gap: 12px;
+            margin: 0;
+            padding: 10px 16px;
+        }
+
+        .dlr-row+.dlr-row {
+            border-top: 1px solid var(--dlr-line);
+        }
+
+        .dlr-row dt {
+            color: var(--dlr-muted);
+            font-size: 14px;
+        }
+
+        .dlr-row dd {
+            margin: 0;
+            font-weight: 600;
+            color: var(--dlr-ink);
+            font-variant-numeric: tabular-nums;
+        }
+
+        .dlr-row.is-due {
+            background: #fef2f2;
+        }
+
+        .dlr-row.is-due dt,
+        .dlr-row.is-due dd {
+            color: var(--dlr-due);
+            font-weight: 700;
+        }
+
+        .dlr-note {
+            margin: 16px 0 0;
+            padding: 12px 14px;
+            border: 1px solid var(--dlr-warn-line);
+            border-radius: 12px;
+            background: var(--dlr-warn-bg);
+            color: #78350f;
+            font-size: 14px;
+        }
+
+        .dlr-contact {
+            margin: 20px 0 0;
+        }
+
+        .dlr-contact-label {
+            margin: 0 0 8px;
+            font-size: 12px;
+            font-weight: 600;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            color: var(--dlr-muted);
+        }
+
+        .dlr-contact-name {
+            margin: 0;
+            font-weight: 650;
+            color: var(--dlr-ink);
+            overflow-wrap: anywhere;
+        }
+
+        .dlr-contact-meta {
+            margin: 0;
+            font-size: 13px;
+            color: var(--dlr-muted);
+        }
+
+        .dlr-contact-phone {
+            margin: 4px 0 0;
+            font-weight: 650;
+            color: var(--dlr-ink);
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+
+        .dlr-actions {
+            display: grid;
+            gap: 10px;
+            margin: 20px 0 0;
+        }
+
+        .dlr-actions.is-pair {
+            grid-template-columns: 1fr 1fr;
+        }
+
+        .dlr-btn {
+            position: relative;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            min-height: 46px;
+            padding: 0 16px;
+            border: 1px solid transparent;
+            border-radius: 10px;
+            font: inherit;
+            font-weight: 600;
+            text-decoration: none;
+            cursor: pointer;
+            transition: background-color .15s ease, border-color .15s ease, opacity .15s ease;
+        }
+
+        .dlr-btn:focus-visible {
+            outline: 3px solid #93c5fd;
+            outline-offset: 2px;
+        }
+
+        .dlr-btn:disabled {
+            cursor: progress;
+            opacity: .7;
+        }
+
+        .dlr-btn-primary {
+            background: var(--dlr-brand);
+            color: #fff;
+        }
+
+        .dlr-btn-primary:hover:not(:disabled) {
+            background: var(--dlr-brand-dark);
+        }
+
+        .dlr-btn-wa {
+            background: var(--dlr-wa);
+            color: #fff;
+        }
+
+        .dlr-btn-wa:hover {
+            background: #0f7a40;
+        }
+
+        .dlr-btn-ghost {
+            background: #fff;
+            border-color: var(--dlr-line);
+            color: var(--dlr-ink);
+        }
+
+        .dlr-btn-ghost:hover:not(:disabled) {
+            background: #f8fafc;
+            border-color: #cbd5e1;
+        }
+
+        .dlr-status {
+            min-height: 20px;
+            margin: 12px 0 0;
+            text-align: center;
+            font-size: 13px;
+            color: var(--dlr-muted);
+        }
+
+        .dlr-status.is-error {
+            color: var(--dlr-due);
+        }
+
+        .dlr-status.is-ok {
+            color: var(--dlr-ok);
+        }
+
+        .dlr-ref {
+            margin: 16px 0 0;
+            text-align: center;
+            font-size: 12px;
+            color: var(--dlr-muted);
+        }
+
+        .dlr-skeleton {
+            display: grid;
+            gap: 10px;
+        }
+
+        .dlr-bone {
+            height: 14px;
+            border-radius: 6px;
+            background: linear-gradient(90deg, #eef2f7 25%, #e2e8f0 37%, #eef2f7 63%);
+            background-size: 400% 100%;
+            animation: dlr-shimmer 1.4s ease infinite;
+        }
+
+        .dlr-bone.is-lg {
+            height: 52px;
+            width: 52px;
+            margin: 0 auto 6px;
+            border-radius: 14px;
+        }
+
+        .dlr-bone.is-title {
+            width: 60%;
+            height: 20px;
+            margin: 0 auto;
+        }
+
+        .dlr-bone.is-short {
+            width: 40%;
+            margin: 0 auto;
+        }
+
+        .dlr-bone.is-block {
+            height: 64px;
+            margin-top: 10px;
+            border-radius: 12px;
+        }
+
+        @keyframes dlr-shimmer {
+            0% {
+                background-position: 100% 50%;
+            }
+
+            100% {
+                background-position: 0 50%;
+            }
+        }
+
+        .dlr-footer {
+            margin: 0;
+            font-size: 12px;
+            color: var(--dlr-muted);
+            text-align: center;
+        }
+
+        @media (max-width: 380px) {
+            .dlr-card {
+                padding: 24px 16px;
+            }
+
+            .dlr-actions.is-pair {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .dlr-bone {
+                animation: none;
+            }
+        }
+    </style>
 </head>
-<style>
-    * {
-        font-family: Arial, Helvetica, sans-serif;
-        color: #212121
-    }
 
-    body {
-        background-image: url(patternBack.jpg);
-        background-size: cover;
-    }
+<body class="dlr-body">
+    <main class="dlr" id="dlrApp">
+        <header class="dlr-brand">
+            <p class="dlr-brand-name" data-dlr="lab-name">Lab report</p>
+            <p class="dlr-brand-sub">Secure report download</p>
+        </header>
 
-    .container {
-        height: 100vh;
-        width: 100%;
-        display: flex;
-        flex-direction: column;
-        justify-content: center;
-        align-items: center;
-    }
-
-    .top {
-        height: 150px;
-        width: 40%;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-    }
-
-    .address-div {
-        text-align: center;
-    }
-
-    .middle {
-        height: 200px;
-        width: 40%;
-        border: 1px solid rgb(86, 86, 86);
-        box-shadow: 1px 1px 10px rgb(112, 112, 112);
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        background-color: rgb(255, 240, 240);
-        border-radius: 0.5rem;
-        margin: 1rem 0rem;
-    }
-
-    .self h2 {
-        margin: 0px;
-        padding: 0px;
-        text-align: center;
-    }
-
-    .self p {
-        text-align: center;
-        margin: 10px;
-    }
-
-    .middle button {
-        padding: 0.5rem 1rem;
-        font-size: medium;
-        border-radius: 5px;
-        background-color: rgb(0, 146, 0);
-        border: none;
-        color: rgb(255, 240, 240);
-        letter-spacing: 1px;
-        margin-top: 1.5rem;
-    }
-
-    .middle button:active {
-        background-color: rgb(0, 215, 0);
-    }
-
-    .middle button i {
-        color: rgb(255, 240, 240);
-        font-size: larger;
-        margin-right: 10px;
-    }
-
-    .down {
-        height: 150px;
-        width: 40%;
-        text-align: center;
-    }
-
-    .down span {
-        color: rgb(253, 45, 45);
-    }
-
-    .button-container {
-        position: relative;
-        display: inline-block;
-        text-align: center;
-        padding: 0.5rem 1rem;
-        font-size: medium;
-        border-radius: 5px;
-        background-color: rgb(0, 146, 0);
-        border: none;
-        color: rgb(255, 240, 240);
-        letter-spacing: 1px;
-        cursor: pointer;
-    }
-
-    .button-container:active {
-        background-color: rgb(0, 215, 0);
-    }
-
-    .fa-spin {
-        font-size: 1.5rem;
-    }
-    .loader-div {
-        height: 100%;
-        width: 100%;
-        display: none;
-        align-items: center;
-        justify-content: center;
-        position: absolute;
-        top: 0px;
-        left: 0px;
-        background-color: #21212162;
-        border-radius: 5px;
-        z-index: 1000;
-    }
-
-</style>
-
-<body>
-    <div class="container">
-        <div class="top">
-            <h2>Lab Flow</h2>
-            <div class="address-div">
-                S-12, UPPER GROUND FLOOR OKHLA <br>
-                NEW DELHI, 110025 <br>
-                DELHI - 247001 <br>
-                9520976242
+        <section class="dlr-card" aria-live="polite">
+            <!-- Loading -->
+            <div data-state="loading" class="dlr-skeleton" aria-label="Loading your report">
+                <div class="dlr-bone is-lg"></div>
+                <div class="dlr-bone is-title"></div>
+                <div class="dlr-bone is-short"></div>
+                <div class="dlr-bone is-block"></div>
+                <div class="dlr-bone is-block"></div>
             </div>
-        </div>
-        <div class="middle">
-            <div class="self">
-                <h2>Loading...</h2>
-                <p></p>
+
+            <!-- Report ready -->
+            <div data-state="ready" hidden>
+                <div class="dlr-icon is-ok"><i class="fa-solid fa-file-medical" aria-hidden="true"></i></div>
+                <h1 class="dlr-title">Your report is ready</h1>
+                <p class="dlr-lead">Download a PDF copy of your lab report.</p>
+                <div class="dlr-patient">
+                    <p class="dlr-patient-name" data-dlr="patient-name"></p>
+                    <p class="dlr-patient-meta" data-dlr="patient-meta"></p>
+                </div>
+                <div class="dlr-actions">
+                    <button type="button" class="dlr-btn dlr-btn-primary" id="download-btn">
+                        <i class="fa-solid fa-download" aria-hidden="true"></i>
+                        <span data-dlr="download-label">Download report</span>
+                    </button>
+                </div>
+                <p class="dlr-status" data-dlr="download-status" role="status"></p>
             </div>
-            <button id="download-btn" class="button-container">
-                <i class="fa-solid fa-file-pdf"></i> Download report
-              <div class="loader-div" id="button-loader">
-                <i class="fa-solid fa-circle-notch fa-spin"></i>
-              </div>
-            </button>
-        </div>
-        <div class="down">
-            <p>Powered by <span>LabFlow Software</span></p>       
-        </div>
-    </div>
+
+            <!-- Payment pending -->
+            <div data-state="locked" hidden>
+                <div class="dlr-icon is-warn"><i class="fa-solid fa-lock" aria-hidden="true"></i></div>
+                <h1 class="dlr-title">Payment pending</h1>
+                <p class="dlr-lead">Your report will be available to download once the full amount is paid.</p>
+
+                <div class="dlr-patient">
+                    <p class="dlr-patient-name" data-dlr="locked-patient"></p>
+                    <p class="dlr-patient-meta" data-dlr="locked-meta"></p>
+                </div>
+
+                <dl class="dlr-rows">
+                    <div class="dlr-row">
+                        <dt>Total amount</dt>
+                        <dd data-dlr="amount-net"></dd>
+                    </div>
+                    <div class="dlr-row">
+                        <dt>Paid</dt>
+                        <dd data-dlr="amount-paid"></dd>
+                    </div>
+                    <div class="dlr-row is-due">
+                        <dt>Amount due</dt>
+                        <dd data-dlr="amount-due"></dd>
+                    </div>
+                </dl>
+
+                <div class="dlr-contact" data-dlr="contact">
+                    <p class="dlr-contact-label">To pay, contact</p>
+                    <p class="dlr-contact-name" data-dlr="contact-name"></p>
+                    <p class="dlr-contact-meta" data-dlr="contact-meta"></p>
+                    <p class="dlr-contact-phone" data-dlr="contact-phone"></p>
+                    <div class="dlr-actions is-pair" data-dlr="contact-actions">
+                        <a class="dlr-btn dlr-btn-ghost" data-dlr="call-link" href="#">
+                            <i class="fa-solid fa-phone" aria-hidden="true"></i>
+                            <span data-dlr="call-label">Call</span>
+                        </a>
+                        <a class="dlr-btn dlr-btn-wa" data-dlr="wa-link" href="#" target="_blank" rel="noopener noreferrer">
+                            <i class="fa-brands fa-whatsapp" aria-hidden="true"></i>
+                            <span>WhatsApp</span>
+                        </a>
+                    </div>
+                </div>
+
+                <p class="dlr-note" data-dlr="no-phone-note" hidden>
+                    Please contact the lab or collection centre where your sample was taken to complete the payment.
+                </p>
+
+                <div class="dlr-actions">
+                    <button type="button" class="dlr-btn dlr-btn-primary" data-dlr="recheck">
+                        <i class="fa-solid fa-rotate" aria-hidden="true"></i>
+                        <span>I have paid, check again</span>
+                    </button>
+                </div>
+                <p class="dlr-status" data-dlr="recheck-status" role="status"></p>
+            </div>
+
+            <!-- Error -->
+            <div data-state="error" hidden>
+                <div class="dlr-icon is-error"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i></div>
+                <h1 class="dlr-title" data-dlr="error-title">Report unavailable</h1>
+                <p class="dlr-lead" data-dlr="error-text"></p>
+                <div class="dlr-actions">
+                    <button type="button" class="dlr-btn dlr-btn-ghost" data-dlr="retry">
+                        <i class="fa-solid fa-rotate" aria-hidden="true"></i>
+                        <span>Try again</span>
+                    </button>
+                </div>
+            </div>
+
+            <p class="dlr-ref" data-dlr="ref" hidden></p>
+        </section>
+
+        <p class="dlr-footer">Powered by LabFlow</p>
+    </main>
     <script src="downloadreport.js"></script>
 </body>
-
 
 </html>

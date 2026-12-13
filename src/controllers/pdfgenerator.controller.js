@@ -34,6 +34,30 @@ import {
     normalizeSignatureLayout,
 } from '../../public/js/signatureLayoutEngine.mjs';
 import { computeMethodInstrumentFontSizePx } from '../../public/js/panelMethodInstrument.mjs';
+import mongoose from 'mongoose';
+import { reports } from '../models/reportData.model.js';
+import { buildPaymentDuePayload, checkReportAccess } from '../utils/reportPaymentGate.js';
+
+/**
+ * Payment gate for the public PDF route. The tenant and booking always come
+ * from the stored report (or its saved print customization), never from the
+ * request body, so a caller cannot point the check at another booking.
+ */
+const checkPublicReportAccess = async (reportKey, customizationDoc) => {
+    const key = String(reportKey || '').trim();
+    let reportDoc = null;
+    if (mongoose.Types.ObjectId.isValid(key)) {
+        reportDoc = await reports.findById(key).select('bookingId tenantId createdBy').lean();
+    }
+    if (!reportDoc && key) {
+        reportDoc = await reports.findOne({ bookingId: key }).select('bookingId tenantId createdBy').lean();
+    }
+
+    const tenantId = reportDoc?.tenantId || customizationDoc?.tenantId;
+    const bookingId = reportDoc?.bookingId || customizationDoc?.bookingId;
+    if (!tenantId || !bookingId) return { locked: false, reason: 'no-booking' };
+    return checkReportAccess({ tenantId, bookingId, report: reportDoc });
+};
 
 // second try=====================================================================
 
@@ -1307,6 +1331,14 @@ const getpdfcontrolleruser = async (req, res) => {
     try {
         // Attempt to fetch data from the database
         const gettingcustomization = await customization.findOne({ reportId: effectiveReportId });
+
+        // Public route (QR code / WhatsApp link): no PDF while a due is pending.
+        const access = await checkPublicReportAccess(effectiveReportId, gettingcustomization);
+        res.set('Cache-Control', 'private, no-store');
+        if (access.locked) {
+            return res.status(402).json(buildPaymentDuePayload(access));
+        }
+
         const [tenantDefaultSettings, doctorsignDoc] = gettingcustomization?.tenantId
             ? await Promise.all([
                 defaultpdfsetting.findOne({ tenantId: gettingcustomization.tenantId }).lean(),

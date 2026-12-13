@@ -64,6 +64,7 @@ ledgerSchema.index({ type: 1, createdAt: -1 }); // Most important for revenue qu
 ledgerSchema.index({ type: 1, role: 1, createdAt: -1 }); // For role-based revenue analysis
 ledgerSchema.index({ userId: 1, type: 1, createdAt: -1 }); // For user-specific revenue
 ledgerSchema.index({ createdAt: -1, type: 1, amount: 1 }); // For time-based amount queries
+ledgerSchema.index({ userId: 1, createdAt: -1, _id: -1 }); // Account statement: period rows + balance before / after a date
 
 // Text index for searching descriptions (optional)
 ledgerSchema.index({ description: "text", remarks: "text" });
