@@ -3,398 +3,327 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Franchisee</title>
+    <title>Add Franchise</title>
     <link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css">
     <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
+        /* Namespaced under .afr-app: the portal shells keep a page's class
+           rules global, so generic names (.container, .card) would leak. */
+        .afr-app {
+            --afr-ink: #1f2937;
+            --afr-muted: #6b7280;
+            --afr-line: #e5e7eb;
+            --afr-blue: #2563eb;
+            --afr-red: #b91c1c;
+            max-width: 1100px;
+            margin: 20px auto 40px;
+            padding: 0 4px;
+            color: var(--afr-ink);
+            font-family: inherit;
+            font-size: 15px;
+            line-height: 1.45;
         }
 
-        body {
-            font-family: Arial, sans-serif;
-            background-color: #f5f5f5;
-            line-height: 1.6;
-        }
+        .afr-app *, .afr-app *::before, .afr-app *::after { box-sizing: border-box; }
 
-        .container {
-            width: 95%;
-            max-width: 1400px;
-            margin: 20px auto;
-            background-color: #fff;
-            padding: 20px;
-            border-radius: 8px;
-            box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
-        }
-
-        .header {
+        .afr-app .afr-head {
             display: flex;
             align-items: center;
-            margin-bottom: 20px;
-            flex-wrap: wrap;
-        }
-
-        .header i {
-            margin-right: 10px;
-            font-size: 20px;
-        }
-
-        .header h1 {
-            font-size: 24px;
-            margin: 0;
-        }
-
-        .breadcrumb {
-            font-size: 14px;
-            color: #888;
-            margin-left: 10px;
-        }
-
-        .breadcrumb a {
-            color: #888;
-            text-decoration: none;
-        }
-
-        .breadcrumb a:hover {
-            text-decoration: underline;
-        }
-
-        .form-section {
-            display: flex;
             justify-content: space-between;
-            gap: 20px;
             flex-wrap: wrap;
+            gap: 10px;
+            margin-bottom: 16px;
         }
 
-        .form-section .card {
-            flex: 1;
-            min-width: 280px;
-            background-color: #f9f9f9;
-            padding: 20px;
-            border-radius: 8px;
-            box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
-        }
-
-        .form-section .card h2 {
-            font-size: 18px;
-            margin-bottom: 20px;
-            color: #333;
-        }
-
-        .form-section .card input,
-        .form-section .card select {
-            width: 100%;
-            padding: 10px;
-            margin-bottom: 10px;
-            border: 1px solid #ccc;
-            border-radius: 4px;
-            font-size: 14px;
-            transition: border-color 0.3s ease;
-        }
-
-        .form-section .card input:focus,
-        .form-section .card select:focus {
-            outline: none;
-            border-color: #ff4d4d;
-        }
-
-        .form-section .card input[type="date"] {
-            padding: 8px;
-        }
-
-        .form-section .card .submit-btn {
-            width: 100%;
-            background-color: #ff4d4d;
-            color: #fff;
-            padding: 12px;
-            border: none;
-            border-radius: 4px;
-            cursor: pointer;
-            font-size: 16px;
-            font-weight: 600;
-            transition: background-color 0.3s ease;
-        }
-
-        .form-section .card .submit-btn:hover {
-            background-color: #e60000;
-        }
-
-        .form-section .card .icon-input {
+        .afr-app .afr-head h1 {
+            margin: 0;
+            font-size: 1.35rem;
+            font-weight: 700;
             display: flex;
             align-items: center;
-            margin-bottom: 10px;
+            gap: 10px;
+        }
+
+        .afr-app .afr-head h1 i { color: var(--afr-blue); }
+
+        .afr-app .afr-chain {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 6px;
+            font-size: 0.82rem;
+        }
+
+        .afr-app .afr-chain span {
+            padding: 3px 10px;
+            border-radius: 999px;
+            background: #f3f4f6;
+            color: var(--afr-muted);
+            font-weight: 600;
+        }
+
+        .afr-app .afr-chain span.afr-me { background: #dbeafe; color: #1e40af; }
+        .afr-app .afr-chain span.afr-new { background: #dcfce7; color: #166534; }
+        .afr-app .afr-chain i { color: #9ca3af; font-size: 0.7rem; }
+
+        .afr-app .afr-banner {
+            display: none;
+            border-radius: 10px;
+            padding: 12px 14px;
+            margin-bottom: 14px;
+            font-size: 0.92rem;
+        }
+
+        .afr-app .afr-banner.afr-show { display: block; }
+        .afr-app .afr-banner.afr-error { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+        .afr-app .afr-banner.afr-ok { background: #f0fdf4; color: #166534; border: 1px solid #bbf7d0; }
+        .afr-app .afr-banner.afr-info { background: #eff6ff; color: #1e3a8a; border: 1px solid #bfdbfe; }
+
+        .afr-app .afr-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 16px;
+        }
+
+        .afr-app .afr-card {
+            background: #fff;
+            border: 1px solid var(--afr-line);
+            border-radius: 12px;
+            padding: 18px;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+        }
+
+        .afr-app .afr-card h2 {
+            margin: 0 0 14px;
+            font-size: 1rem;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .afr-app .afr-card h2 i { color: var(--afr-blue); }
+
+        .afr-app .afr-field { margin-bottom: 12px; }
+
+        .afr-app .afr-field label {
+            display: block;
+            font-size: 0.8rem;
+            font-weight: 700;
+            color: #374151;
+            margin-bottom: 4px;
+        }
+
+        .afr-app .afr-field label b { color: var(--afr-red); }
+
+        .afr-app .afr-field input,
+        .afr-app .afr-field textarea {
+            width: 100%;
+            padding: 9px 12px;
+            border: 1px solid #d1d5db;
+            border-radius: 8px;
+            font-size: 0.95rem;
+            background: #fff;
+            color: var(--afr-ink);
+            outline: none;
+        }
+
+        .afr-app .afr-field textarea { min-height: 70px; resize: vertical; }
+
+        .afr-app .afr-field input:focus,
+        .afr-app .afr-field textarea:focus {
+            border-color: var(--afr-blue);
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+        }
+
+        .afr-app .afr-field.afr-invalid input { border-color: var(--afr-red); }
+
+        .afr-app .afr-error-text {
+            display: none;
+            color: var(--afr-red);
+            font-size: 0.78rem;
+            margin-top: 3px;
+        }
+
+        .afr-app .afr-field.afr-invalid .afr-error-text { display: block; }
+
+        .afr-app .afr-two {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+
+        .afr-app .afr-prefixed {
+            display: flex;
+            border: 1px solid #d1d5db;
+            border-radius: 8px;
+            overflow: hidden;
+            background: #fff;
+        }
+
+        .afr-app .afr-prefixed:focus-within {
+            border-color: var(--afr-blue);
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+        }
+
+        .afr-app .afr-field.afr-invalid .afr-prefixed { border-color: var(--afr-red); }
+
+        .afr-app .afr-prefix {
+            padding: 9px 10px;
+            background: #f3f4f6;
+            color: var(--afr-muted);
+            font-size: 0.88rem;
+            white-space: nowrap;
+            flex: 0 1 auto;
+            max-width: 65%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            border-right: 1px solid #e5e7eb;
+        }
+
+        .afr-app .afr-prefixed input {
+            border: none !important;
+            box-shadow: none !important;
+            border-radius: 0;
+            min-width: 0;
+            width: auto;
+            flex: 1 1 80px;
+        }
+
+        .afr-app .afr-preview {
+            margin-top: 5px;
+            font-size: 0.8rem;
+            color: var(--afr-muted);
+            word-break: break-all;
+        }
+
+        .afr-app .afr-preview b { color: var(--afr-ink); }
+
+        .afr-app .afr-password {
             position: relative;
         }
 
-        .form-section .card .icon-input i {
+        .afr-app .afr-password button {
             position: absolute;
-            left: 12px;
-            color: #888;
-            z-index: 1;
+            right: 6px;
+            top: 50%;
+            transform: translateY(-50%);
+            border: none;
+            background: transparent;
+            color: var(--afr-muted);
+            cursor: pointer;
+            padding: 4px 6px;
         }
 
-        .form-section .card .icon-input input[type="password"] {
-            padding-left: 40px;
-        }
-
-        .form-section .card .icon-input input[type="text"]:has(+ i),
-        .form-section .card .icon-input input:last-child:not(#username) {
-            padding-left: 40px;
-        }
-
-        #franchisee-username {
+        .afr-app .afr-actions {
             display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-top: 16px;
+        }
+
+        .afr-app .afr-btn {
+            display: inline-flex;
             align-items: center;
-            justify-content: center;
-            font-size: 14px;
-            color: #555;
-            width: 30%;
-            min-width: 80px;
-            border: 1px solid #ccc;
-            padding: 10px;
-            border-radius: 4px 0 0 4px;
-            background-color: #e9e9e9;
-            height: 40px;
-            text-align: center;
-            user-select: none;
-            cursor: not-allowed;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
+            gap: 8px;
+            padding: 10px 20px;
+            border-radius: 8px;
+            border: none;
+            font-size: 0.95rem;
+            font-weight: 600;
+            cursor: pointer;
+            background: var(--afr-blue);
+            color: #fff;
         }
 
-        #username {
-            width: 70%;
-            padding: 10px;
-            border: 1px solid #ccc;
-            border-radius: 0 4px 4px 0;
-            border-left: none;
-            height: 40px;
-            font-size: 14px;
-            color: #555;
-        }
+        .afr-app .afr-btn.afr-secondary { background: #e5e7eb; color: #374151; }
+        .afr-app .afr-btn:disabled { opacity: 0.6; cursor: not-allowed; }
 
-        .icon-input:has(#franchisee-username) {
-            margin-bottom: 10px;
-            display: flex;
-            align-items: stretch;
-        }
-
-        /* Tablet Responsive */
-        @media (max-width: 1024px) {
-            .container {
-                width: 95%;
-                padding: 15px;
-            }
-
-            .form-section .card {
-                min-width: 45%;
-            }
-
-            .header h1 {
-                font-size: 22px;
-            }
-        }
-
-        /* Mobile Responsive */
-        @media (max-width: 768px) {
-            .container {
-                width: 98%;
-                margin: 10px auto;
-                padding: 15px;
-            }
-
-            .header {
-                flex-direction: column;
-                align-items: flex-start;
-            }
-
-            .header h1 {
-                font-size: 20px;
-                margin-bottom: 5px;
-            }
-
-            .breadcrumb {
-                margin-left: 0;
-                margin-top: 5px;
-            }
-
-            .form-section {
-                flex-direction: column;
-            }
-
-            .form-section .card {
-                width: 100%;
-                min-width: 100%;
-                margin-bottom: 15px;
-            }
-
-            .form-section .card h2 {
-                font-size: 16px;
-            }
-
-            #franchisee-username {
-                width: 35%;
-                font-size: 12px;
-                padding: 8px;
-            }
-
-            #username {
-                width: 65%;
-                font-size: 14px;
-            }
-        }
-
-        /* Small Mobile */
-        @media (max-width: 480px) {
-            .container {
-                padding: 10px;
-                border-radius: 4px;
-            }
-
-            .header h1 {
-                font-size: 18px;
-            }
-
-            .breadcrumb {
-                font-size: 12px;
-            }
-
-            .form-section .card {
-                padding: 15px;
-            }
-
-            .form-section .card h2 {
-                font-size: 16px;
-                margin-bottom: 15px;
-            }
-
-            .form-section .card input,
-            .form-section .card select {
-                padding: 10px;
-                font-size: 14px;
-            }
-
-            .form-section .card .submit-btn {
-                padding: 12px;
-                font-size: 15px;
-            }
-
-            #franchisee-username {
-                width: 40%;
-                font-size: 11px;
-                padding: 8px 5px;
-            }
-
-            #username {
-                width: 60%;
-                padding: 8px;
-            }
-
-            .form-section .card .icon-input i {
-                left: 10px;
-                font-size: 14px;
-            }
-        }
-
-        /* Extra Small Mobile */
-        @media (max-width: 360px) {
-            .container {
-                width: 100%;
-                margin: 5px auto;
-                padding: 8px;
-            }
-
-            .header h1 {
-                font-size: 16px;
-            }
-
-            .form-section .card {
-                padding: 12px;
-            }
-
-            .form-section .card h2 {
-                font-size: 15px;
-            }
-
-            #franchisee-username {
-                width: 35%;
-                font-size: 10px;
-                padding: 8px 3px;
-            }
-
-            #username {
-                width: 65%;
-            }
-        }
-
-        /* Landscape Mobile */
-        @media (max-width: 768px) and (orientation: landscape) {
-            .form-section {
-                flex-direction: row;
-            }
-
-            .form-section .card {
-                width: 48%;
-                min-width: 48%;
-            }
+        @media (max-width: 560px) {
+            .afr-app .afr-two { grid-template-columns: 1fr; }
+            .afr-app .afr-actions .afr-btn { flex: 1 1 auto; justify-content: center; }
         }
     </style>
 </head>
 <body>
-    <div class="container">
-        <br><br>
-        <div class="header">
-            <i class="fas fa-home"></i>
-            <h1>Franchisee</h1>
-            <div class="breadcrumb">
-                <a href="#">Dashboard</a> &gt; <a href="#">Franchisee</a>
-            </div>
+    <div class="afr-app" id="afrApp">
+        <div class="afr-head">
+            <h1><i class="fas fa-user-plus"></i><span id="afrTitle">Add Franchise</span></h1>
+            <div class="afr-chain" id="afrChain"></div>
         </div>
-        <br><br>
-        <div class="form-section">
-            <div class="card">
-                <h2>Personal Details</h2>
-                <input type="text" id="firstname" placeholder="Fullname" required>
-                <input type="email" id="email" placeholder="Email ID" required>
-                <input type="text" id="phone" placeholder="Phone No" required>
+
+        <div class="afr-banner" id="afrBanner"></div>
+
+        <form id="afrForm" novalidate onsubmit="return false;">
+            <div class="afr-grid">
+                <div class="afr-card">
+                    <h2><i class="fas fa-id-card"></i>Personal details</h2>
+                    <div class="afr-field" data-field="fullName">
+                        <label for="firstname">Full name <b>*</b></label>
+                        <input type="text" id="firstname" maxlength="80" autocomplete="off" placeholder="Owner / centre name">
+                        <div class="afr-error-text">Enter the full name (at least 2 letters).</div>
+                    </div>
+                    <div class="afr-field" data-field="email">
+                        <label for="email">Email <b>*</b></label>
+                        <input type="email" id="email" maxlength="120" autocomplete="off" placeholder="name@example.com">
+                        <div class="afr-error-text">Enter a valid email address.</div>
+                    </div>
+                    <div class="afr-field" data-field="phoneNo">
+                        <label for="phone">Mobile number <b>*</b></label>
+                        <input type="tel" id="phone" maxlength="15" autocomplete="off" placeholder="10-digit mobile number">
+                        <div class="afr-error-text">Enter a valid mobile number (10 to 13 digits).</div>
+                    </div>
+                </div>
+
+                <div class="afr-card">
+                    <h2><i class="fas fa-key"></i>Login details</h2>
+                    <div class="afr-field" data-field="username">
+                        <label for="username">Username <b>*</b></label>
+                        <div class="afr-prefixed">
+                            <div class="afr-prefix" id="franchisee-username" title=""></div>
+                            <input type="text" id="username" maxlength="40" autocomplete="off" placeholder="/branch-name">
+                        </div>
+                        <div class="afr-preview" id="afrUsernamePreview"></div>
+                        <div class="afr-error-text">Use 2 to 40 letters, numbers or . _ - / (no spaces).</div>
+                    </div>
+                    <div class="afr-field" data-field="password">
+                        <label for="password">Password <b>*</b></label>
+                        <div class="afr-password">
+                            <input type="password" id="password" maxlength="64" autocomplete="new-password" placeholder="At least 6 characters">
+                            <button type="button" onclick="afrTogglePassword(this)" aria-label="Show password"><i class="fas fa-eye"></i></button>
+                        </div>
+                        <div class="afr-error-text">The password must have at least 6 characters.</div>
+                    </div>
+                    <div class="afr-field">
+                        <label for="submissionDate">Joining date</label>
+                        <input type="date" id="submissionDate" readonly>
+                    </div>
+                </div>
+
+                <div class="afr-card">
+                    <h2><i class="fas fa-map-marker-alt"></i>Area</h2>
+                    <div class="afr-two">
+                        <div class="afr-field"><label for="state">State</label><input type="text" id="state" maxlength="60"></div>
+                        <div class="afr-field"><label for="district">District</label><input type="text" id="district" maxlength="60"></div>
+                    </div>
+                    <div class="afr-two">
+                        <div class="afr-field"><label for="city">City</label><input type="text" id="city" maxlength="60"></div>
+                        <div class="afr-field"><label for="postOffice">Post office</label><input type="text" id="postOffice" maxlength="60"></div>
+                    </div>
+                    <div class="afr-field" data-field="pinCode">
+                        <label for="pincode">Pincode</label>
+                        <input type="text" id="pincode" maxlength="6" inputmode="numeric">
+                        <div class="afr-error-text">The pincode must have 6 digits.</div>
+                    </div>
+                    <div class="afr-field"><label for="address">Address</label><textarea id="address" maxlength="300"></textarea></div>
+                </div>
             </div>
-            <div class="card">
-                <h2>Area Information</h2>
-                <div class="icon-input">
-                    <div id="franchisee-username"></div><input type="text" id="username" placeholder="Username" required>
-                </div>
-                <div class="icon-input">
-                    <i class="fas fa-lock"></i>
-                    <input type="password" id="password" placeholder="Enter Password *" required>
-                </div>
-                <div class="icon-input">
-                    <input type="text" id="state" placeholder="Enter State *" required>
-                </div>
-                <div class="icon-input">
-                    <input type="text" id="city" placeholder="Enter City *" required>
-                </div>
-                <div class="icon-input">
-                    <input type="text" id="district" placeholder="Enter District *" required>
-                </div>
-                <div class="icon-input">
-                    <input type="text" id="postOffice" placeholder="Enter PostOffice *" required>
-                </div>
-                <div class="icon-input">
-                    <i class="fas fa-map-marker-alt"></i>
-                    <input type="text" id="pincode" placeholder="Enter Pincode" required>
-                </div>
-                <input type="text" id="address" placeholder="Enter Address" required>
+
+            <div class="afr-actions">
+                <button type="button" class="afr-btn afr-secondary" onclick="afrResetForm()"><i class="fas fa-rotate-left"></i>Clear</button>
+                <button type="button" class="afr-btn" id="submitBtn" onclick="afrSubmit()"><i class="fas fa-paper-plane"></i><span>Create</span></button>
             </div>
-            <div class="card">
-                <h2>Submission</h2>
-                <input type="date" id="submissionDate" value="2024-09-08" required>
-                <button class="submit-btn" id="submitBtn"><i class="fas fa-paper-plane"></i> Submit</button>
-            </div>
-        </div>
+        </form>
     </div>
-    
-    <script src="Add_franchisse.js"></script>
 </body>
 </html>

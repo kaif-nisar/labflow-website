@@ -810,18 +810,9 @@ img[src=""] {
     color: #fca5a5 !important;
 }
 
-/* Mobile-only groups & utility items hidden on desktop */
-#vk.lf-mobile-only-group,
-#subItem001.lf-mobile-only-sub,
+/* Mobile-only utility items (Theme / Videos / Help) hidden on desktop; shown <= 768px */
 .left-navbar .lf-mobile-utility-item {
     display: none;
-}
-
-@media (min-width: 1025px) {
-    #vk.lf-mobile-only-group,
-    #subItem001.lf-mobile-only-sub {
-        display: none !important;
-    }
 }
 
 .lf-sidebar-empty {
@@ -979,6 +970,10 @@ body.lf-sidebar-collapsed .lf-topbar-brand {
 .options-div {
     width: auto;
     max-width: 100%;
+    min-width: 0;
+    /* Hard guarantee: a pill can never paint outside the segmented bar, even for the
+       instant before admin.js (initTopbarFit) measures and sheds pills that don't fit. */
+    overflow: hidden;
     background: #f1f5f9;
     border: 1px solid #e2e8f0;
     border-radius: 10px;
@@ -987,6 +982,7 @@ body.lf-sidebar-collapsed .lf-topbar-brand {
 
 .options-div ul {
     display: flex;
+    flex-wrap: nowrap;
     align-items: center;
     gap: 3px;
     margin: 0;
@@ -999,6 +995,7 @@ body.lf-sidebar-collapsed .lf-topbar-brand {
     margin: 0;
     display: inline-flex;
     align-items: center;
+    flex-shrink: 0;
 }
 
 .lf-quick-pill {
@@ -2489,8 +2486,11 @@ body.lf-admin-body .spa-page-canvas #ai-copilot-app {
         font-size: 11.5px;
     }
 
+    /* The label must go too: these buttons become 34px icon squares below, whether the
+       sidebar is open or collapsed (the 1300px rule above only covers the open sidebar). */
     .nav-copilot-badge,
     .lf-cmd-trigger__kbd,
+    .lf-cmd-trigger__label,
     .lf-action-pill__text {
         display: none !important;
     }
@@ -2502,6 +2502,42 @@ body.lf-admin-body .spa-page-canvas #ai-copilot-app {
         padding: 0;
         justify-content: center;
     }
+}
+
+/* Content-Aware Topbar Fit (desktop, > 1024px).
+   The media queries above are only a first-paint baseline. admin.js (initTopbarFit) then
+   measures the REAL free space (any zoom level, OS text scaling, logo width, sidebar state)
+   and escalates these stages one at a time until the header fits:
+     lf-fit-1  -> drop keyboard hints + PRO badge
+     lf-fit-2  -> Quick Jump / Videos / Help become icon-only
+     lf-fit-3  -> quick pills become text-only and tighter
+     then      -> lowest-priority pills are hidden (still reachable from the sidebar & Ctrl+K)
+     lf-nav-empty -> whole pill bar hidden when not even one pill fits */
+.top-navbar.lf-fit-1 .lf-cmd-trigger__kbd,
+.top-navbar.lf-fit-1 .nav-copilot-badge,
+.top-navbar.lf-fit-2 .lf-cmd-trigger__label,
+.top-navbar.lf-fit-2 .lf-action-pill__text,
+.top-navbar.lf-fit-3 .lf-quick-pill i {
+    display: none !important;
+}
+
+.top-navbar.lf-fit-2 .lf-cmd-trigger,
+.top-navbar.lf-fit-2 .lf-action-pill,
+.top-navbar.lf-fit-2 .help-div {
+    width: 34px;
+    padding: 0;
+    justify-content: center;
+}
+
+.top-navbar.lf-fit-3 .lf-quick-pill,
+.top-navbar.lf-fit-3 .nav-copilot-btn {
+    padding: 0 8px;
+    font-size: 11.5px;
+}
+
+.top-navbar .options-div li.lf-pill-dropped,
+.top-navbar.lf-nav-empty .inner-nav {
+    display: none !important;
 }
 
 /* Tablet & Mobile Drawer Mode (<= 1024px) */
@@ -2561,10 +2597,6 @@ body.lf-admin-body .spa-page-canvas #ai-copilot-app {
 
     .inner-nav {
         display: none !important;
-    }
-
-    #vk.lf-mobile-only-group:not([data-permission-hidden="true"]) {
-        display: flex;
     }
 
     .left-navbar {

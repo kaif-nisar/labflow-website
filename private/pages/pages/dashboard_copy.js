@@ -4,28 +4,27 @@
 async function dashboard() {
     try {
 
-        // ✅ Safe access with optional chaining
-        const adminDetails = user?.tenantId?.adminDetails;
-        console.log("user:", adminDetails.userId);
-        if (!adminDetails) {
-            console.error('Admin details not found in user data');
-            return;
-        }
+        const escapeHtml = (value) => String(value == null ? '' : value)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
-        // Update admin username
+        // The lab's contact (help desk). Missing details must not stop the
+        // rest of the dashboard from loading.
+        const adminDetails = user?.tenantId?.adminDetails || {};
+        const labAdmin = (adminDetails.userId && typeof adminDetails.userId === 'object') ? adminDetails.userId : {};
+
         const adminUsernameEl = document.getElementById('admin-username');
         if (adminUsernameEl) {
-            adminUsernameEl.innerText = adminDetails.userId.fullName || adminDetails.username || 'Admin';
+            adminUsernameEl.innerText = labAdmin.fullName || adminDetails.username || user?.tenantId?.name || 'Admin';
         }
 
-        // Update helpdesk list
         const helpdeskListEl = document.getElementById('helpdesk-list');
         if (helpdeskListEl) {
             helpdeskListEl.innerHTML = `
                 <li>
-                    <span>${adminDetails.userId.city}</span>
+                    <span>${escapeHtml(labAdmin.city || user?.tenantId?.name || '')}</span>
                     <button class="support-number">
-                        ${adminDetails.userId.phoneNo || adminDetails.email || 'N/A'}
+                        ${escapeHtml(labAdmin.phoneNo || labAdmin.email || adminDetails.email || 'N/A')}
                     </button>
                 </li>
             `;
@@ -64,9 +63,9 @@ async function dashboard() {
             usernoti.innerHTML = `
                 <div class="modal-content_one">
                     <h3>User Details</h3>
-                    <p class="Name"><strong>Name: ${userdetails.fullName || 'N/A'}</strong></p>
-                    <p class="email"><strong>Email: ${userdetails.email || 'N/A'}</strong></p>
-                    <p class="role"><strong>Role: ${userdetails.role || 'N/A'}</strong></p>
+                    <p class="Name"><strong>Name: ${escapeHtml(userdetails.fullName || 'N/A')}</strong></p>
+                    <p class="email"><strong>Email: ${escapeHtml(userdetails.email || 'N/A')}</strong></p>
+                    <p class="role"><strong>Role: ${escapeHtml(userdetails.role || 'N/A')}</strong></p>
                 </div>
             `;
         }
@@ -164,10 +163,16 @@ async function dashboard() {
                 }
 
                 const data = await response.json();
-                const walletAmount = Math.round(data.wallet || 0);
+                const walletAmount = Number(data.wallet || 0);
                 const balanceEl = document.getElementById('Balance');
                 if (balanceEl) {
-                    balanceEl.innerText = '₹' + walletAmount.toLocaleString('en-IN');
+                    // Negative = the account is using its overdraft.
+                    balanceEl.innerText = (walletAmount < 0 ? '-₹' : '₹') + Math.abs(walletAmount)
+                        .toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                    balanceEl.style.color = walletAmount < 0 ? '#b91c1c' : '';
+                    balanceEl.title = data.overdraftAllowed
+                        ? 'Overdraft limit: ₹' + Number(data.overdraftLimit || 0).toLocaleString('en-IN')
+                        : '';
                 }
             } catch (error) {
                 console.error('Wallet fetch error:', error);
@@ -184,17 +189,25 @@ async function dashboard() {
                 bookings = [];
             }
 
-            const pendingCount = bookings.filter(b => b.status === "pending").length;
-            const onHoldCount = bookings.filter(b => b.status === "On Hold").length;
-            const completedCount = bookings.filter(b => b.status === "completed").length;
+            // Pending = every booking whose report is not ready yet (sample
+            // not received, in testing, partly done, on hold); cancelled
+            // bookings count nowhere.
+            const statusOf = (b) => String(b.status || '').trim().toLowerCase();
+            const isCancelled = (b) => ['cancelled', 'canceled'].includes(statusOf(b));
+            const completedCount = bookings.filter(b => statusOf(b) === 'completed').length;
+            const pendingCount = bookings.filter(b => !isCancelled(b) && statusOf(b) !== 'completed').length;
 
             const pendingEl = document.querySelector(".pending");
             const completeEl = document.querySelector(".complete");
 
-            if (pendingEl) pendingEl.innerText = onHoldCount || 0;
-            if (completeEl) completeEl.innerText = completedCount || 0;
+            if (pendingEl) pendingEl.innerText = pendingCount;
+            if (completeEl) completeEl.innerText = completedCount;
 
-            updateBookingsTable(bookings);
+            // The table lists today's bookings only (India time).
+            const istDay = (value) => new Date(new Date(value).getTime() + 330 * 60000).toISOString().slice(0, 10);
+            const today = istDay(Date.now());
+            const todays = bookings.filter(b => b.createdAt && istDay(b.createdAt) === today);
+            updateBookingsTable(todays);
         }
 
         function updateBookingsTable(bookings) {
@@ -220,7 +233,9 @@ async function dashboard() {
                 const statusColors = {
                     "On Hold": "orange",
                     "completed": "green",
-                    "pending": "blue"
+                    "pending": "blue",
+                    "Partially Completed": "#7c3aed",
+                    "cancelled": "#b91c1c"
                 };
                 const statusColor = statusColors[booking.status] || "black";
 
@@ -233,12 +248,12 @@ async function dashboard() {
                 });
 
                 row.innerHTML = `
-                    <td>${booking.bookingId || 'N/A'}</td>
-                    <td>${booking.patientName || 'N/A'}</td>
-                    <td>₹${(booking.total || 0).toLocaleString('en-IN')}</td>
+                    <td>${escapeHtml(booking.bookingId || 'N/A')}</td>
+                    <td>${escapeHtml(booking.patientName || 'N/A')}</td>
+                    <td>₹${Number(booking.total || 0).toLocaleString('en-IN')}</td>
                     <td>${formattedDate} ${formattedTime}</td>
                     <td style="color:${statusColor}; font-weight: bold;">
-                        ${booking.status || 'Unknown'}
+                        ${escapeHtml(booking.status || 'Unknown')}
                     </td>
                 `;
 

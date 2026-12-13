@@ -165,11 +165,26 @@ async function originalLedgerEntries(booking, session = null) {
     return entries.filter((entry) => !isLifecycleTxn(entry.transactionId));
 }
 
-/** Wallet bookings are the ones made by franchisee-side users (they paid from a wallet). */
+/**
+ * Wallet bookings are the ones paid from the booker's wallet: a franchise-side
+ * booker AND a booking debit recorded on that booker. A lab booking placed on
+ * behalf of a franchise records its debit on the lab account and never moved
+ * a wallet, so cancelling it must not move wallets either.
+ */
 async function isWalletBooking(booking, session = null) {
     if (!booking.createdBy) return false;
     const booker = await withSession(User.findById(booking.createdBy).select("role"), session).lean();
-    return Boolean(booker && booker.role !== "admin");
+    if (!booker || booker.role === "admin") return false;
+    const bookerDebit = await withSession(
+        Ledger.findOne({
+            caseId: booking._id,
+            userId: booking.createdBy,
+            type: "debit",
+            transactionId: { $not: /^#(CNL|RST)/ },
+        }).select("_id"),
+        session
+    ).lean();
+    return Boolean(bookerDebit);
 }
 
 /**

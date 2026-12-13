@@ -117,8 +117,7 @@ import {
   moneyDebitFromSuperFranchisee,
   moneyDebitFromFranchisee,
   moneyDebitFromSubFranchisee,
-  getFilteredTransactionHistory,
-  verifyPin,
+  moneyTransferToMyFranchisee,
   superFranchiseeUpdate,
   deleteAdminAndTenant,
   addBookingWalletAmount,
@@ -160,9 +159,12 @@ import {
   accountSummary,
   getLedgerEntries,
   assignSingleTestPrice,
+  getFranchisePricingSheet,
   getBusinessAnalytics,
 } from "../controllers/commission.controller.js";
 import { getStatementAccounts, getLedgerStatement } from "../controllers/ledgerStatement.controller.js";
+import { getCreditHistory } from "../controllers/creditHistory.controller.js";
+import { getTransferAccounts, postWalletTransfer, postLabTopUp, getRecentTransfers } from "../controllers/walletTransfer.controller.js";
 import {
   barcodegeneratecontroller,
   getBarcodeSettingsController,
@@ -519,7 +521,7 @@ router.post("/set-overdraft", verifyJWT, authorizeRoles(["admin", "franchisee","
 // router.route("/superFranchisee-update").put(sfUpdate)
 
 // // update password
-router.route("/change-password").put(updatePassword)
+router.route("/change-password").put(verifyJWT, updatePassword)
 //subFranchisee log in
 // router.route("/subFranchisee-logIn").post( subFranchiseeLogIn)
 //subFranchisee log out
@@ -527,6 +529,13 @@ router.route("/change-password").put(updatePassword)
 // router.route("/subFranchisee-logOut").post(subFranchiseeLogOut)
 
 // wallet system routes
+// Wallet Transfer page (admin Assign Credit): one account picker, send / take back, lab top-up.
+// The paying side is always the signed-in account; the server checks the network.
+const walletRoles = authorizeRoles(["admin", "superFranchisee", "franchisee", "staff"]);
+router.route("/wallet-transfer/accounts").get(verifyJWT, walletRoles, checkStaffPermission("canManagePayments"), getTransferAccounts)
+router.route("/wallet-transfer/recent").get(verifyJWT, walletRoles, checkStaffPermission("canManagePayments"), getRecentTransfers)
+router.route("/wallet-transfer/top-up").post(verifyJWT, authorizeRoles(["admin", "staff"]), checkStaffPermission("canManagePayments"), postLabTopUp)
+router.route("/wallet-transfer").post(verifyJWT, walletRoles, checkStaffPermission("canManagePayments"), postWalletTransfer)
 // admin can send
 router.route("/admin-send-to-super").post(verifyJWT,authorizeRoles(["admin", "franchisee","superFranchisee","staff"]),checkStaffPermission("canManagePayments"), moneySendToSuperFranchisee)
 router.route("/admin-send-to-franchisee").post(verifyJWT, authorizeRoles(["admin", "franchisee","superFranchisee","staff"]),checkStaffPermission("canManagePayments"), moneySendToFranchisee)
@@ -538,7 +547,7 @@ router.route("/admin-debit-from-franchisee").post(verifyJWT, authorizeRoles(["ad
 router.route("/admin-debit-from-sub-franchisee").post(verifyJWT, authorizeRoles(["admin", "franchisee","superFranchisee","staff"]),checkStaffPermission("canManagePayments"), moneyDebitFromSubFranchisee)
 
 // one to one conection
-router.route("/super-send-to-franchisee").post(verifyJWT, authorizeRoles(["admin", "franchisee","superFranchisee","staff"]),checkStaffPermission("canManagePayments"), moneySendToFranchisee)
+router.route("/super-send-to-franchisee").post(verifyJWT, authorizeRoles(["admin", "franchisee","superFranchisee","staff"]),checkStaffPermission("canManagePayments"), moneyTransferToMyFranchisee)
 router.route("/franchisee-send-to-sub-franchisee").post(verifyJWT, authorizeRoles(["admin", "franchisee","superFranchisee","staff"]),checkStaffPermission("canManagePayments"), moneySendToSubFranchisee)
 //franchisee send money to subFranchisee
 
@@ -554,12 +563,15 @@ router.route("/get-all-packages").post(verifyJWT, getAssignedPackages);
 // //assing test price
 router.route("/assign-prices").put(verifyJWT, checkStaffPermission("canManageUsers"), assignTestPrice);
 
+// Assign Pricing page: one franchise account's whole price sheet in one request
+router.route("/franchise-pricing").get(verifyJWT, authorizeRoles(["admin", "superFranchisee", "franchisee", "subFranchisee", "staff"]), checkStaffPermission("canManageUsers"), getFranchisePricingSheet);
+
 // router.route('/franchisee-send-to-sub').post(sendMoneyToSubFranchisee)
 router.route("/get-model").get(verifySuperAdmin);
 // fetch wallet amount
 router.route("/wallet-amount/:userId").get(verifyJWT, amountUpdate);
-// fetch transaction History
-router.route("/transaction-history").get(verifyJWT, checkStaffPermission("canManagePayments"), getFilteredTransactionHistory);
+// Credit History page: wallet transfers of the signed-in account or one of its network
+router.route("/transaction-history").get(verifyJWT, checkStaffPermission("canManagePayments"), getCreditHistory);
 // All get request here for fetch  data from database
 
 // admin amount assign to super franchisee
@@ -617,7 +629,6 @@ router.route("/ledger-statement/accounts").get(verifyJWT, checkStaffPermission('
 router.route("/ledger-statement").get(verifyJWT, checkStaffPermission('canManagePayments'), getLedgerStatement);
 router.route("/bookings-search").get(verifyJWT, searchit)
 router.route("/assign-single-test-price").post(verifyJWT, checkStaffPermission('canManageTest'), assignSingleTestPrice)
-router.route("/verify-pin").post(verifyJWT, checkStaffPermission('canManagePayments'), verifyPin)
 router.route("/get-booking-all").get(verifyJWT, getAllBookingsController);
 router.route("/get-booking-for-dashboard").get(verifyJWT, getDashboardDataController);
 router.route("/get-franchisee-all").get(verifyJWT, checkStaffPermission('canManageUsers'), fetchAllFranchisee)

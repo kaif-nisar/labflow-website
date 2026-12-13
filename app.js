@@ -27,6 +27,7 @@ import {
     isTokenValidationError
 } from "./middlewares/auth.middleware.js";
 import { initializeSchedulers } from "./src/utils/subscriptionScheduler.js";
+import { toSafeSessionUser } from "./src/utils/sessionPayload.js";
 
 
 const app = express();
@@ -646,7 +647,7 @@ app.get('/security/info', (req, res) => {
 
 // Verify token route
 app.get('/api/verify-token', verifyJWT, (req, res) => {
-    res.json({ isAuthorized: true, user: req.user });
+    res.json({ isAuthorized: true, user: toSafeSessionUser(req.user) });
 });
 
 const SESSION_LOOKUP_TIMEOUT_MS = Number.parseInt(process.env.SESSION_LOOKUP_TIMEOUT_MS || "15000", 10);
@@ -704,7 +705,9 @@ app.get('/api/session', async (req, res) => {
             portalRole: session.portalRole,
             redirectTo: session.redirectTo,
             accessToken: session?.tokens?.accessToken || req.cookies?.accessToken || null,
-            user: session.user || null,
+            // never send token hashes, device records or the parent's /
+            // lab admin's wallet and bank details to the browser
+            user: session.user ? toSafeSessionUser(session.user) : null,
             superAdmin: session.superAdmin || null
         });
     } catch (error) {

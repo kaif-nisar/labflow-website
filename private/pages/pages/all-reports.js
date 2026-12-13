@@ -1,3 +1,18 @@
+// Escape text for HTML and show who booked (network view). Declared with
+// "function" so the shell can run this file again on every visit.
+function lfListEscape(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+function lfBookedBy(booking) {
+  const owner = booking && booking.createdBy;
+  if (!owner || typeof owner !== 'object') return '';
+  const me = typeof userId !== 'undefined' ? String(userId) : '';
+  if (String(owner._id || '') === me) return '';
+  return '<div style="font-size:11px;color:#6b7280">by ' + lfListEscape(owner.fullName || owner.username || '') + '</div>';
+}
+
 (function hort() {
     let bookings = [];
     let allRows = [];
@@ -65,7 +80,7 @@
                 row.innerHTML = `
                     <td class="p-2 border"><input type="checkbox" class="report-checkbox"></td>
                     <td class="p-2 border"><a href="#" class="text-blue-500 hover:underline" title="click to download report">${booking.bookingId}</a></td>
-                    <td class="p-2 border">${booking.patientName}</td>
+                    <td class="p-2 border">${lfListEscape(booking.patientName)}${lfBookedBy(booking)}</td>
                     <td class="p-2 border">${sampleId || 'N/A'}</td>
                     <td class="p-2 border">${booking.doctorName || 'N/A'}</td>
                     <td class="p-2 border">${tests}</td>   
@@ -125,6 +140,12 @@
             }
             
             // ✅ Populate dropdown
+            // "Whole network": every account below me (the server checks it).
+            const networkOption = document.createElement('option');
+            networkOption.setAttribute('data-id', 'network');
+            networkOption.innerText = '-- My whole network --';
+            subFranchiseeSelect.appendChild(networkOption);
+
             subFranchisees.forEach(subfran => {
                 const testElement = document.createElement('option');
                 testElement.classList.add('subFranchisee-option');
@@ -144,13 +165,13 @@
     function getLast24HoursDate() {
         const now = new Date();
         const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-        return yesterday.toISOString().split('T')[0];
+        return new Date(yesterday.getTime() - yesterday.getTimezoneOffset() * 60000).toISOString().split('T')[0];
     }
 
     // Get today's date
     function getTodayDate() {
         const today = new Date();
-        return today.toISOString().split('T')[0];
+        return new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().split('T')[0];
     }
 
     // Set default dates (last 24 hours)

@@ -113,7 +113,7 @@
         <div class="content">
             <div class="card">
                 <h2>My Franchisee Details</h2>
-                <p>No Details Found</p>
+                <div id="acDetails"><p>Select a franchise to see its wallet.</p></div>
             </div>
             <div class="card">
                 <h2>Assign Franchisee Credits</h2>
@@ -128,7 +128,8 @@
                     <div class="input-group">
                         <i class="fas fa-exchange-alt"></i>
                         <select id="transaction-type">
-                            <option>Credit</option>
+                            <option value="Credit">Credit (send from my wallet)</option>
+                            <option value="Debit">Debit (take back to my wallet)</option>
                         </select>
                     </div>
                 </div>
@@ -136,7 +137,7 @@
                     <label for="credits">No of Credits *</label>
                     <div class="input-group">
                         <i class="fas fa-user"></i>
-                        <input type="number" id="credits">
+                        <input type="number" id="credits" min="1" step="0.01" placeholder="Amount in Rs.">
                     </div>
                 </div>
                 <div class="form-group">

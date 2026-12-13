@@ -1,94 +1,319 @@
-<html></html>
-<head>
-    <title>Bulk Pricing</title>
-    <link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css">
-    <style>
-        .container {
-            width: 100%;
-            max-width: 1200px;
-            margin: 0 auto;
-            padding: 20px;
-        }
-        .header {
-            background-color: #e3f2fd;
-            padding: 20px;
-            border-radius: 8px;
-            margin-bottom: 20px;
-        }
-        .header h1 {
-            margin: 0;
-            font-size: 24px;
-            color: #333;
-        }
-        .breadcrumb {
-            display: flex;
-            align-items: center;
-            font-size: 14px;
-            color: #666;
-            margin-top: 10px;
-        }
-        .breadcrumb i {
-            margin-right: 5px;
-        }
-        .breadcrumb a {
-            color: #666;
-            text-decoration: none;
-            margin-right: 5px;
-        }
-        .breadcrumb a:hover {
-            text-decoration: underline;
-        }
-        .breadcrumb span {
-            margin-right: 5px;
-        }
-        .search-bar {
-            display: flex;
-            align-items: center;
-            background-color: #fff;
-            padding: 10px;
-            border-radius: 8px;
-            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
-        }
-        .search-bar select {
-            flex: 1;
-            padding: 10px;
-            border: 1px solid #ccc;
-            border-radius: 4px;
-            font-size: 14px;
-            margin-right: 10px;
-        }
-        .search-bar button {
-            background-color: #ff4b5c;
-            color: #fff;
-            border: none;
-            padding: 10px 20px;
-            border-radius: 4px;
-            font-size: 14px;
-            cursor: pointer;
-        }
-        .search-bar button i {
-            margin-right: 5px;
-        }
-    </style>
-</head>
-<body>
-    <div class="container">
-        <div class="header">
-            <h1>Bulk Pricing</h1>
-            <div class="breadcrumb">
-                <i class="fas fa-home"></i>
-                <a href="#">Dashboard</a>
-                <span>&gt;</span>
-                <span>Pricing List</span>
+<style>
+    /* =====================================================================
+       ASSIGN PRICING: one page to price tests, panels and packages for a
+       franchise account. Every rule is namespaced under .ap-app because the
+       portal shells keep class selectors global. data-portal-ui="native"
+       keeps portal-ui.css from restyling the controls of this page.
+       ===================================================================== */
+    .ap-app {
+        --ap-bg: #ffffff;
+        --ap-soft: #f8fafc;
+        --ap-soft-2: #f1f5f9;
+        --ap-line: #e2e8f0;
+        --ap-line-2: #edf1f6;
+        --ap-input-line: #cbd5e1;
+        --ap-text: #0f172a;
+        --ap-text-2: #334155;
+        --ap-muted: #64748b;
+        --ap-faint: #94a3b8;
+        --ap-accent: #2563eb;
+        --ap-accent-hover: #1d4ed8;
+        --ap-accent-soft: #eff6ff;
+        --ap-ring: rgba(37, 99, 235, .16);
+        --ap-hover: #fafcff;
+        --ap-selected: #f3f7ff;
+        --ap-dirty: #fffbeb;
+        --ap-dirty-mark: #f59e0b;
+        --ap-ok: #047857;
+        --ap-warn: #b45309;
+        --ap-err: #dc2626;
+        --ap-err-soft: #fef2f2;
+        padding: 12px 16px 14px;
+        color: var(--ap-text);
+        font-size: 13px;
+        line-height: 1.4;
+        box-sizing: border-box;
+    }
+    .ap-app *, .ap-app *::before, .ap-app *::after { box-sizing: border-box; }
+    .ap-app [hidden] { display: none !important; }
+    .ap-app i { color: inherit; }
+    .ap-app input, .ap-app select, .ap-app button { font-family: inherit; font-size: 13px; margin: 0; letter-spacing: normal; }
+
+    /* header */
+    .ap-head { display: flex; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; margin-bottom: 10px; }
+    .ap-app .ap-title { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 750; line-height: 1.2; letter-spacing: -.01em; color: var(--ap-text); }
+    .ap-title i { color: var(--ap-accent); font-size: 15px; }
+    .ap-sub { margin: 0; color: var(--ap-muted); font-size: 12.5px; }
+    .ap-sub b { color: var(--ap-text-2); font-weight: 650; }
+
+    /* account row */
+    .ap-account { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+    .ap-picker { position: relative; flex: 1 1 300px; max-width: 440px; }
+    .ap-picker-icon { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--ap-faint); font-size: 13px; pointer-events: none; }
+    .ap-app .ap-picker-input { display: block; width: 100%; height: 34px; padding: 0 34px 0 32px; border: 1px solid var(--ap-input-line); border-radius: 8px; background: var(--ap-bg); color: var(--ap-text); font-weight: 600; box-shadow: none; text-overflow: ellipsis; }
+    .ap-app .ap-picker-input::placeholder { color: var(--ap-faint); font-weight: 500; }
+    .ap-app .ap-picker-input:focus { outline: none; border-color: var(--ap-accent); box-shadow: 0 0 0 3px var(--ap-ring); }
+    .ap-app .ap-picker-input:disabled { background: var(--ap-soft); cursor: progress; }
+    .ap-app .ap-picker-toggle { position: absolute; right: 3px; top: 3px; bottom: 3px; width: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ap-muted); cursor: pointer; font-size: 11px; }
+    .ap-app .ap-picker-toggle:hover { background: var(--ap-soft-2); }
+    .ap-app .ap-picker-list { position: absolute; z-index: 40; left: 0; right: 0; top: calc(100% + 4px); max-height: 320px; overflow: auto; margin: 0; padding: 4px; list-style: none; background: var(--ap-bg); border: 1px solid var(--ap-line); border-radius: 10px; box-shadow: 0 14px 34px rgba(15, 23, 42, .16); }
+    .ap-opt { display: flex; align-items: center; gap: 8px; padding: 6px 9px; border-radius: 7px; cursor: pointer; }
+    .ap-opt.is-active { background: var(--ap-accent-soft); }
+    .ap-opt-main { min-width: 0; flex: 1; }
+    .ap-opt-name { display: block; font-weight: 650; color: var(--ap-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ap-opt-meta { display: block; font-size: 11.5px; color: var(--ap-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ap-opt-check { color: var(--ap-accent); font-size: 12px; }
+    .ap-opt-empty { padding: 10px; color: var(--ap-muted); }
+
+    .ap-stats { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .ap-chip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 999px; background: var(--ap-soft-2); color: var(--ap-text-2); font-size: 12px; font-weight: 600; white-space: nowrap; }
+    .ap-chip b { font-weight: 750; font-variant-numeric: tabular-nums; }
+    .ap-chip--role { background: #eef2ff; color: #3730a3; }
+    .ap-chip--ok { background: #ecfdf5; color: var(--ap-ok); }
+    .ap-chip--warn { background: #fff7ed; color: #c2410c; }
+
+    /* buttons */
+    .ap-app .ap-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px; border: 1px solid var(--ap-input-line); border-radius: 8px; background: var(--ap-bg); color: var(--ap-text-2); font-weight: 650; line-height: 1; white-space: nowrap; cursor: pointer; box-shadow: none; text-transform: none; transform: none; transition: background-color .12s, border-color .12s; }
+    .ap-app .ap-btn:hover:not(:disabled) { background: var(--ap-soft-2); }
+    .ap-app .ap-btn:focus { outline: none; }
+    .ap-app .ap-btn:focus-visible { outline: 2px solid var(--ap-accent); outline-offset: 2px; }
+    .ap-app .ap-btn:disabled { opacity: .5; cursor: not-allowed; }
+    .ap-app .ap-btn--primary { background: var(--ap-accent); border-color: var(--ap-accent); color: #ffffff; }
+    .ap-app .ap-btn--primary:hover:not(:disabled) { background: var(--ap-accent-hover); }
+    .ap-app .ap-btn--icon { width: 32px; padding: 0; }
+    .ap-account .ap-btn--icon { margin-left: auto; }
+
+    /* card: toolbar + grid + footer */
+    .ap-card { border: 1px solid var(--ap-line); border-radius: 10px; background: var(--ap-bg); overflow: hidden; }
+    .ap-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px; border-bottom: 1px solid var(--ap-line); }
+    .ap-search { position: relative; flex: 1 1 190px; max-width: 280px; }
+    .ap-search i { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--ap-faint); font-size: 12px; pointer-events: none; }
+    .ap-app .ap-search input { display: block; width: 100%; height: 32px; padding: 0 10px 0 29px; border: 1px solid var(--ap-input-line); border-radius: 8px; background: var(--ap-bg); color: var(--ap-text); box-shadow: none; }
+    .ap-app .ap-search input:focus, .ap-app .ap-select:focus { outline: none; border-color: var(--ap-accent); box-shadow: 0 0 0 3px var(--ap-ring); }
+    .ap-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--ap-soft-2); }
+    .ap-app .ap-seg button { height: 28px; padding: 0 9px; border: 0; border-radius: 6px; background: transparent; color: var(--ap-muted); font-weight: 600; white-space: nowrap; cursor: pointer; box-shadow: none; }
+    .ap-app .ap-seg button:focus { outline: none; }
+    .ap-app .ap-seg button:focus-visible { outline: 2px solid var(--ap-accent); outline-offset: 1px; }
+    .ap-seg button span { margin-left: 3px; color: var(--ap-faint); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+    .ap-app .ap-seg button.is-active { background: var(--ap-bg); color: var(--ap-text); box-shadow: 0 1px 2px rgba(15, 23, 42, .14); }
+    .ap-app .ap-select { height: 32px; padding: 0 8px; border: 1px solid var(--ap-input-line); border-radius: 8px; background: var(--ap-bg); color: var(--ap-text); box-shadow: none; cursor: pointer; }
+    .ap-bulk { display: flex; align-items: center; gap: 6px; margin-left: auto; padding-left: 10px; border-left: 1px solid var(--ap-line); }
+    .ap-app .ap-bulk label { margin: 0; color: var(--ap-text-2); font-size: 12.5px; font-weight: 650; white-space: nowrap; }
+
+    /* % and ₹ boxes */
+    .ap-pct, .ap-rate { display: inline-flex; align-items: stretch; height: 28px; border: 1px solid var(--ap-input-line); border-radius: 6px; background: var(--ap-bg); overflow: hidden; vertical-align: middle; }
+    .ap-bulk .ap-pct { height: 32px; border-radius: 8px; }
+    .ap-app .ap-pct input, .ap-app .ap-rate input { width: 54px; height: 100%; min-width: 0; padding: 0 6px; border: 0; border-radius: 0; outline: 0; background: transparent; color: var(--ap-text); text-align: right; font-variant-numeric: tabular-nums; box-shadow: none; }
+    .ap-app .ap-rate input { width: 74px; }
+    .ap-app .ap-pct input::placeholder, .ap-app .ap-rate input::placeholder { color: var(--ap-faint); }
+    .ap-pct > span, .ap-rate > span { display: flex; align-items: center; padding: 0 6px; background: var(--ap-soft); color: var(--ap-muted); font-size: 12px; }
+    .ap-pct > span { border-left: 1px solid var(--ap-line-2); }
+    .ap-rate > span { border-right: 1px solid var(--ap-line-2); }
+    .ap-pct:focus-within, .ap-rate:focus-within { border-color: var(--ap-accent); box-shadow: 0 0 0 3px var(--ap-ring); }
+    .ap-pct.is-off { background: var(--ap-soft); border-style: dashed; }
+    .ap-app .ap-pct.is-off input { cursor: not-allowed; }
+    .ap-pct.is-bad, .ap-rate.is-bad { border-color: var(--ap-err); background: var(--ap-err-soft); }
+    .ap-pct.is-reject, .ap-rate.is-reject { animation: ap-reject .28s; }
+    @keyframes ap-reject { 0%, 100% { transform: none; } 30% { transform: translateX(-3px); } 70% { transform: translateX(3px); } }
+
+    /* grid */
+    .ap-grid { position: relative; overflow: auto; max-height: max(300px, calc(100vh - 292px)); scroll-padding-top: 34px; }
+    .ap-app.is-saving .ap-grid { opacity: .6; pointer-events: none; }
+    .ap-app .ap-table { width: 100%; min-width: 840px; margin: 0; border: 0; border-collapse: separate; border-spacing: 0; table-layout: fixed; background: transparent; }
+    .ap-app .ap-table.is-franchise { min-width: 930px; }
+    .ap-app .ap-table th { position: sticky; top: 0; z-index: 2; padding: 7px 10px; border: 0; border-bottom: 1px solid var(--ap-line); background: var(--ap-soft); color: var(--ap-muted); font-size: 10.5px; font-weight: 700; line-height: 1.3; text-align: left; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: none; }
+    .ap-app .ap-table td { height: 38px; padding: 4px 10px; border: 0; border-bottom: 1px solid var(--ap-line-2); background: var(--ap-bg); color: var(--ap-text); font-size: 13px; font-weight: 400; text-align: left; vertical-align: middle; }
+    .ap-app .ap-table .ap-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .ap-app .ap-table .ap-c-check { width: 38px; padding-right: 0; text-align: center; }
+    .ap-app .ap-table .ap-c-act { width: 64px; padding-left: 4px; text-align: right; }
+    .ap-app .ap-table th[data-sort] { cursor: pointer; }
+    .ap-app .ap-table th[data-sort]:hover { color: var(--ap-text); }
+    .ap-app .ap-table th .ap-sort { margin-left: 4px; font-size: 9px; opacity: .35; }
+    .ap-app .ap-table th.is-sorted { color: var(--ap-text); }
+    .ap-app .ap-table th.is-sorted .ap-sort { opacity: 1; color: var(--ap-accent); }
+    .ap-app .ap-table th abbr { text-decoration: none; cursor: help; border-bottom: 1px dotted var(--ap-faint); }
+    .ap-app .ap-table input[type="checkbox"] { width: 15px; height: 15px; margin: 0; vertical-align: middle; accent-color: var(--ap-accent); cursor: pointer; }
+    .ap-app .ap-table tbody tr:hover td { background: var(--ap-hover); }
+    .ap-app .ap-table tbody tr.is-selected td { background: var(--ap-selected); }
+    .ap-app .ap-table tbody tr.is-dirty td { background: var(--ap-dirty); }
+    .ap-app .ap-table tbody tr.is-dirty td:first-child { box-shadow: inset 3px 0 0 var(--ap-dirty-mark); }
+    .ap-app .ap-table tbody tr.is-bad td:first-child { box-shadow: inset 3px 0 0 var(--ap-err); }
+    .ap-app .ap-table:not(.is-franchise) .ap-own { display: none; }
+
+    .ap-item { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .ap-type { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 18px; border-radius: 5px; font-size: 9.5px; font-weight: 750; letter-spacing: .03em; text-transform: uppercase; }
+    .ap-type--test { background: #eff6ff; color: #1d4ed8; }
+    .ap-type--panel { background: #f5f3ff; color: #6d28d9; }
+    .ap-type--package { background: #fff7ed; color: #c2410c; }
+    .ap-item-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+    .ap-item-meta { flex: 0 0 auto; color: var(--ap-faint); font-size: 11.5px; white-space: nowrap; }
+    .ap-dim { color: var(--ap-faint); }
+    .ap-earn { color: var(--ap-ok); font-weight: 650; }
+    .ap-earn.is-neg { color: var(--ap-err); }
+    .ap-keep { color: var(--ap-text-2); font-weight: 650; }
+    .ap-act { display: inline-flex; align-items: center; justify-content: flex-end; gap: 2px; }
+    .ap-app .ap-icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ap-muted); cursor: pointer; box-shadow: none; }
+    .ap-app .ap-icon-btn:hover { background: var(--ap-soft-2); color: var(--ap-text); }
+    .ap-app .ap-icon-btn:focus { outline: none; }
+    .ap-app .ap-icon-btn:focus-visible { outline: 2px solid var(--ap-accent); }
+    .ap-flag { display: inline-flex; width: 22px; justify-content: center; color: var(--ap-err); cursor: help; }
+    .ap-flag--warn { color: #d97706; }
+
+    .ap-state { padding: 38px 16px; text-align: center; color: var(--ap-muted); }
+    .ap-state i { display: block; margin-bottom: 8px; font-size: 22px; color: var(--ap-faint); }
+    .ap-state b { display: block; margin-bottom: 2px; color: var(--ap-text); font-size: 14px; }
+    .ap-state span { display: block; font-size: 12.5px; }
+    .ap-more { padding: 8px; text-align: center; }
+
+    /* footer */
+    .ap-foot { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; padding: 7px 10px; border-top: 1px solid var(--ap-line); background: var(--ap-soft); color: var(--ap-muted); font-size: 12.5px; }
+    .ap-foot-info { margin-right: auto; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .ap-foot-dirty { color: #92400e; font-weight: 650; }
+    .ap-foot-bad { color: var(--ap-err); font-weight: 650; }
+    .ap-app .ap-link { padding: 0; border: 0; background: none; color: var(--ap-accent); font-size: inherit; font-weight: 650; cursor: pointer; box-shadow: none; }
+    .ap-app .ap-link:hover { text-decoration: underline; }
+    .ap-kbd { padding: 1px 5px; border: 1px solid var(--ap-line); border-radius: 4px; background: var(--ap-bg); color: var(--ap-muted); font-size: 10.5px; font-weight: 600; }
+
+    /* floating hint + toast */
+    .ap-tip { position: fixed; z-index: 3000; padding: 4px 8px; border-radius: 6px; background: #0f172a; color: #ffffff; font-size: 11.5px; font-weight: 600; white-space: nowrap; pointer-events: none; box-shadow: 0 6px 18px rgba(15, 23, 42, .25); }
+    .ap-toast { position: fixed; z-index: 3000; left: 50%; bottom: 72px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; max-width: min(680px, calc(100vw - 24px)); padding: 9px 14px; border-radius: 10px; background: #0f172a; color: #f8fafc; font-size: 13px; box-shadow: 0 14px 34px rgba(15, 23, 42, .3); }
+    .ap-toast.is-error { background: #991b1b; }
+    .ap-app .ap-toast button { flex: 0 0 auto; padding: 0; border: 0; background: transparent; color: #93c5fd; font-weight: 700; cursor: pointer; box-shadow: none; }
+    .ap-toast.is-error button { color: #fecaca; }
+
+    /* dark theme */
+    html[data-theme="dark"] .ap-app {
+        --ap-bg: #0f172a;
+        --ap-soft: #111c2e;
+        --ap-soft-2: #1e293b;
+        --ap-line: #1e293b;
+        --ap-line-2: #172235;
+        --ap-input-line: #334155;
+        --ap-text: #e2e8f0;
+        --ap-text-2: #cbd5e1;
+        --ap-muted: #94a3b8;
+        --ap-faint: #64748b;
+        --ap-accent: #3b82f6;
+        --ap-accent-hover: #2563eb;
+        --ap-accent-soft: rgba(59, 130, 246, .16);
+        --ap-ring: rgba(59, 130, 246, .28);
+        --ap-hover: #131f33;
+        --ap-selected: #15233b;
+        --ap-dirty: rgba(245, 158, 11, .10);
+        --ap-ok: #34d399;
+        --ap-err: #f87171;
+        --ap-err-soft: rgba(248, 113, 113, .10);
+    }
+    html[data-theme="dark"] .ap-chip--role { background: rgba(99, 102, 241, .18); color: #c7d2fe; }
+    html[data-theme="dark"] .ap-chip--ok { background: rgba(16, 185, 129, .14); color: #6ee7b7; }
+    html[data-theme="dark"] .ap-chip--warn { background: rgba(249, 115, 22, .14); color: #fdba74; }
+    html[data-theme="dark"] .ap-type--test { background: rgba(59, 130, 246, .16); color: #93c5fd; }
+    html[data-theme="dark"] .ap-type--panel { background: rgba(139, 92, 246, .18); color: #c4b5fd; }
+    html[data-theme="dark"] .ap-type--package { background: rgba(249, 115, 22, .16); color: #fdba74; }
+    html[data-theme="dark"] .ap-foot-dirty { color: #fbbf24; }
+
+    @media (max-width: 760px) {
+        .ap-app { padding: 10px 8px 12px; }
+        .ap-picker { max-width: none; flex-basis: 100%; }
+        .ap-search { max-width: none; flex-basis: 100%; }
+        .ap-bulk { width: 100%; margin-left: 0; padding-left: 0; border-left: 0; }
+        .ap-bulk .ap-btn--primary { flex: 1; }
+        .ap-grid { max-height: none; }
+        .ap-item-meta { display: none; }
+        .ap-app .ap-table th { position: static; }
+    }
+</style>
+
+<div class="ap-app" id="apApp" data-portal-ui="native">
+    <header class="ap-head">
+        <h1 class="ap-title"><i class="fa-solid fa-tags"></i> Assign Pricing</h1>
+        <p class="ap-sub">Set what a franchise account pays per test, panel and package. <b>Commission</b> is the franchise's share of the billing price.</p>
+    </header>
+
+    <section class="ap-account">
+        <div class="ap-picker" data-ap="picker">
+            <i class="fa-solid fa-store ap-picker-icon" aria-hidden="true"></i>
+            <input type="text" class="ap-picker-input" data-ap="picker-input" placeholder="Loading franchise accounts…" autocomplete="off" spellcheck="false" role="combobox" aria-label="Franchise account" aria-expanded="false" aria-controls="apPickerList" aria-autocomplete="list" disabled>
+            <button type="button" class="ap-picker-toggle" data-ap="picker-toggle" tabindex="-1" aria-label="Show franchise accounts"><i class="fa-solid fa-chevron-down"></i></button>
+            <ul class="ap-picker-list" id="apPickerList" data-ap="picker-list" role="listbox" hidden></ul>
+        </div>
+        <div class="ap-stats" data-ap="stats" hidden></div>
+        <button type="button" class="ap-btn ap-btn--icon" data-ap="reload" title="Reload prices" aria-label="Reload prices" hidden><i class="fa-solid fa-rotate"></i></button>
+    </section>
+
+    <section class="ap-card">
+        <div class="ap-tools" data-ap="tools" hidden>
+            <div class="ap-search">
+                <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+                <input type="search" data-ap="search" placeholder="Search name, short name or code" autocomplete="off" spellcheck="false" aria-label="Search items">
+            </div>
+            <div class="ap-seg" data-ap="types" role="group" aria-label="Item type">
+                <button type="button" class="is-active" data-type="">All<span data-count="all">0</span></button>
+                <button type="button" data-type="test">Tests<span data-count="test">0</span></button>
+                <button type="button" data-type="panel">Panels<span data-count="panel">0</span></button>
+                <button type="button" data-type="package">Packages<span data-count="package">0</span></button>
+            </div>
+            <select class="ap-select" data-ap="status" aria-label="Filter by status">
+                <option value="">Any status</option>
+                <option value="priced">Priced</option>
+                <option value="unpriced">Not priced</option>
+                <option value="edited">Edited</option>
+                <option value="issues">Needs attention</option>
+            </select>
+            <div class="ap-bulk">
+                <label for="apBulkPct">Commission</label>
+                <span class="ap-pct"><input id="apBulkPct" data-ap="bulk-pct" inputmode="decimal" placeholder="0" autocomplete="off" aria-label="Commission percent for many items"><span>%</span></span>
+                <button type="button" class="ap-btn ap-btn--primary" data-ap="bulk-apply">Apply to all</button>
             </div>
         </div>
-        <div class="search-bar">
-            <select id="franchiseeSelect" class="franchiseeSelect">
-            </select>
-            <button id="searchBtn">
-                <i class="fas fa-search"></i> Search
-            </button>
+
+        <div class="ap-grid" data-ap="grid">
+            <table class="ap-table" data-ap="table" hidden>
+                <colgroup>
+                    <col style="width:38px">
+                    <col>
+                    <col style="width:96px">
+                    <col class="ap-own" style="width:96px">
+                    <col style="width:112px">
+                    <col style="width:122px">
+                    <col style="width:104px">
+                    <col style="width:96px">
+                    <col style="width:64px">
+                </colgroup>
+                <thead>
+                    <tr>
+                        <th class="ap-c-check"><input type="checkbox" data-ap="check-all" aria-label="Select all shown items"></th>
+                        <th data-sort="name">Item<i class="fa-solid fa-sort ap-sort"></i></th>
+                        <th class="ap-num" data-sort="billing"><abbr title="Price billed to the patient (catalog Billing / Net Price)">Billing</abbr><i class="fa-solid fa-sort ap-sort"></i></th>
+                        <th class="ap-num ap-own"><abbr title="What you pay for this item: the lowest rate you can give">Your cost</abbr></th>
+                        <th class="ap-num" data-sort="pct"><abbr title="The franchise's share of the billing price">Commission</abbr><i class="fa-solid fa-sort ap-sort"></i></th>
+                        <th class="ap-num" data-sort="rate"><abbr title="Franchise rate: what this franchise pays per booking of the item">Their rate</abbr><i class="fa-solid fa-sort ap-sort"></i></th>
+                        <th class="ap-num"><abbr title="What the franchise earns per booking: billing price minus its rate">They earn</abbr></th>
+                        <th class="ap-num"><abbr title="Franchise rate minus your cost" data-ap="keep-head">You get</abbr></th>
+                        <th class="ap-c-act"></th>
+                    </tr>
+                </thead>
+                <tbody data-ap="rows"></tbody>
+            </table>
+            <div class="ap-state" data-ap="state">
+                <i class="fa-solid fa-spinner fa-spin"></i>
+                <b>Loading franchise accounts…</b>
+            </div>
+            <div class="ap-more" data-ap="more" hidden><button type="button" class="ap-btn" data-ap="more-btn">Show more</button></div>
         </div>
-    </div>
-</body>
-</html>
+
+        <div class="ap-foot" data-ap="foot" hidden>
+            <div class="ap-foot-info">
+                <span data-ap="shown">0 items</span>
+                <span data-ap="selection" hidden><b data-ap="selected-count">0</b> selected · <button type="button" class="ap-link" data-ap="clear-selection">Clear</button></span>
+                <span class="ap-foot-bad" data-ap="bad" hidden></span>
+            </div>
+            <span class="ap-foot-dirty" data-ap="dirty">No unsaved changes</span>
+            <button type="button" class="ap-btn" data-ap="discard" disabled>Discard</button>
+            <button type="button" class="ap-btn ap-btn--primary" data-ap="save" disabled title="Save changes (Ctrl+S)"><i class="fa-solid fa-floppy-disk"></i> Save changes</button>
+        </div>
+    </section>
+
+    <div class="ap-tip" data-ap="tip" hidden></div>
+    <div class="ap-toast" data-ap="toast" role="status" aria-live="polite" hidden><span data-ap="toast-text"></span><button type="button" data-ap="toast-action" hidden></button></div>
+</div>

@@ -1,16 +1,31 @@
+// Escape text for HTML and show who booked (network view). Declared with
+// "function" so the shell can run this file again on every visit.
+function lfListEscape(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+function lfBookedBy(booking) {
+  const owner = booking && booking.createdBy;
+  if (!owner || typeof owner !== 'object') return '';
+  const me = typeof userId !== 'undefined' ? String(userId) : '';
+  if (String(owner._id || '') === me) return '';
+  return '<div style="font-size:11px;color:#6b7280">by ' + lfListEscape(owner.fullName || owner.username || '') + '</div>';
+}
+
     // ============= Utility Functions =============
     
     // Get date 24 hours ago
     function getLast24HoursDate() {
       const now = new Date();
       const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-      return yesterday.toISOString().split('T')[0];
+      return new Date(yesterday.getTime() - yesterday.getTimezoneOffset() * 60000).toISOString().split('T')[0];
     }
 
     // Get today's date
     function getTodayDate() {
       const today = new Date();
-      return today.toISOString().split('T')[0];
+      return new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().split('T')[0];
     }
 
     // Set default dates (last 24 hours)
@@ -137,7 +152,7 @@
                 ${booking.bookingId}
               </a>
             </td>
-            <td class="p-3 border">${booking.patientName}</td>
+            <td class="p-3 border">${lfListEscape(booking.patientName)}${lfBookedBy(booking)}</td>
             <td class="p-3 border">${booking.gender} (${booking.year})</td>
             <td class="p-3 border text-sm">${tests}</td>
             <td class="p-3 border font-mono text-sm">${sampleId || 'N/A'}</td>

@@ -114,6 +114,8 @@
   function wrapTable(table) {
     if (!(table instanceof HTMLTableElement)) return;
     if (table.closest(".portal-table-scroll")) return;
+    // Self-styled pages (e.g. New Booking) own their table chrome; see portal-ui.css opt-out.
+    if (table.closest('[data-portal-ui="native"]')) return;
 
     const wrapper = document.createElement("div");
     wrapper.className = "portal-table-scroll";

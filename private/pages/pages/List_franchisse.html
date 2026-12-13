@@ -1,146 +1,255 @@
-<html>
+<!DOCTYPE html>
+<html lang="en">
 
 <head>
-    <title>
-        My Franchisee List
-    </title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Franchise Network</title>
     <link href="/vendor/fontawesome/css/all.min.css" rel="stylesheet" />
     <style>
-        .container {
-            width: 95%;
-            margin: 20px auto;
-            background-color: #fff;
-            padding: 20px;
-            border-radius: 8px;
-            box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
-        }
-
-        .header {
-            background-color: #e3f2fd;
-            padding: 10px 20px;
-            border-radius: 8px 8px 0 0;
-        }
-
-        .header h1 {
-            margin: 0;
-            font-size: 24px;
-        }
-
-        .breadcrumb {
+        /* Namespaced under .lfr-app: page class rules are global in the shells. */
+        .lfr-app {
+            --lfr-ink: #1f2937;
+            --lfr-muted: #6b7280;
+            --lfr-line: #e5e7eb;
+            --lfr-blue: #2563eb;
+            margin: 20px auto 40px;
+            max-width: 1400px;
+            color: var(--lfr-ink);
             font-size: 14px;
-            margin: 10px 0;
+            line-height: 1.4;
         }
 
-        .breadcrumb a {
-            color: #007bff;
-            text-decoration: none;
+        .lfr-app *, .lfr-app *::before, .lfr-app *::after { box-sizing: border-box; }
+
+        .lfr-app .lfr-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-bottom: 14px;
         }
 
-        .breadcrumb a:hover {
-            text-decoration: underline;
+        .lfr-app .lfr-head h1 {
+            margin: 0;
+            font-size: 1.35rem;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            gap: 10px;
         }
 
-        .search-container {
-            margin: 20px 0;
+        .lfr-app .lfr-head h1 i { color: var(--lfr-blue); }
+
+        .lfr-app .lfr-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 16px;
+            border: none;
+            border-radius: 8px;
+            background: var(--lfr-blue);
+            color: #fff;
+            font-weight: 600;
+            font-size: 0.9rem;
+            cursor: pointer;
         }
 
-        .search-container input {
-            padding: 8px;
-            width: 200px;
-            border: 1px solid #ccc;
-            border-radius: 4px;
+        .lfr-app .lfr-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+        .lfr-app .lfr-stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+            gap: 10px;
+            margin-bottom: 14px;
         }
 
-        .table-container {
-            max-height: 400px;
-            overflow-y: auto;
+        .lfr-app .lfr-stats div {
+            background: #fff;
+            border: 1px solid var(--lfr-line);
+            border-radius: 10px;
+            padding: 10px 14px;
         }
 
-        table {
-            width: 100%;
-            border-collapse: collapse;
-            margin-top: 20px;
+        .lfr-app .lfr-stats span {
+            display: block;
+            font-size: 0.72rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.03em;
+            color: var(--lfr-muted);
         }
 
-        table th,
-        table td {
-            padding: 10px;
+        .lfr-app .lfr-stats b { font-size: 1.2rem; }
+
+        .lfr-app .lfr-toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            align-items: center;
+            justify-content: space-between;
+            background: #fff;
+            border: 1px solid var(--lfr-line);
+            border-radius: 10px;
+            padding: 10px 12px;
+            margin-bottom: 12px;
+        }
+
+        .lfr-app .lfr-tabs { display: inline-flex; border: 1px solid #d1d5db; border-radius: 8px; overflow: hidden; }
+
+        .lfr-app .lfr-tabs button {
+            border: none;
+            background: #fff;
+            padding: 7px 14px;
+            font-size: 0.88rem;
+            font-weight: 600;
+            color: #374151;
+            cursor: pointer;
+        }
+
+        .lfr-app .lfr-tabs button.lfr-active { background: var(--lfr-blue); color: #fff; }
+
+        .lfr-app .lfr-filters { display: flex; flex-wrap: wrap; gap: 8px; flex: 1 1 320px; justify-content: flex-end; }
+
+        .lfr-app .lfr-filters input,
+        .lfr-app .lfr-filters select {
+            padding: 7px 10px;
+            border: 1px solid #d1d5db;
+            border-radius: 8px;
+            font-size: 0.9rem;
+            background: #fff;
+            min-width: 0;
+        }
+
+        .lfr-app .lfr-filters input { flex: 1 1 220px; max-width: 360px; }
+
+        .lfr-app .lfr-table-wrap {
+            background: #fff;
+            border: 1px solid var(--lfr-line);
+            border-radius: 10px;
+            overflow-x: auto;
+        }
+
+        .lfr-app table.lfr-table { width: 100%; border-collapse: collapse; min-width: 980px; }
+
+        .lfr-app .lfr-table th {
             text-align: left;
-            border: 1px solid #ddd;
+            background: #f9fafb;
+            color: #374151;
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.03em;
+            padding: 10px 12px;
+            border-bottom: 1px solid var(--lfr-line);
+            white-space: nowrap;
         }
 
-        table th {
-            background-color: #f8e8a0;
+        .lfr-app .lfr-table td {
+            padding: 10px 12px;
+            border-bottom: 1px solid #f3f4f6;
+            vertical-align: top;
         }
 
-        table td img {
-            border-radius: 50%;
-            width: 50px;
-            height: 50px;
+        .lfr-app .lfr-table tr:hover td { background: #f9fafb; }
+        .lfr-app .lfr-muted { color: var(--lfr-muted); font-size: 0.82rem; word-break: break-all; }
+        .lfr-app .lfr-num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .lfr-app .lfr-neg { color: #b91c1c; }
+
+        .lfr-app .lfr-pill {
+            display: inline-block;
+            padding: 2px 9px;
+            border-radius: 999px;
+            font-size: 0.75rem;
+            font-weight: 700;
+            white-space: nowrap;
         }
+
+        .lfr-app .lfr-pill.lfr-on { background: #dcfce7; color: #166534; }
+        .lfr-app .lfr-pill.lfr-off { background: #fee2e2; color: #991b1b; }
+        .lfr-app .lfr-pill.lfr-role { background: #e0e7ff; color: #3730a3; }
+
+        .lfr-app .lfr-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+        .lfr-app .lfr-actions button {
+            border: 1px solid #d1d5db;
+            background: #fff;
+            border-radius: 6px;
+            padding: 4px 10px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            cursor: pointer;
+            color: #374151;
+        }
+
+        .lfr-app .lfr-actions button.lfr-danger { color: #b91c1c; border-color: #fecaca; }
+        .lfr-app .lfr-actions button.lfr-good { color: #166534; border-color: #bbf7d0; }
+        .lfr-app .lfr-actions button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+        .lfr-app .lfr-empty { text-align: center; color: var(--lfr-muted); padding: 30px 10px; }
+
+        .lfr-app .lfr-banner {
+            display: none;
+            border-radius: 10px;
+            padding: 10px 14px;
+            margin-bottom: 12px;
+            background: #fef2f2;
+            color: #991b1b;
+            border: 1px solid #fecaca;
+        }
+
+        .lfr-app .lfr-banner.lfr-show { display: block; }
     </style>
 </head>
 
 <body>
-    <div class="container">
-        <br><br>
-        <div class="header">
-            <h1>
-                My Franchisee List
-            </h1>
-            <div class="breadcrumb">
-                <a href="#">
-                    <i class="fas fa-home">
-                    </i>
-                    Dashboard
-                </a>
-                &gt;
-                <a href="#">
-                    Franchisee
-                </a>
+    <div class="lfr-app" id="lfrApp">
+        <div class="lfr-head">
+            <h1><i class="fas fa-sitemap"></i><span id="lfrTitle">My Franchise Network</span></h1>
+            <button type="button" class="lfr-btn" id="lfrAddBtn" onclick="lfrAdd()"><i class="fas fa-user-plus"></i><span>Add</span></button>
+        </div>
+
+        <div class="lfr-banner" id="lfrBanner"></div>
+
+        <div class="lfr-stats" id="lfrStats"></div>
+
+        <div class="lfr-toolbar">
+            <div class="lfr-tabs" role="tablist">
+                <button type="button" id="lfrTabDirect" class="lfr-active" onclick="lfrSetScope('direct')">Created by me</button>
+                <button type="button" id="lfrTabNetwork" onclick="lfrSetScope('network')">Whole network</button>
+            </div>
+            <div class="lfr-filters">
+                <input id="search" name="search" type="search" placeholder="Search name, username, phone, city..." oninput="lfrRender()" />
+                <select id="lfrStatus" onchange="lfrRender()">
+                    <option value="">All status</option>
+                    <option value="active">Active</option>
+                    <option value="inactive">Inactive</option>
+                </select>
+                <select id="lfrRole" onchange="lfrRender()" style="display:none">
+                    <option value="">All levels</option>
+                </select>
             </div>
         </div>
-        <br><br>
-        <h2>
-            My Franchisee List
-        </h2>
-        <div class="search-container">
-            <label for="search">
-                Search:
-            </label>
-            <input id="search" name="search" type="text" />
-        </div>
-        <div class="table-container">
-            <table>
+
+        <div class="lfr-table-wrap">
+            <table class="lfr-table">
                 <thead>
                     <tr>
-                        <th>
-                            #
-                        </th>
-                        <th>
-                            Franchisee Name
-                        </th>
-                        <th>
-                            Contact
-                        </th>
-                        <th>
-                            City
-                        </th>
-                        <th>
-                            State
-                        </th>
-                        <th>
-                            Address
-                        </th>
-                        <th>
-                            Accounts
-                        </th>
-                        <th>
-                            Edit
-                        </th>
+                        <th>#</th>
+                        <th>Name</th>
+                        <th>Level</th>
+                        <th>Login username</th>
+                        <th>Contact</th>
+                        <th>Area</th>
+                        <th id="lfrUnderHead" style="display:none">Under</th>
+                        <th class="lfr-num">Wallet</th>
+                        <th class="lfr-num">Below it</th>
+                        <th>Status</th>
+                        <th>Actions</th>
                     </tr>
                 </thead>
                 <tbody id="tbody">
+                    <tr><td colspan="11" class="lfr-empty">Loading...</td></tr>
                 </tbody>
             </table>
         </div>

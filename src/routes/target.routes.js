@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import {
     assignTarget,
+    removeTarget,
+    getTargetOverview,
     getTargets,
     getFranchiseePerformance,
     updateTargetAchievement,
@@ -15,13 +17,25 @@ const router = Router();
 // All routes are protected and require authentication
 router.use(verifyJWT);
 
-// Assign or update target (Admin & SuperFranchisee only)
+// Assign or update the target of an account below you (lab, super franchisee,
+// franchisee in a 4-layer lab); the controller checks the network.
 router.post(
     '/assign-target',
-    authorizeRoles(['admin', 'superFranchisee', 'staff']),
+    authorizeRoles(['admin', 'superFranchisee', 'franchisee', 'staff']),
     checkStaffPermission('canManagePayments'),
     assignTarget
 );
+
+// Remove the target of an account below you (same rights as assigning one)
+router.post(
+    '/remove-target',
+    authorizeRoles(['admin', 'superFranchisee', 'franchisee', 'staff']),
+    checkStaffPermission('canManagePayments'),
+    removeTarget
+);
+
+// Targets page: one month of one level of your network
+router.post('/overview', getTargetOverview);
 
 // Get targets for a month
 router.post('/get-targets', getTargets);
@@ -43,7 +57,7 @@ router.post(
 // Get target analytics (Admin & SuperFranchisee only)
 router.get(
     '/analytics',
-    authorizeRoles(['admin', 'superFranchisee', 'staff']),
+    authorizeRoles(['admin', 'superFranchisee', 'franchisee', 'staff']),
     checkStaffPermission('canViewReports'),
     getTargetAnalytics
 );

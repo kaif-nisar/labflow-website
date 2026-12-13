@@ -1,5 +1,10 @@
 import { Conversation } from "../models/message.model.js";
 import { newBooking } from "../models/NewBooking.model.js";
+import { resolvePrincipal } from "../utils/franchiseHierarchy.js";
+
+// Only names travel with a notification, never whole user documents
+// (those carry password hashes and session tokens).
+const SAFE_USER_FIELDS = "fullName username role";
 
 const saveConversation = async (req, res) => {
   try {
@@ -103,10 +108,11 @@ const getConversationByBookingId = async (req, res) => {
 };
 
 const getnewnotificationforadmin = async (req, res) => {
-  const role = req.user.role;
   const tenantId = req.user.tenantId._id;
 
-  if (role !== "admin" && role !== "staff") {
+  // The lab's inbox: the admin and the admin's staff only (franchise staff
+  // are "staff" too, so the role alone is not enough).
+  if (!resolvePrincipal(req.user).isLabSide) {
     console.log("role is not the admin or staff");
     return res.status(403).json({ message: "Unauthorized", status: "failed" });
   }
@@ -114,7 +120,7 @@ const getnewnotificationforadmin = async (req, res) => {
   const notseenconversation = await Conversation.find({
     tenantId: tenantId,
     "lastMessage.adminwatched": false
-  }).populate('createdBy').lean(); // Use lean() to modify documents easily
+  }).populate('createdBy', SAFE_USER_FIELDS).lean(); // Use lean() to modify documents easily
 
   if (notseenconversation.length === 0) {
     console.log("no message for admin");
@@ -127,7 +133,7 @@ const getnewnotificationforadmin = async (req, res) => {
       const relatedBooking = await newBooking.findOne({
         bookingId: conv.bookingId,
         tenantId: tenantId
-      }).populate("createdBy").lean();
+      }).populate("createdBy", SAFE_USER_FIELDS).lean();
 
       if (relatedBooking) {
         conv.relatedbooking = relatedBooking;
@@ -143,11 +149,12 @@ const getnewnotificationforadmin = async (req, res) => {
 };
 
 const getnewnotificationforfranshisee = async (req, res) => {
-  const role = req.user.role;
+  const principal = resolvePrincipal(req.user);
   const tenantId = req.user.tenantId._id;
-  const userId = req.user._id;
+  // Staff read the notifications of the account they work for.
+  const userId = principal.objectId || req.user._id;
 
-  if (role === "admin") {
+  if (principal.isLabSide) {
     console.log("role is not match any to franchisee");
     return res.status(403).json({ message: "Unauthorized for franchisee notifications" });
   }
@@ -169,7 +176,7 @@ const getnewnotificationforfranshisee = async (req, res) => {
         bookingId: conv.bookingId,
         createdBy: userId,
         tenantId: tenantId
-      }).populate("createdBy").lean();
+      }).populate("createdBy", SAFE_USER_FIELDS).lean();
 
       conv.relatedbooking = relatedBooking || null; // add null if not found
       return conv;

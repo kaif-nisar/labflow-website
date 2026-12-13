@@ -19,6 +19,19 @@ import {
   clearAuthCookies,
   resolveLocationDataFromRequest,
 } from "../../middlewares/auth.middleware.js";
+import {
+  CHILD_ROLE_BY_PARENT,
+  ROLE_LABELS,
+  SECRET_USER_FIELDS,
+  childRoleFor,
+  escapeRegex,
+  findInactiveAncestor,
+  getDownlineIds,
+  loadManagedUser,
+  resolvePrincipal,
+  sendApiError,
+} from "../utils/franchiseHierarchy.js";
+import { topUpLabWallet, transferWithinNetwork } from "../utils/walletTransfer.js";
 
 const isChildHierarchyRole = (role, parentRole) => {
   const childRoles = ["superFranchisee", "franchisee", "subFranchisee"];
@@ -193,6 +206,20 @@ const loginUser = asyncHandler(async (req, res) => {
       accountDeactivated: true,
     });
   }
+
+  // A franchise account (or its staff) cannot work while an account above it
+  // in the network is deactivated: deactivating a super franchisee must stop
+  // its whole network, not only the accounts it created directly.
+  if (isChildHierarchyRole(user.role, user.parentRole)) {
+    const inactiveAncestor = await findInactiveAncestor(user);
+    if (inactiveAncestor) {
+      return res.status(403).json({
+        success: false,
+        accountDeactivated: true,
+        message: `Your network account (${inactiveAncestor.fullName || inactiveAncestor.username}) is deactivated. Please contact your ${ROLE_LABELS[inactiveAncestor.role] || "parent"}.`,
+      });
+    }
+  }
   if (!user.parentUser && user.createdBy) {
     user.parentUser = user.createdBy;
   }
@@ -354,7 +381,7 @@ const getCurrentUser = asyncHandler(async (req, res) => {
   }
 
   const user = await User.findById(req.user._id).select(
-    "-password -refreshToken"
+    "-password -refreshToken -refreshTokenHashes -resetPasswordToken -resetPasswordExpires -activities"
   );
 
   if (!user) {
@@ -486,123 +513,160 @@ const refreshAccessToken = asyncHandler(async (req, res) => {
   }
 });
 
-// superFranchisee create
+// ---------------------------------------------------------------------------
+// Create a franchise account (Add Franchise page)
+// ---------------------------------------------------------------------------
+// The new account's role is decided here, never by the browser:
+//   admin -> superFranchisee -> franchisee -> subFranchisee
+// and only as deep as the lab's layer model allows (2, 3 or 4 layers).
+// Staff create accounts for their parent account.
+const USERNAME_SUFFIX_PATTERN = /^[a-z0-9._@/-]{2,40}$/;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+const layerModelLabel = (modelType) => {
+  const depth = Number(String(modelType || "").replace(/\D/g, "")) || 0;
+  return depth ? `${depth}-layer` : "current";
+};
+
 const superFranchiseeCreate = asyncHandler(async (req, res) => {
   try {
-    const {
-      username,
-      email,
-      fullName,
-      role,
-      password,
-      phoneNo,
-      address,
-      pinCode,
-      state,
-      city,
-      district,
-      postOffice,
-    } = req.body;
-    // Get creator's information
-    let userId;
-    let userRole;
-    if (req.user.role === "staff") {
-      // Agar staff hai to parentUser ke according test lana hai
-      userId = req.user.parentUser;
-      userRole = req.user.parentRole;
-    } else {
-      userId = req.user._id;
-      userRole = req.user.role;
-    }
-    const creator = req.user;
-    const tenantId = creator.tenantId;
-    // Check if user has permission to create this role
+    const body = req.body || {};
+    const principal = resolvePrincipal(req.user);
+    const modelType = req.user?.tenantId?.modelType;
+    const newRole = childRoleFor(principal.role, modelType);
 
-    const canCreate = checkCreationPermission(
-      userRole,
-      role,
-      tenantId.modelType
-    );
-    console.log("canCreate", canCreate);
-
-    if (!canCreate) {
+    if (!newRole) {
+      const wouldBe = CHILD_ROLE_BY_PARENT[principal.role];
       return res.status(403).json({
         success: false,
-        message: `As a ${creator.role}, you don't have permission to create a ${role}`,
+        message: wouldBe
+          ? `Your lab is on the ${layerModelLabel(modelType)} plan, so a ${ROLE_LABELS[principal.role]} cannot create a ${ROLE_LABELS[wouldBe]}.`
+          : `A ${ROLE_LABELS[principal.role] || principal.role} account cannot create franchise accounts.`,
       });
     }
-
-    // Check if username or email already exists
-    const existingUser = await User.findOne({
-      $or: [{ username }, { email }],
-    });
-
-    if (existingUser) {
+    if (body.role && String(body.role) !== newRole) {
       return res.status(400).json({
         success: false,
-        message: "Username or Email already exists",
+        message: `You can only create a ${ROLE_LABELS[newRole]}. Please reload the page and try again.`,
       });
     }
 
-    // Create new user
-    const newUser = await User.create({
-      username: (req.user.username + username),
-      email,
-      fullName,
-      role,
-      password,
-      phoneNo,
-      address,
-      pinCode,
-      state,
-      city,
-      district,
-      postOffice,
-      parentUser: userId,
-      parentRole: creator.role,
-      tenantId: tenantId._id,
-      createdBy: userId,
-    });
-
-    if (!newUser) {
-      res.status(402).json({ massage: "Something went wrong creating franchisee" })
+    const parent = await User.findOne({ _id: principal.objectId, tenantId: principal.tenantId })
+      .select("username isActive role")
+      .lean();
+    if (!parent) {
+      return res.status(404).json({ success: false, message: "Your account was not found." });
     }
-    // Update the creator's createdUsers array
-    await User.findByIdAndUpdate(userId, {
-      $push: { createdUsers: newUser._id },
-    });
+    if (parent.isActive === false) {
+      return res.status(403).json({ success: false, message: "Your account is deactivated." });
+    }
 
-    // Update tenant analytics
-    await Tenant.findByIdAndUpdate(tenantId._id, {
-      $inc: { "analytics.totalUsers": 1 },
-    });
+    const fullName = String(body.fullName || "").trim();
+    const email = String(body.email || "").trim().toLowerCase();
+    const password = String(body.password || "");
+    const phoneDigits = String(body.phoneNo ?? "").replace(/\D/g, "");
+    const parentUsername = String(parent.username || "").toLowerCase();
 
-    // अगर staff का parentUser है तो उसे भी notify करें
-    if (req.user.role === 'staff') {
-      await User.findByIdAndUpdate(req.user._id, {
-        $push: {
-          activities: {
-            activityType: "user_management",
-            details: {
-              staffId: req.user._id,
-              staffName: req.user.fullName,
-              action: `${req.user.fullName} created has new franchisee`,
-              franchiseeName: fullName,
-              franchiseeId: newUser._id
+    // The page shows "<parent username>" + an input pre-filled with "/xxxxxx".
+    let suffix = String(body.username || "").trim().toLowerCase();
+    if (parentUsername && suffix.startsWith(`${parentUsername}/`)) {
+      suffix = suffix.slice(parentUsername.length);
+    }
+    if (suffix && !suffix.startsWith("/")) suffix = `/${suffix}`;
+
+    const problems = [];
+    if (fullName.length < 2) problems.push("Full name is required.");
+    if (!EMAIL_PATTERN.test(email)) problems.push("A valid email is required.");
+    if (!USERNAME_SUFFIX_PATTERN.test(suffix)) {
+      problems.push("Username must be 2-40 characters: letters, numbers, . _ - @ only.");
+    }
+    if (password.length < 6) problems.push("Password must be at least 6 characters.");
+    if (phoneDigits && (phoneDigits.length < 10 || phoneDigits.length > 13)) {
+      problems.push("Phone number must have 10 digits.");
+    }
+    if (problems.length) {
+      return res.status(400).json({ success: false, message: problems.join(" "), errors: problems });
+    }
+
+    const username = `${parentUsername}${suffix}`;
+    const existingUser = await User.findOne({ $or: [{ username }, { email }] })
+      .select("username email")
+      .lean();
+    if (existingUser) {
+      return res.status(409).json({
+        success: false,
+        message: existingUser.email === email
+          ? "This email is already registered. Use another email."
+          : `Username "${username}" is already taken. Choose another.`,
+      });
+    }
+
+    const clean = (value) => String(value ?? "").trim();
+    let newUser;
+    try {
+      newUser = await User.create({
+        username,
+        email,
+        fullName,
+        role: newRole,
+        password,
+        phoneNo: phoneDigits ? Number(phoneDigits) : undefined,
+        address: clean(body.address),
+        pinCode: clean(body.pinCode),
+        state: clean(body.state),
+        city: clean(body.city),
+        district: clean(body.district),
+        postOffice: clean(body.postOffice),
+        parentUser: principal.objectId,
+        parentRole: principal.role,
+        tenantId: principal.tenantId,
+        createdBy: principal.objectId,
+      });
+    } catch (error) {
+      if (error?.code === 11000) {
+        return res.status(409).json({
+          success: false,
+          message: "This username or email is already registered. Choose another.",
+        });
+      }
+      if (error?.name === "ValidationError") {
+        return res.status(400).json({
+          success: false,
+          message: Object.values(error.errors || {}).map((e) => e.message).join(" ") || "Invalid details.",
+        });
+      }
+      throw error;
+    }
+
+    await Promise.all([
+      User.updateOne({ _id: principal.objectId }, { $addToSet: { createdUsers: newUser._id } }),
+      Tenant.updateOne({ _id: principal.tenantId }, { $inc: { "analytics.totalUsers": 1 } }),
+      req.user.role === "staff"
+        ? User.updateOne(
+          { _id: req.user._id },
+          {
+            $push: {
+              activities: {
+                activityType: "user_management",
+                details: {
+                  staffId: req.user._id,
+                  staffName: req.user.fullName,
+                  action: `${req.user.fullName} created a new ${ROLE_LABELS[newRole]}`,
+                  franchiseeName: fullName,
+                  franchiseeId: newUser._id,
+                },
+                reference: { model: "franchisee", id: newUser._id },
+                timestamp: new Date(),
+              },
             },
-            reference: {
-              model: "franchisee",
-              id: newUser._id
-            },
-            timestamp: new Date()
           }
-        }
-      });
-    }
+        )
+        : null,
+    ]);
 
     return res.status(201).json({
       success: true,
-      message: `${role} created successfully`,
+      message: `${ROLE_LABELS[newRole]} created successfully. Login username: ${newUser.username}`,
       user: {
         _id: newUser._id,
         username: newUser.username,
@@ -612,931 +676,160 @@ const superFranchiseeCreate = asyncHandler(async (req, res) => {
       },
     });
   } catch (error) {
-    console.error("Create user error:", error);
-    return res.status(500).json({
-      success: false,
-      message: "Internal server error",
-    });
+    return sendApiError(res, error, "Could not create the account. Please try again.");
   }
 });
 
-// Helper function to check if user can create specific role
-function checkCreationPermission(creatorRole, newRole, modelType) {
-  // console.log(creatorRole, newRole, modelType)
-  // Create a hierarchy of roles
-  const roleHierarchy = {
-    admin: ["superFranchisee", "franchisee", "subFranchisee"],
-    superFranchisee: ["franchisee", "subFranchisee"],
-    franchisee: ["subFranchisee"],
-    subFranchisee: [],
-  };
-
-  // Check if creator can create this role
-  if (!roleHierarchy[creatorRole].includes(newRole)) {
-    console.log(`Role ${creatorRole} cannot create ${newRole} we are fail`);
-    return false;
-  }
-
-  // Check model type restrictions
-  switch (modelType) {
-    case "1layer":
-      // Admin can only create regular users, not franchisees
-      return false;
-    case "2layer":
-      // Admin can create superFranchisees only
-      return newRole === "superFranchisee";
-    case "3layer":
-      // Only allow creating roles up to franchisee level
-      return newRole !== "superFranchisee";
-    case "4layer":
-      // All roles can be created
-      return true;
-    default:
-      return false;
-  }
-}
-
+// ---------------------------------------------------------------------------
+// List my franchise accounts (List Franchise, Assign Price, Accounts, filters)
+// ---------------------------------------------------------------------------
+// Default: the accounts the signed-in account created (its direct children).
+// ?scope=network: its whole downline, each row with its parent's name.
+// The array is sent as `data` and, for older pages, also as `message`.
 const getMyFranchisees = asyncHandler(async (req, res) => {
-  // Assuming you have user info in req.user
-  let userId;
-  if (req.user.role === 'staff') {
-    userId = req.user.parentUser;
-  } else {
-    userId = req.user._id;
-  }
-  const tid = req.user.tenantId._id;
-  const franchisees = await User.find({
-    tenantId: tid,
-    createdBy: userId,
-    role: { $ne: 'staff' }
-  })
-    .select("-password -refreshToken") // Exclude sensitive info
-    .populate("createdUsers", "fullName username"); // Optionally populate created users
+  try {
+    const principal = resolvePrincipal(req.user);
+    const wantsNetwork = String(req.query?.scope || "").toLowerCase() === "network";
 
-  if (!franchisees.length) {
-    return res
-      .status(200)
-      .json(new ApiResponse(200, [], "No franchisees found"));
-  }
+    const filter = { tenantId: principal.tenantId, role: { $in: ["superFranchisee", "franchisee", "subFranchisee"] } };
+    if (wantsNetwork) {
+      filter._id = { $in: await getDownlineIds(principal.id, principal.tenantId) };
+    } else {
+      filter.createdBy = principal.objectId;
+    }
 
-  return res
-    .status(200)
-    .json(new ApiResponse(200, franchisees, "Get franchisee successfully"));
-  // return res.status(200).json(new ApiResponse(200, franchisees, "Franchisees retrieved successfully"));
+    const franchisees = await User.find(filter)
+      .select(`${SECRET_USER_FIELDS} -withdrawalRequests -subscription -createdUsers -bookingLedger -commissionLedger -upiScreenshots`)
+      .populate("createdBy", "fullName username role")
+      .sort({ createdAt: -1 })
+      .lean();
+
+    const childCounts = franchisees.length
+      ? await User.aggregate([
+        { $match: { tenantId: principal.tenantId, createdBy: { $in: franchisees.map((f) => f._id) }, role: { $ne: "staff" } } },
+        { $group: { _id: "$createdBy", count: { $sum: 1 } } },
+      ])
+      : [];
+    const countById = new Map(childCounts.map((row) => [String(row._id), row.count]));
+    const rows = franchisees.map((franchisee) => ({
+      ...franchisee,
+      childCount: countById.get(String(franchisee._id)) || 0,
+    }));
+
+    return res.status(200).json({
+      statusCode: 200,
+      success: true,
+      scope: wantsNetwork ? "network" : "direct",
+      data: rows,
+      message: rows,
+    });
+  } catch (error) {
+    return sendApiError(res, error, "Could not load franchise accounts.");
+  }
 });
 
-// Utility function to generate transaction number
 
-function generateTransactionNumber() {
-  const prefix = "#CR";
-  const timestamp = Date.now().toString(); // Current timestamp as a unique number
-  return prefix + timestamp;
-}
+// ---------------------------------------------------------------------------
+// Wallet transfers (Assign Credit pages)
+// ---------------------------------------------------------------------------
+// The URLs and payloads stay as the portals send them; the direction of each
+// URL is unchanged. What changed: the paying side is always the signed-in
+// account (staff act for their parent), the other user must be in its
+// franchise network, and the money moves atomically (utils/walletTransfer.js).
+//   send    = the signed-in account pays the selected user
+//   reclaim = the signed-in account takes money back from the selected user
+const pickTransferTargetId = (body = {}) =>
+  body.franchiseeId || body.superId || body.subId || body.targetId || "";
 
-// Send money from Admin to Super Franchisee
-const moneyDebitFromSuperFranchisee = asyncHandler(async (req, res) => {
-
-  const { adminId, superId, amount } = req.body;
-
-  console.log("adminId:", adminId);
-  console.log("superID:", superId);
-  console.log("amount:", amount);
-  console.log(typeof adminId);
-  console.log(typeof superd);
-  const admin = await User.findById(adminId);
-  const superFranchisee = await User.findById(superId);
-
-  if (!admin || !superFranchisee) {
-    return res
-      .status(404)
-      .json({ message: "Admin or Super Franchisee not found" });
-  }
-
-  if (admin.bookingWallet < amount) {
-    return res.status(400).json({ message: "Insufficient admin balance" });
-  }
-
-  admin.bookingWallet -= amount;
-  superFranchisee.bookingWallet += amount;
-
-  await admin.save();
-  await superFranchisee.save();
-
-  const transactionNumber = generateTransactionNumber();
-
-  // Create ledger entry for Admin
-  await Ledger.create({
-    userId: admin._id,
-    amount: amount,
-    type: "debit",
-    description: `Transferred to Super Franchisee ID: ${superFranchisee._id}`,
-    balanceAfterTransaction: admin.bookingWallet,
-    transactionId: transactionNumber,
-    remarks: `Online payment`,
-    username: `${admin.username}/${superFranchisee.username}`,
+const buildTransferHandler = (direction, successMessage) =>
+  asyncHandler(async (req, res) => {
+    try {
+      const result = await transferWithinNetwork({
+        actorUser: req.user,
+        targetId: pickTransferTargetId(req.body),
+        amount: req.body?.amount,
+        direction,
+        remarks: req.body?.remarks,
+        requestKey: req.body?.requestKey,
+      });
+      return res.status(200).json({
+        success: true,
+        message: successMessage,
+        data: {
+          transactionId: result.transactionId,
+          amount: result.amount,
+          // kept under the names the portals already read
+          adminWallet: result.actorWallet,
+          myWallet: result.actorWallet,
+          franchiseeWallet: result.targetWallet,
+          targetWallet: result.targetWallet,
+          target: result.target,
+        },
+      });
+    } catch (error) {
+      return sendApiError(res, error, "Transfer failed. Please try again.");
+    }
   });
 
-  // Create ledger entry for Super Franchisee
-  await Ledger.create({
-    userId: superFranchisee._id,
-    amount: amount,
-    type: "credit",
-    description: `Received from Admin ID: ${admin._id}`,
-    balanceAfterTransaction: superFranchisee.bookingWallet,
-    transactionId: transactionNumber,
-    remarks: `Online Payment`,
-    username: `${superFranchisee.username}/${admin.username}`,
-  });
-  if (req.user.role === 'staff') {
-    await User.findByIdAndUpdate(req.user._id, {
-      $push: {
-        activities: {
-          activityType: "payment",
-          details: {
-            staffId: req.user._id,
-            staffName: req.user.fullName,
-            action: "Staff Deduct money to Franchisee",
-            franchiseeName: superFranchisee.fullName,
-            franchiseeId: superFranchisee._id,
-            Amount: amount
-          },
-          reference: {
-            model: "franchisee",
-            id: superFranchisee._id
-          },
-          timestamp: new Date()
-        }
-      }
-    });
-  }
-  return res.status(200).json({ 
-    success: true,
-    data: {
-      adminWallet: admin.bookingWallet
-    }
-   });
-});
-
-const moneyDebitFromFranchisee = asyncHandler(async (req, res) => {
-  const session = await mongoose.startSession();
-  session.startTransaction();
-
-  try {
-    const { adminId, franchiseeId, amount } = req.body;
-
-    // 🛑 Validation
-    if (!amount || amount <= 0) {
-      throw new Error("Invalid transfer amount");
-    }
-
-    const admin = await User.findById(adminId).session(session);
-    const franchisee = await User.findById(franchiseeId).session(session);
-
-    if (!admin || !franchisee) {
-      throw new Error("Admin or Franchisee not found");
-    }
-
-    // 🛑 Check franchisee balance (IMPORTANT FIX)
-    if (franchisee.bookingWallet < amount) {
-      throw new Error("Franchisee has insufficient balance");
-    }
-
-    // 💸 TRANSFER (Franchisee ➜ Admin)
-    franchisee.bookingWallet -= amount; // debit from franchisee
-    admin.bookingWallet += amount;      // credit to admin
-
-    await franchisee.save({ session });
-    await admin.save({ session });
-
-    const transactionNumber = generateTransactionNumber();
-
-    // 📒 Ledger — Franchisee (DEBIT)
-    await Ledger.create([{
-      userId: franchisee._id,
-      amount: amount,
-      type: "debit",
-      description: `Transferred to Admin ID: ${admin._id}`,
-      balanceAfterTransaction: franchisee.bookingWallet,
-      transactionId: transactionNumber,
-      remarks: "Wallet Transfer",
-      username: `${franchisee.username}/${admin.username}`,
-    }], { session });
-
-    // 📒 Ledger — Admin (CREDIT)
-    await Ledger.create([{
-      userId: admin._id,
-      amount: amount,
-      type: "credit",
-      description: `Received from Franchisee ID: ${franchisee._id}`,
-      balanceAfterTransaction: admin.bookingWallet,
-      transactionId: transactionNumber,
-      remarks: "Wallet Transfer",
-      username: `${admin.username}/${franchisee.username}`,
-    }], { session });
-
-    // 👨‍💼 Staff Activity Log
-    if (req.user.role === "staff") {
-      await User.findByIdAndUpdate(
-        req.user._id,
-        {
-          $push: {
-            activities: {
-              activityType: "payment",
-              details: {
-                staffId: req.user._id,
-                staffName: req.user.fullName,
-                action: "Staff collected money from Franchisee",
-                franchiseeName: franchisee.fullName,
-                franchiseeId: franchisee._id,
-                amount: amount,
-              },
-              reference: {
-                model: "franchisee",
-                id: franchisee._id,
-              },
-              timestamp: new Date(),
-            },
-          },
-        },
-        { session }
-      );
-    }
-
-    await session.commitTransaction();
-    session.endSession();
-
-    return res.status(200).json({
-      success: true,
-      message: "Money debited from Franchisee to Admin successfully",
-      data: {
-        adminWallet: admin.bookingWallet,
-        franchiseeWallet: franchisee.bookingWallet,
-        transactionId: transactionNumber,
-      },
-    });
-
-  } catch (error) {
-    await session.abortTransaction();
-    session.endSession();
-    return res.status(400).json({ message: error.message });
-  }
-});
-
-const moneyDebitFromSubFranchisee = asyncHandler(async (req, res) => {
-  const session = await mongoose.startSession();
-  session.startTransaction();
-
-  try {
-    const { adminId, subId, amount } = req.body;
-
-    // 🛑 Validation
-    if (!amount || amount <= 0) {
-      throw new Error("Invalid transfer amount");
-    }
-
-    const admin = await User.findById(adminId).session(session);
-    const subFranchisee = await User.findById(subId).session(session);
-
-    if (!admin || !subFranchisee) {
-      throw new Error("Admin or Sub Franchisee not found");
-    }
-
-    // 🛑 Check Sub balance (FIX)
-    if (subFranchisee.bookingWallet < amount) {
-      throw new Error("Sub Franchisee has insufficient balance");
-    }
-
-    // 💸 TRANSFER (Sub ➜ Admin)
-    subFranchisee.bookingWallet -= amount; // debit from sub
-    admin.bookingWallet += amount;        // credit to admin
-
-    await subFranchisee.save({ session });
-    await admin.save({ session });
-
-    const transactionNumber = generateTransactionNumber();
-
-    // 📒 Ledger — Sub Franchisee (DEBIT)
-    await Ledger.create([{
-      userId: subFranchisee._id,
-      amount: amount,
-      type: "debit",
-      description: `Transferred to Admin ID: ${admin._id}`,
-      balanceAfterTransaction: subFranchisee.bookingWallet,
-      transactionId: transactionNumber,
-      remarks: "Wallet Transfer",
-      username: `${subFranchisee.username}/${admin.username}`,
-    }], { session });
-
-    // 📒 Ledger — Admin (CREDIT)
-    await Ledger.create([{
-      userId: admin._id,
-      amount: amount,
-      type: "credit",
-      description: `Received from Sub Franchisee ID: ${subFranchisee._id}`,
-      balanceAfterTransaction: admin.bookingWallet,
-      transactionId: transactionNumber,
-      remarks: "Wallet Transfer",
-      username: `${admin.username}/${subFranchisee.username}`,
-    }], { session });
-
-    // 👨‍💼 Staff Activity Log
-    if (req.user.role === "staff") {
-      await User.findByIdAndUpdate(
-        req.user._id,
-        {
-          $push: {
-            activities: {
-              activityType: "payment",
-              details: {
-                staffId: req.user._id,
-                staffName: req.user.fullName,
-                action: "Staff collected money from Sub Franchisee",
-                franchiseeName: subFranchisee.fullName,
-                franchiseeId: subFranchisee._id,
-                amount: amount,
-              },
-              reference: {
-                model: "franchisee",
-                id: subFranchisee._id,
-              },
-              timestamp: new Date(),
-            },
-          },
-        },
-        { session }
-      );
-    }
-
-    await session.commitTransaction();
-    session.endSession();
-
-    return res.status(200).json({
-      success: true,
-      message: "Money debited from Sub Franchisee to Admin successfully",
-      data: {
-        adminWallet: admin.bookingWallet,
-        subFranchiseeWallet: subFranchisee.bookingWallet,
-        transactionId: transactionNumber,
-      },
-    });
-
-  } catch (error) {
-    await session.abortTransaction();
-    session.endSession();
-    return res.status(400).json({ message: error.message });
-  }
-});
-
-
-// Debit money from Super Franchisee back to Admin
-const moneySendToSuperFranchisee = asyncHandler(async (req, res) => {
-  const { adminId, superId, amount } = req.body;
-
-  const admin = await User.findById(adminId);
-  const superFranchisee = await User.findById(superId);
-
-  if (!admin || !superFranchisee) {
-    return res
-      .status(404)
-      .json({ message: "Admin or Super Franchisee not found" });
-  }
-
-  superFranchisee.bookingWallet -= amount; // Reduce from Super Franchisee
-  admin.bookingWallet += amount; // Add to Admin
-
-  await admin.save();
-  await superFranchisee.save();
-
-  const transactionNumber = generateTransactionNumber();
-
-  // Create ledger entry for Admin (Credit)
-  await Ledger.create({
-    userId: admin._id,
-    amount: amount,
-    type: "credit",
-    description: `Received from Super Franchisee ID: ${superFranchisee._id}`,
-    balanceAfterTransaction: admin.bookingWallet,
-    transactionId: transactionNumber,
-    remarks: `Online Payment`,
-    username: `${admin.username}/${superFranchisee.username}`,
-  });
-
-  // Create ledger entry for Super Franchisee (Debit)
-  await Ledger.create({
-    userId: superFranchisee._id,
-    amount: amount,
-    type: "debit",
-    description: `Transferred to Admin ID: ${admin._id}`,
-    balanceAfterTransaction: superFranchisee.bookingWallet,
-    transactionId: transactionNumber,
-    remarks: `Online Payment`,
-    username: `${superFranchisee.username}/${admin.username}`,
-  });
-  if (req.user.role === 'staff') {
-    await User.findByIdAndUpdate(req.user._id, {
-      $push: {
-        activities: {
-          activityType: "payment",
-          details: {
-            staffId: req.user._id,
-            staffName: req.user.fullName,
-            action: "Staff Send money to Franchisee",
-            franchiseeName: superFranchisee.fullName,
-            franchiseeId: superFranchisee._id,
-            Amount: amount
-          },
-          reference: {
-            model: "franchisee",
-            id: superFranchisee._id
-          },
-          timestamp: new Date()
-        }
-      }
-    });
-  }
-  return res.status(200).json({ success: true, data: {adminWallet: admin.bookingWallet} });
-});
-
-// Assign money from Admin to Franchisee
-const moneySendToFranchisee = asyncHandler(async (req, res) => {
-  const session = await mongoose.startSession();
-  session.startTransaction();
-
-  try {
-    const { franchiseeId, amount, remarks } = req.body;
-
-    // Input validation
-    if (!franchiseeId) {
-      return res.status(400).json({
-        success: false,
-        message: "Franchisee ID is required"
-      });
-    }
-
-    if (!amount || amount <= 0) {
-      return res.status(400).json({
-        success: false,
-        message: "Valid amount is required"
-      });
-    }
-
-    // Parse amount to number
-    const parsedAmount = Number(amount);
-    if (isNaN(parsedAmount)) {
-      return res.status(400).json({
-        success: false,
-        message: "Amount must be a valid number"
-      });
-    }
-
-    const adminId = req.user.role === "staff" ? req.user.parentUser._id : req.user._id;
-    // Find admin and franchisee
-    const admin = await User.findById(adminId).session(session);
-    const franchisee = await User.findById(franchiseeId).session(session);
-
-    if (!admin) {
-      return res.status(404).json({
-        success: false,
-        message: "Admin not found"
-      });
-    }
-
-    if (!franchisee) {
-      return res.status(404).json({
-        success: false,
-        message: "Franchisee not found"
-      });
-    }
-
-    // Check if admin has sufficient balance
-    if (admin.bookingWallet < parsedAmount) {
-      console.log("Admin balance:", admin.bookingWallet, "Requested amount:", parsedAmount);
-      return res.status(400).json({
-        success: false,
-        message: "Insufficient balance in your wallet",
-        currentBalance: admin.bookingWallet,
-        requestedAmount: parsedAmount
-      });
-    }
-
-    // // Check if franchisee belongs to admin (optional security check)
-    // if (franchisee.createdBy && franchisee.createdBy.toString() !== admin._id.toString()) {
-    //   return res.status(403).json({
-    //     success: false,
-    //     message: "Unauthorized: This franchisee does not belong to you"
-    //   });
-    // }
-
-    // Calculate new balances
-    const adminNewBalance = admin.bookingWallet - parsedAmount;
-    const franchiseeNewBalance = franchisee.bookingWallet + parsedAmount;
-
-    // Generate transaction ID
-    const transactionNumber = generateTransactionNumber();
-
-    // Update wallets
-    admin.bookingWallet = adminNewBalance;
-    franchisee.bookingWallet = franchiseeNewBalance;
-
-    // Save both users
-    await admin.save({ session });
-    await franchisee.save({ session });
-
-    // Create ledger entry for Admin (Debit - money going out)
-    const adminLedgerEntry = new Ledger({
-      userId: admin._id,
-      username: admin.username,
-      amount: parsedAmount,
-      type: "debit",
-      description: `Amount assigned to Franchisee: ${franchisee.fullName || franchisee.username}`,
-      balanceAfterTransaction: adminNewBalance,
-      transactionId: transactionNumber,
-      remarks: remarks || `Amount assignment to franchisee`,
-      receivedBy: franchisee.username,
-      assignedTo: franchiseeId,
-      transactionType: "wallet_assignment"
-    });
-
-    await adminLedgerEntry.save({ session });
-
-    // Create ledger entry for Franchisee (Credit - money coming in)
-    const franchiseeLedgerEntry = new Ledger({
-      userId: franchisee._id,
-      username: franchisee.username,
-      amount: parsedAmount,
-      type: "credit",
-      description: `Amount received from Admin: ${admin.fullName || admin.username}`,
-      balanceAfterTransaction: franchiseeNewBalance,
-      transactionId: transactionNumber,
-      remarks: remarks || `Amount received from admin`,
-      receivedFrom: admin.username,
-      assignedBy: admin._id,
-      transactionType: "wallet_assignment"
-    });
-
-    await franchiseeLedgerEntry.save({ session });
-
-    // Log staff activity if user is staff
-    if (req.user.role === 'staff') {
-      await User.findByIdAndUpdate(
-        req.user._id,
-        {
-          $push: {
-            activities: {
-              activityType: "payment",
-              details: {
-                staffId: req.user._id,
-                staffName: req.user.fullName || req.user.username,
-                action: "Amount assigned to Franchisee",
-                franchiseeName: franchisee.fullName || franchisee.username,
-                franchiseeId: franchisee._id,
-                amount: parsedAmount,
-                transactionId: transactionNumber
-              },
-              reference: {
-                model: "User",
-                id: franchisee._id
-              },
-              timestamp: new Date()
-            }
-          }
-        },
-        { session }
-      );
-    }
-
-    // Commit transaction
-    await session.commitTransaction();
-    session.endSession();
-
-    return res.status(200).json({
-      success: true,
-      message: "Amount assigned successfully",
-      data: {
-        transactionId: transactionNumber,
-        adminWallet: adminNewBalance,
-        franchiseeWallet: franchiseeNewBalance,
-        assignedAmount: parsedAmount,
-        franchiseeDetails: {
-          id: franchisee._id,
-          name: franchisee.fullName || franchisee.username,
-          newBalance: franchiseeNewBalance
-        }
-      }
-    });
-
-  } catch (error) {
-    // Rollback transaction on error
-    await session.abortTransaction();
-    session.endSession();
-
-    console.error("Error in assignAmountToFranchisee:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Internal server error while assigning amount",
-      error: process.env.NODE_ENV === 'development' ? error.message : undefined
-    });
-  }
-});
-
-// Alternative function for deducting amount from franchisee (if needed)
-const deductAmountFromFranchisee = asyncHandler(async (req, res) => {
-  const session = await mongoose.startSession();
-  session.startTransaction();
-
-  try {
-    const { franchiseeId, amount, remarks } = req.body;
-
-    // Input validation
-    if (!franchiseeId || !amount || amount <= 0) {
-      return res.status(400).json({
-        success: false,
-        message: "Valid franchisee ID and amount are required"
-      });
-    }
-
-    const parsedAmount = Number(amount);
-
-    const admin = await User.findById(req.user._id).session(session);
-    const franchisee = await User.findById(franchiseeId).session(session);
-
-    if (!admin || !franchisee) {
-      return res.status(404).json({
-        success: false,
-        message: "Admin or Franchisee not found"
-      });
-    }
-
-    // Check if franchisee has sufficient balance
-    if (franchisee.bookingWallet < parsedAmount) {
-      return res.status(400).json({
-        success: false,
-        message: "Insufficient balance in franchisee wallet",
-        currentBalance: franchisee.bookingWallet,
-        requestedAmount: parsedAmount
-      });
-    }
-
-    const transactionNumber = generateTransactionNumber();
-
-    // Deduct from franchisee, add to admin
-    franchisee.bookingWallet -= parsedAmount;
-    admin.bookingWallet += parsedAmount;
-
-    await admin.save({ session });
-    await franchisee.save({ session });
-
-    // Create ledger entries
-    const adminLedgerEntry = new Ledger({
-      userId: admin._id,
-      username: admin.username,
-      amount: parsedAmount,
-      type: "credit",
-      description: `Amount received from Franchisee: ${franchisee.fullName || franchisee.username}`,
-      balanceAfterTransaction: admin.bookingWallet,
-      transactionId: transactionNumber,
-      remarks: remarks || `Amount deducted from franchisee`,
-      receivedFrom: franchisee.username
-    });
-
-    const franchiseeLedgerEntry = new Ledger({
-      userId: franchisee._id,
-      username: franchisee.username,
-      amount: parsedAmount,
-      type: "debit",
-      description: `Amount transferred to Admin: ${admin.fullName || admin.username}`,
-      balanceAfterTransaction: franchisee.bookingWallet,
-      transactionId: transactionNumber,
-      remarks: remarks || `Amount transferred to admin`,
-      transferredTo: admin.username
-    });
-
-    await adminLedgerEntry.save({ session });
-    await franchiseeLedgerEntry.save({ session });
-
-    await session.commitTransaction();
-    session.endSession();
-
-    return res.status(200).json({
-      success: true,
-      message: "Amount deducted successfully",
-      data: {
-        transactionId: transactionNumber,
-        adminWallet: admin.bookingWallet,
-        franchiseeWallet: franchisee.bookingWallet,
-        deductedAmount: parsedAmount
-      }
-    });
-
-  } catch (error) {
-    await session.abortTransaction();
-    session.endSession();
-
-    console.error("Error in deductAmountFromFranchisee:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Internal server error while deducting amount",
-      error: process.env.NODE_ENV === 'development' ? error.message : undefined
-    });
-  }
-});
-
-const moneySendToSubFranchisee = asyncHandler(async (req, res) => {
-  const session = await mongoose.startSession();
-  session.startTransaction();
-
-  try {
-    const { adminId, subId, amount } = req.body;
-
-    // 🛑 Basic validation
-    if (!amount || amount <= 0) {
-      throw new Error("Invalid amount");
-    }
-
-    const admin = await User.findById(adminId).session(session);
-    const subFranchisee = await User.findById(subId).session(session);
-
-    if (!admin || !subFranchisee) {
-      throw new Error("Admin or Sub Franchisee not found");
-    }
-
-    // 🛑 Balance check
-    if (admin.bookingWallet < amount) {
-      throw new Error("Admin wallet has insufficient balance");
-    }
-
-    // 💸 Wallet Transfer (Admin ➜ Sub)
-    admin.bookingWallet -= amount;
-    subFranchisee.bookingWallet += amount;
-
-    await admin.save({ session });
-    await subFranchisee.save({ session });
-
-    const transactionNumber = generateTransactionNumber();
-
-    // 📒 Ledger — Admin (DEBIT)
-    await Ledger.create([{
-      userId: admin._id,
-      amount: amount,
-      type: "debit",
-      description: `Transferred to Sub Franchisee ID: ${subFranchisee._id}`,
-      balanceAfterTransaction: admin.bookingWallet,
-      transactionId: transactionNumber,
-      remarks: "Wallet Transfer",
-      username: `${admin.username}/${subFranchisee.username}`,
-    }], { session });
-
-    // 📒 Ledger — Sub Franchisee (CREDIT)
-    await Ledger.create([{
-      userId: subFranchisee._id,
-      amount: amount,
-      type: "credit",
-      description: `Received from Admin ID: ${admin._id}`,
-      balanceAfterTransaction: subFranchisee.bookingWallet,
-      transactionId: transactionNumber,
-      remarks: "Wallet Transfer",
-      username: `${subFranchisee.username}/${admin.username}`,
-    }], { session });
-
-    // 👨‍💼 Staff Activity Log
-    if (req.user.role === "staff") {
-      await User.findByIdAndUpdate(
-        req.user._id,
-        {
-          $push: {
-            activities: {
-              activityType: "payment",
-              details: {
-                staffId: req.user._id,
-                staffName: req.user.fullName,
-                action: "Staff sent money to Sub Franchisee",
-                franchiseeName: subFranchisee.fullName,
-                franchiseeId: subFranchisee._id,
-                Amount: amount,
-              },
-              reference: {
-                model: "franchisee",
-                id: subFranchisee._id,
-              },
-              timestamp: new Date(),
-            },
-          },
-        },
-        { session }
-      );
-    }
-
-    await session.commitTransaction();
-    session.endSession();
-
-    return res.status(200).json({
-      success: true,
-      message: "Money transferred successfully",
-      data: {
-        adminWallet: admin.bookingWallet,
-        subFranchiseeWallet: subFranchisee.bookingWallet,
-        transactionId: transactionNumber,
-      }
-    });
-
-  } catch (error) {
-    await session.abortTransaction();
-    session.endSession();
-    return res.status(400).json({ message: error.message });
-  }
-});
-
-// fetch  all franchisee
+// Admin page "Credit" on a super franchisee (legacy name, pays the super franchisee)
+const moneyDebitFromSuperFranchisee = buildTransferHandler("send", "Amount credited successfully");
+// Admin page "Debit" on a super franchisee (takes money back)
+const moneySendToSuperFranchisee = buildTransferHandler("reclaim", "Amount debited successfully");
+const moneySendToFranchisee = buildTransferHandler("send", "Amount credited successfully");
+const moneyDebitFromFranchisee = buildTransferHandler("reclaim", "Amount debited successfully");
+const moneySendToSubFranchisee = buildTransferHandler("send", "Amount credited successfully");
+const moneyDebitFromSubFranchisee = buildTransferHandler("reclaim", "Amount debited successfully");
+
+// Super franchisee / franchisee "Assign Credits" page: Credit pays, Debit takes back.
+const moneyTransferToMyFranchisee = (req, res, next) => {
+  const wantsDebit = String(req.body?.transactionType || "").trim().toLowerCase() === "debit";
+  const handler = wantsDebit ? moneyDebitFromFranchisee : moneySendToFranchisee;
+  return handler(req, res, next);
+};
+
+// fetch franchise accounts for pickers (Assign Credit, Rate List, Overdraft ...)
+// Lab side: every network account of the lab. Franchise side: its downline only.
 const fetchAllFranchisee = asyncHandler(async (req, res) => {
-  // Fetch all users for the tenant but exclude users with role 'staff'
-  const franchisees = await User.find({
-    tenantId: req.user.tenantId._id,
-    role: { $ne: 'staff' }
-  })
-    .select('-password -refreshToken'); // hide sensitive fields
-
-  if (!franchisees || franchisees.length === 0) {
-    return res.status(200).json(new ApiResponse(200, [], "No franchisees found"));
-  }
-
-  return res.status(200).json(new ApiResponse(200, franchisees, "Franchisee"));
-});
-
-const amountUpdate = asyncHandler(async (req, res) => {
-  // Log userId
   try {
-    const user = await User.findById(req.params.userId);
-    if (!user) return res.status(403).send("User not found");
-
-    res.json({ wallet: user.bookingWallet });
+    const principal = resolvePrincipal(req.user);
+    const filter = {
+      tenantId: principal.tenantId,
+      role: { $in: ["superFranchisee", "franchisee", "subFranchisee"] },
+    };
+    if (!principal.isLabSide) {
+      filter._id = { $in: await getDownlineIds(principal.id, principal.tenantId) };
+    }
+    const franchisees = await User.find(filter)
+      .select(`${SECRET_USER_FIELDS} -withdrawalRequests -createdUsers`)
+      .sort({ fullName: 1 })
+      .lean();
+    return res.status(200).json(new ApiResponse(200, franchisees, franchisees.length ? "Franchisee" : "No franchisees found"));
   } catch (error) {
-    throw new ApiError(500, "something went wrong fetching amount");
+    return sendApiError(res, error, "Could not load franchise accounts.");
   }
 });
 
-const getFilteredTransactionHistory = asyncHandler(async (req, res) => {
-  const { startDate, endDate, transactionType, userId, timeStamp } = req.query;
-  // Validate userId
-
-  const filter = { userId: new mongoose.Types.ObjectId(userId) };
-
-  if (startDate && endDate) {
-    filter.createdAt = {
-      $gte: new Date(startDate),
-      $lte: new Date(endDate),
-    };
-  } else {
-    // Correctly set the date range to the past 7 days
-    const now = new Date();
-    const pastWeek = new Date();
-    pastWeek.setDate(now.getDate() - 1);
-
-    if (timeStamp) {
-      pastWeek.setDate(now.getDate() - timeStamp);
-    }
-
-    // Subtract 7 days from the current date
-
-    filter.createdAt = {
-      $gte: pastWeek,
-      $lte: now,
-    };
+// Wallet balance: your own, or of an account in your network.
+const amountUpdate = asyncHandler(async (req, res) => {
+  try {
+    const principal = resolvePrincipal(req.user);
+    const requestedId = req.params.userId;
+    const ownIds = [String(req.user._id), principal.id];
+    const targetId = !requestedId || requestedId === "undefined" || requestedId === "null" || ownIds.includes(String(requestedId))
+      ? principal.id
+      : requestedId;
+    const row = await loadManagedUser(principal, targetId, {
+      allowSelf: true,
+      projection: "bookingWallet overdraftAllowed overdraftLimit role",
+    });
+    return res.json({
+      wallet: row.bookingWallet,
+      overdraftAllowed: Boolean(row.overdraftAllowed),
+      overdraftLimit: Number(row.overdraftLimit || 0),
+    });
+  } catch (error) {
+    return sendApiError(res, error, "Could not load the wallet balance.");
   }
-  if (transactionType) {
-    filter.type = transactionType;
-  }
-  // Find transactions that match the filter
-  // Add remarks filter for "Online Payment"
-  filter.remarks = "Online Payment";
-  // Fetch filtered transactions
-  const transactions = await Ledger.find(filter)
-    .sort({ createdAt: -1 })
-    .limit(50);
-
-  // Check for missing transactionId and update in bulk
-  const transactionsToUpdate = [];
-  transactions.forEach((transaction) => {
-    if (!transaction.transactionId) {
-      transaction.transactionId = generateTransactionNumber();
-      transactionsToUpdate.push(transaction);
-    }
-  });
-
-  // Save all updated transactions if there are any missing transactionIds
-  if (transactionsToUpdate.length > 0) {
-    await Ledger.bulkWrite(
-      transactionsToUpdate.map((tx) => ({
-        updateOne: {
-          filter: { _id: tx._id },
-          update: { transactionId: tx.transactionId },
-        },
-      }))
-    );
-  }
-
-  return res.status(200).json({ transactions });
 });
 
 const addUnit = asyncHandler(async (req, res) => {
@@ -1557,15 +850,6 @@ const getUnits = asyncHandler(async (req, res) => {
   const units = await unitdb.find().sort({ unit: 1 });
 
   return res.status(200).json({ units });
-});
-
-const verifyPin = asyncHandler(async (req, res) => {
-  const { pin } = req.body;
-  if (pin === "3399") {
-    return res.json({ success: true, message: "PIN Verified" });
-  } else {
-    return res.status(401).json({ success: false, message: "Incorrect PIN" });
-  }
 });
 
 // Get dashboard data based on user role and tenant model
@@ -1755,26 +1039,31 @@ function getPermissions(role, modelType) {
   return permissions;
 }
 
+// Profile of yourself or of an account in your franchise network
+// (Update Profile, Edit Franchise, Rate List).
+const TENANT_PUBLIC_FIELDS = "name code logo branding modelType status isActive";
+
 const superFranchiseeUpdate = asyncHandler(async (req, res) => {
   try {
-    const { _id } = req.query;
-    const sFranchisee = await User.findOne({ _id });
-    // const test = await Testdb.findOne({testName: testName})
+    const principal = resolvePrincipal(req.user);
+    const requestedId = String(req.query?._id || req.body?._id || "").trim();
+    const isOwnRow = !requestedId || requestedId === String(req.user._id);
+    const targetId = isOwnRow ? req.user._id : requestedId;
 
-    if (!sFranchisee) {
-      throw new ApiError(400, "superFranchisee not found");
+    if (!isOwnRow) {
+      await loadManagedUser(principal, targetId, { allowSelf: true, projection: "_id" });
     }
-    res
-      .status(200)
-      .json(
-        new ApiResponse(201, sFranchisee, "superFranchisee found suceessfully")
-      );
+
+    const profile = await User.findOne({ _id: targetId, tenantId: principal.tenantId })
+      .select(`${SECRET_USER_FIELDS} -withdrawalRequests -createdUsers -bookingLedger`)
+      .populate("tenantId", TENANT_PUBLIC_FIELDS)
+      .lean();
+    if (!profile) {
+      return res.status(404).json({ success: false, message: "User not found" });
+    }
+    return res.status(200).json(new ApiResponse(200, profile, "User fetched successfully"));
   } catch (error) {
-    throw new ApiError(
-      500,
-      error,
-      "Something went wrong superFranchisee not found"
-    );
+    return sendApiError(res, error, "Could not load the profile.");
   }
 });
 
@@ -1800,176 +1089,107 @@ const deleteAdminAndTenant = asyncHandler(async (req, res) => {
   }
 });
 
-// Add amount to user's bookingWallet
-const addBookingWalletAmount = async (req, res) => {
+// Lab top-up of its own wallet (older route; the Wallet Transfer page uses
+// /wallet-transfer/top-up). Same atomic, idempotent path: utils/walletTransfer.js.
+const addBookingWalletAmount = asyncHandler(async (req, res) => {
   try {
-    const { amount } = req.body;
-
-    let userId;
-    if (req.user.role === 'staff') {
-      userId = req.user.parentUser._id;
-    } else {
-      userId = req.user._id;
-    }
-
-    // const userId = req.user._id; // Assuming user ID is available in req.user
-    const tenantId = req.user.tenantId._id;
-    // Validation
-    if (!userId || !amount || !tenantId) {
-      return res.status(400).json({
-        success: false,
-        message: "admin details are required"
-      });
-    }
-
-    if (amount <= 0) {
-      return res.status(400).json({
-        success: false,
-        message: "Amount must be greater than 0"
-      });
-    }
-
-    // Find user and update bookingWallet
-    const user = await User.findOneAndUpdate(
-      {
-        _id: userId,
-        tenantId: tenantId
-      },
-      {
-        $inc: { bookingWallet: parseFloat(amount) },
-        $set: { updatedAt: new Date() }
-      },
-      {
-        new: true, // Return updated document
-        runValidators: true
-      }
-    );
-
-    if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: "User not found"
-      });
-    }
-
-    const transactionNumber = generateTransactionNumber();
-    // Optional: Add transaction record to bookingLedger
-    const ledgerEntry = {
-      transactionId: transactionNumber,
-      amount: parseFloat(amount),
-      type: 'credit',
-      description: 'Amount added to booking wallet',
-      timestamp: new Date(),
-      balanceAfterTransaction: user.bookingWallet
-    };
-
-    await User.findOneAndUpdate(
-      {
-        _id: userId,
-        tenantId: tenantId
-      },
-      {
-        $push: { bookingLedger: ledgerEntry }
-      }
-    );
-
-    // Create ledger entry for Admin
-    const savedledgerEntry = await Ledger.create({
-      userId,
-      amount: parseFloat(amount),
-      type: "credit",
-      description: `Self Amount increased by Admin`,
-      balanceAfterTransaction: user.bookingWallet,
-      transactionId: transactionNumber,
-      remarks: `Amount added to booking wallet`,
-      username: `${userId}/${userId}`,
+    const result = await topUpLabWallet({
+      actorUser: req.user,
+      amount: req.body?.amount,
+      remarks: req.body?.remarks,
+      requestKey: req.body?.requestKey,
     });
-
-    // Respond with success and updated wallet balance
-    if (!savedledgerEntry) {
-      return res.status(500).json({
-        success: false,
-        message: "Failed to create ledger entry"
-      });
-    }
-
     return res.status(200).json({
       success: true,
-      message: `₹${amount} added successfully to booking wallet`,
+      message: `₹${result.amount} added successfully to booking wallet`,
       data: {
-        userId: user._id,
-        previousBalance: user.bookingWallet - parseFloat(amount),
-        amountAdded: parseFloat(amount),
-        currentBalance: user.bookingWallet,
-        updatedAt: user.updatedAt
-      }
+        userId: resolvePrincipal(req.user).id,
+        transactionId: result.transactionId,
+        previousBalance: result.previousBalance,
+        amountAdded: result.amount,
+        currentBalance: result.balance,
+        duplicate: result.duplicate,
+        updatedAt: new Date(),
+      },
     });
-
   } catch (error) {
-    console.error('Error adding amount to booking wallet:', error);
-    res.status(500).json({
-      success: false,
-      message: "Internal server error",
-      error: error.message
-    });
+    return sendApiError(res, error, "Could not add the money. Nothing was changed, please try again.");
   }
-};
+});
 
 const franchisee = asyncHandler(async (req, res) => {
-
-  let userId;
-  if (req.user.role === 'staff') {
-    userId = req.user.parentUser;
-  } else {
-    userId = req.user._id;
-  }
-  const tenantId = req.user.tenantId._id;
   try {
-    const franchisees = await User.find(
-      {
-        createdBy: userId,
-        tenantId: tenantId
-      }
-    ).select("-password -refreshToken") // Exclude sensitive info
+    const principal = resolvePrincipal(req.user);
+    const franchisees = await User.find({
+      createdBy: principal.objectId,
+      tenantId: principal.tenantId,
+      role: { $in: ["superFranchisee", "franchisee", "subFranchisee"] },
+    })
+      .select(`${SECRET_USER_FIELDS} -withdrawalRequests -createdUsers`)
+      .sort({ fullName: 1 })
+      .lean();
 
     if (franchisees.length === 0) {
       return res.status(200).json({ success: true, franchisees: [], message: 'No franchisees found' });
     }
-
-    res.status(200).json({ success: true, franchisees });
+    return res.status(200).json({ success: true, franchisees });
   } catch (error) {
-    console.error('Error fetching franchisees:', error);
-    res.status(500).json({ success: false, message: 'Internal server error' });
+    return sendApiError(res, error, "Could not load franchise accounts.");
   }
 });
 
-// Set overdraft permission & limit for a user (franchisee)
+// Set overdraft permission & limit for an account of the network.
+// Lab side: any franchise account. A franchise account: only its own
+// downline, and only when the lab gave it "Can Manage Overdraft".
+const MAX_OVERDRAFT_LIMIT = 10000000;
 const setOverdraft = asyncHandler(async (req, res) => {
   try {
     const { userId, overdraftAllowed, overdraftLimit } = req.body;
-    if (!userId) return res.status(400).json({ success: false, message: 'userId is required' });
+    const principal = resolvePrincipal(req.user);
 
-    // Only allow superAdmin or admins to set overdraft (route will also be protected)
-    if (!['superAdmin', 'admin', 'superFranchisee'].includes(req.user.role)) {
-      return res.status(403).json({ success: false, message: 'Not authorized to set overdraft' });
+    if (!principal.isLabSide) {
+      const owner = await User.findById(principal.objectId).select("canManageOverdraft").lean();
+      if (!owner?.canManageOverdraft) {
+        return res.status(403).json({ success: false, message: 'You are not allowed to manage overdraft limits. Ask the lab to enable it.' });
+      }
     }
+
+    const target = await loadManagedUser(principal, userId, { projection: "_id fullName username" });
 
     const updateObj = {};
     if (typeof overdraftAllowed === 'boolean') updateObj.overdraftAllowed = overdraftAllowed;
-    if (typeof overdraftLimit !== 'undefined') updateObj.overdraftLimit = Number(overdraftLimit) || 0;
+    if (typeof overdraftLimit !== 'undefined') {
+      const limit = Number(overdraftLimit);
+      if (!Number.isFinite(limit) || limit < 0 || limit > MAX_OVERDRAFT_LIMIT) {
+        return res.status(400).json({ success: false, message: 'Overdraft limit must be between 0 and 1,00,00,000.' });
+      }
+      updateObj.overdraftLimit = Math.round(limit * 100) / 100;
+    }
+    if (!Object.keys(updateObj).length) {
+      return res.status(400).json({ success: false, message: 'Nothing to update.' });
+    }
 
-    const updated = await User.findByIdAndUpdate(userId, { $set: updateObj }, { new: true });
+    const updated = await User.findOneAndUpdate(
+      { _id: target._id, tenantId: principal.tenantId },
+      { $set: updateObj },
+      { new: true, projection: "fullName username role overdraftAllowed overdraftLimit bookingWallet" }
+    );
     if (!updated) return res.status(404).json({ success: false, message: 'User not found' });
 
-    // Log activity
-    await updated.logActivity('user_management', { action: 'set_overdraft', by: req.user._id, overdraftAllowed: updated.overdraftAllowed, overdraftLimit: updated.overdraftLimit });
+    // logActivity uses updateOne and never throws
+    await updated.logActivity('user_management', {
+      action: 'set_overdraft',
+      by: req.user._id,
+      overdraftAllowed: updated.overdraftAllowed,
+      overdraftLimit: updated.overdraftLimit,
+    });
 
     return res.status(200).json({ success: true, message: 'Overdraft updated', user: updated });
   } catch (error) {
-    console.error('Error in setOverdraft:', error);
-    res.status(500).json({ success: false, message: 'Internal server error' });
+    return sendApiError(res, error, 'Could not update the overdraft.');
   }
 });
+
 
 const getThemePreference = asyncHandler(async (req, res) => {
   const theme = req.user?.themePreference === "dark" ? "dark" : "light";
@@ -2036,10 +1256,9 @@ export {
   moneyDebitFromSuperFranchisee,
   moneyDebitFromFranchisee,
   moneyDebitFromSubFranchisee,
-  getFilteredTransactionHistory,
+  moneyTransferToMyFranchisee,
   addUnit,
   getUnits,
-  verifyPin,
   superFranchiseeUpdate,
   deleteAdminAndTenant,
   getDashboardData,

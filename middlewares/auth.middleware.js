@@ -5,6 +5,7 @@ import { SuperAdmin } from "../src/models/superAdmin.model.js";
 import { User } from "../src/models/user.model.js";
 import { asyncHandler } from "../src/utils/asyncHandler.js";
 import { ApiError } from "../src/utils/apiError.js";
+import { getNetworkAccessBlock } from "../src/utils/franchiseHierarchy.js";
 import {
   isRefreshTokenTracked,
   readRotatedRefreshToken,
@@ -1077,6 +1078,16 @@ const verifyJWT = asyncHandler(async (req, res, next) => {
   const gate = getTenantSubscriptionGate(user.tenantId);
 
   await validateUserDeviceSession(req, user);
+
+  // A deactivated franchise account (or one whose parent network account is
+  // deactivated) and deactivated staff lose access at once, not only at the
+  // next login. 401 + clearAuth sends the portal back to its login page.
+  const networkBlock = await getNetworkAccessBlock(user);
+  if (networkBlock) {
+    const error = buildUnauthorizedError(networkBlock, "ACCOUNT_DEACTIVATED");
+    error.clearAuth = true;
+    throw error;
+  }
 
   if (shouldBlockWriteOnExpiry(req, gate)) {
     const error = buildForbiddenError(

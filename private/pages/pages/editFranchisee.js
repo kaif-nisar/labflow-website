@@ -1,93 +1,218 @@
-function editFranchi() {
-    // Assuming franchiseeId is passed in the URL as a query parameter
-    const Params = new URLSearchParams(window.location.search)
-    const _id = Params.get('Name');
+/* Edit Franchise: change an account of your own network.
+ * The server checks that the account is below you; this page only shows
+ * the options that apply (username and overdraft permission: lab only).
+ * The shell runs this file again on every visit: no top-level const/let.
+ */
+var EF_LABELS = { admin: "Lab (Admin)", superFranchisee: "Super Franchisee", franchisee: "Franchisee", subFranchisee: "Sub Franchisee" };
+var efState = { id: "", busy: false, original: null, isLab: false };
 
-    // Function to fetch franchisee data by ID
-    async function getFranchiseeById() {
-        if (_id) {
-            fetch(`${BASE_URL}/api/v1/user/superFranchisee-fetch?_id=${_id}`)
-                .then(response => response.json())
-                .then(data => {
-                    data = data.data;
-                    console.log(data)
-                    // Pre-fill form fields with data
-                    document.getElementById('firstname').value = data.fullName;
-                    document.getElementById('email').value = data.email;
-                    document.getElementById('phone').value = data.phoneNo;
-                    document.getElementById('username').value = data.username;
-                    document.getElementById('password').value = data.password; // Usually, this is not pre-filled for security reasons
-                    document.getElementById('state').value = data.state;
-                    document.getElementById('city').value = data.city;
-                    document.getElementById('district').value = data.district;
-                    document.getElementById('postOffice').value = data.postOffice;
-                    document.getElementById('pincode').value = data.pinCode;
-                    document.getElementById('address').value = data.address;
-                    document.getElementById('submissionDate').value = data.updatedAt;
+function efCurrentUser() {
+    try {
+        if (typeof user !== "undefined" && user) return user;
+    } catch (e) { /* not declared in this shell */ }
+    return window.user || null;
+}
 
-                    // Set the status dropdown based on isActive value
-                    if (data.isActive) {
-                        document.getElementById('status').value = 'active'; // If true, set 'active'
-                    } else {
-                        document.getElementById('status').value = 'inactive'; // If false, set 'inactive'
-                    }
+function efEscape(value) {
+    return String(value == null ? "" : value)
+        .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
 
-                    // Set overdraft permission checkbox
-                    if (document.getElementById('canManageOverdraft')) {
-                        document.getElementById('canManageOverdraft').checked = data.canManageOverdraft || false;
-                    }
-                })
-                .catch(error => console.error('Error fetching franchisee data:', error));
+function efBanner(kind, html) {
+    var banner = document.getElementById("afrBanner");
+    if (!banner) return;
+    banner.className = html ? "afr-banner afr-show afr-" + kind : "afr-banner";
+    banner.innerHTML = html || "";
+}
+
+function efValue(id) {
+    var el = document.getElementById(id);
+    return el ? String(el.value || "").trim() : "";
+}
+
+function efSet(id, value) {
+    var el = document.getElementById(id);
+    if (el) el.value = value == null ? "" : String(value);
+}
+
+function efMark(field, invalid) {
+    var box = document.querySelector('#afrEditApp [data-field="' + field + '"]');
+    if (box) box.classList.toggle("afr-invalid", Boolean(invalid));
+    return !invalid;
+}
+
+function afrTogglePassword(button) {
+    var input = button && button.parentElement ? button.parentElement.querySelector("input") : null;
+    if (!input) return;
+    var show = input.type === "password";
+    input.type = show ? "text" : "password";
+    button.innerHTML = show ? '<i class="fas fa-eye-slash"></i>' : '<i class="fas fa-eye"></i>';
+    button.setAttribute("aria-label", show ? "Hide password" : "Show password");
+}
+
+function efBack() {
+    if (typeof loadPage === "function") loadPage("List_franchisse");
+}
+
+function efTargetId() {
+    var params = new URLSearchParams(window.location.search);
+    var raw = params.get("_id") || params.get("Name") || "";
+    try { raw = decodeURIComponent(raw); } catch (e) { /* keep raw */ }
+    raw = String(raw).trim();
+    return /^[a-f0-9]{24}$/i.test(raw) ? raw : "";
+}
+
+function efMoney(value) {
+    var number = Number(value || 0);
+    return "Rs. " + number.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function efFill(data) {
+    efState.original = data;
+    efSet("firstname", data.fullName);
+    efSet("email", data.email);
+    efSet("phone", data.phoneNo);
+    efSet("username", data.username);
+    efSet("password", "");
+    efSet("state", data.state);
+    efSet("city", data.city);
+    efSet("district", data.district);
+    efSet("postOffice", data.postOffice);
+    efSet("pincode", data.pinCode);
+    efSet("address", data.address);
+    efSet("status", data.isActive === false ? "inactive" : "active");
+
+    var overdraft = document.getElementById("canManageOverdraft");
+    if (overdraft) overdraft.checked = Boolean(data.canManageOverdraft);
+    var overdraftBox = document.getElementById("efOverdraftBox");
+    if (overdraftBox) overdraftBox.style.display = efState.isLab && data.role !== "subFranchisee" ? "block" : "none";
+
+    var username = document.getElementById("username");
+    if (username) username.readOnly = !efState.isLab;
+    var hint = document.getElementById("efUsernameHint");
+    if (hint) hint.textContent = efState.isLab
+        ? "Changing it changes how this account logs in. Accounts below it keep their usernames."
+        : "Only the lab can change a login username.";
+
+    var title = document.getElementById("efTitle");
+    if (title) title.textContent = "Edit " + (EF_LABELS[data.role] || "account") + ": " + (data.fullName || data.username || "");
+
+    var meta = document.getElementById("efMeta");
+    if (meta) {
+        var joined = data.createdAt ? new Date(data.createdAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "-";
+        meta.innerHTML =
+            "<div><span>Role</span><b>" + efEscape(EF_LABELS[data.role] || data.role || "-") + "</b></div>" +
+            "<div><span>Wallet balance</span><b>" + efEscape(efMoney(data.bookingWallet)) + "</b></div>" +
+            "<div><span>Overdraft</span><b>" + efEscape(data.overdraftAllowed ? "Up to " + efMoney(data.overdraftLimit) : "Not allowed") + "</b></div>" +
+            "<div><span>Joined</span><b>" + efEscape(joined) + "</b></div>" +
+            "<div><span>Status</span><b style=\"color:" + (data.isActive === false ? "#b91c1c" : "#15803d") + "\">" + (data.isActive === false ? "Inactive" : "Active") + "</b></div>";
+    }
+    var submit = document.getElementById("submitBtn");
+    if (submit) submit.disabled = false;
+}
+
+async function efLoad() {
+    efState.id = efTargetId();
+    if (!efState.id) {
+        efBanner("error", "No account selected. Open an account from the franchise list.");
+        return;
+    }
+    try {
+        var response = await fetch(BASE_URL + "/api/v1/user/superFranchisee-fetch?_id=" + encodeURIComponent(efState.id));
+        var result = {};
+        try { result = await response.json(); } catch (e) { result = {}; }
+        if (!response.ok || !result.data) {
+            efBanner("error", efEscape(result.message || "Could not load this account."));
+            return;
         }
-    };
-    getFranchiseeById();
+        efFill(result.data);
+    } catch (error) {
+        console.error("Load franchise failed:", error);
+        efBanner("error", "Could not reach the server. Check the connection and try again.");
+    }
+}
 
-    // Function to update franchisee data
-    async function updateFranchisee() {
-        const Params = new URLSearchParams(window.location.search);
-        const _id = Params.get('Name'); // Get the ID again for the update
-        const status = document.getElementById('status').value === 'active'; // Convert to boolean
-        const data = {
-            fullName: document.getElementById('firstname').value,
-            email: document.getElementById('email').value,
-            phoneNo: document.getElementById('phone').value,
-            username: document.getElementById('username').value,
-            state: document.getElementById('state').value,
-            city: document.getElementById('city').value,
-            district: document.getElementById('district').value,
-            postOffice: document.getElementById('postOffice').value,
-            pinCode: document.getElementById('pincode').value,
-            address: document.getElementById('address').value,
-            updatedAt: document.getElementById('submissionDate').value,
-            isActive: status, // Use isActive instead of status
-            canManageOverdraft: document.getElementById('canManageOverdraft')?.checked || false
-        };
-        try {
-            const response = await fetch(`${BASE_URL}/api/v1/user/superFranchisee-update?_id= ${_id}`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify(data),
-            });
+function efValidate() {
+    var ok = true;
+    var phoneDigits = efValue("phone").replace(/\D/g, "");
+    var pin = efValue("pincode");
+    var password = (document.getElementById("password") || {}).value || "";
+    ok = efMark("fullName", efValue("firstname").length < 2) && ok;
+    ok = efMark("email", !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(efValue("email"))) && ok;
+    ok = efMark("phoneNo", phoneDigits !== "" && (phoneDigits.length < 10 || phoneDigits.length > 13)) && ok;
+    ok = efMark("username", !/^[a-z0-9._@/-]{3,80}$/.test(efValue("username").toLowerCase())) && ok;
+    ok = efMark("password", password !== "" && password.trim().length < 6) && ok;
+    ok = efMark("pinCode", pin !== "" && !/^\d{6}$/.test(pin)) && ok;
+    return ok;
+}
 
-            if (!response.ok) {
-                throw new Error('Network response was not ok');
-            }
-
-            const result = await response.json();
-
-            if (result) alert('Franchisee updated successfully!');
-        } catch (error) {
-            console.error('Error updating franchisee data:', error);
-            alert('Failed to update franchisee. Please try again.');
-        }
+async function efSave() {
+    if (efState.busy || !efState.id || !efState.original) return;
+    efBanner("", "");
+    if (!efValidate()) {
+        efBanner("error", "Please correct the highlighted fields.");
+        return;
     }
 
-    // Event listener for the submit button
-    document.getElementById('submitBtn').addEventListener('click', (event) => {
-        event.preventDefault(); // Prevent default form submission
-        updateFranchisee(); // Call update function
-    });
+    var makeInactive = efValue("status") === "inactive";
+    if (makeInactive && efState.original.isActive !== false &&
+        !confirm("Deactivate " + (efState.original.fullName || efState.original.username) + "?\n\nThis account and every account below it will be signed out and cannot log in until you activate it again.")) {
+        return;
+    }
+
+    var payload = {
+        fullName: efValue("firstname"),
+        email: efValue("email"),
+        phoneNo: efValue("phone"),
+        state: efValue("state"),
+        city: efValue("city"),
+        district: efValue("district"),
+        postOffice: efValue("postOffice"),
+        pinCode: efValue("pincode"),
+        address: efValue("address"),
+        isActive: !makeInactive,
+    };
+    if (efState.isLab) {
+        payload.username = efValue("username").toLowerCase();
+        var overdraftBox = document.getElementById("efOverdraftBox");
+        if (overdraftBox && overdraftBox.style.display !== "none") {
+            payload.canManageOverdraft = Boolean((document.getElementById("canManageOverdraft") || {}).checked);
+        }
+    }
+    var password = ((document.getElementById("password") || {}).value || "").trim();
+    if (password) payload.password = password;
+
+    efState.busy = true;
+    var submit = document.getElementById("submitBtn");
+    if (submit) submit.disabled = true;
+    try {
+        var response = await fetch(BASE_URL + "/api/v1/user/superFranchisee-update?_id=" + encodeURIComponent(efState.id), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+        });
+        var result = {};
+        try { result = await response.json(); } catch (e) { result = {}; }
+        if (response.ok && result.data) {
+            efFill(result.data);
+            efBanner("ok", "<b>Saved.</b>" + (password ? " The new password works from the next login." : ""));
+        } else {
+            efBanner("error", efEscape(result.message || "Could not save the changes."));
+        }
+    } catch (error) {
+        console.error("Save franchise failed:", error);
+        efBanner("error", "Could not reach the server. Check the connection and try again.");
+    } finally {
+        efState.busy = false;
+        if (submit) submit.disabled = !efState.original;
+    }
 }
-editFranchi();
+
+(function efInit() {
+    var current = efCurrentUser();
+    var role = current ? (current.role === "staff" ? (current.parentRole || (current.createdBy && current.createdBy.role)) : current.role) : "";
+    efState.isLab = role === "admin";
+    efState.original = null;
+    efLoad();
+})();

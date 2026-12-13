@@ -4,208 +4,270 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Search Page</title>
+    <title>Sample Reception</title>
     <link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css">
 </head>
 <style>
-    /* Styles */
-    .containerouter {
+    /* Everything is namespaced under .smp-app: the admin shell keeps class
+       selectors of a loaded page global, so generic names would leak. */
+    .smp-app {
+        --smp-ink: #1f2937;
+        --smp-muted: #6b7280;
+        --smp-line: #e5e7eb;
+        --smp-blue: #2563eb;
+        --smp-green: #15803d;
+        --smp-red: #b91c1c;
+        --smp-amber: #b45309;
+        max-width: 1100px;
+        margin: 24px auto;
+        color: var(--smp-ink);
+        font-size: 15px;
+    }
+
+    .smp-app .smp-card {
+        background: #fff;
+        border: 1px solid var(--smp-line);
+        border-radius: 10px;
+        padding: 20px;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+    }
+
+    .smp-app .smp-title {
         display: flex;
         align-items: center;
-        justify-content: center;
-        height: 40vh;
-        background-color: #f7fafc;
+        gap: 8px;
+        font-size: 1.15rem;
+        font-weight: 700;
+        margin: 0 0 4px;
     }
 
-    .container {
-        background-color: white;
-        padding: 32px;
-        border-radius: 8px;
-        box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+    .smp-app .smp-title i { color: var(--smp-blue); }
+
+    .smp-app .smp-hint {
+        color: var(--smp-muted);
+        font-size: 0.9rem;
+        margin: 0 0 14px;
     }
 
-    .label {
-        color: #4a5568;
-        font-size: 1.25rem;
-        font-weight: bold;
-        margin-bottom: 8px;
-    }
-
-    .search-container {
+    .smp-app .smp-search {
         display: flex;
-        align-items: center;
-        border: 1px solid #cbd5e0;
-        border-radius: 8px;
-        overflow: hidden;
-    }
-
-    .search-input {
-        padding: 12px 16px;
-        width: 40rem;
-        outline: none;
-        border: none;
-    }
-
-    .search-button {
-        background-color: #4299e1;
-        color: white;
-        padding: 12px 16px;
-        cursor: pointer;
-        border: none;
-    }
-
-    .search-button:hover {
-        background-color: #2b6cb0;
-    }
-
-    /* Popup styles */
-    .popup-overlay {
-        position: fixed;
-        top: 0;
-        left: 0;
-        width: 100%;
-        height: 100vh;
-        background: rgba(0, 0, 0, 0.6);
-        display: none;
-        justify-content: center;
-        align-items: center;
-        overflow-y: scroll;
-        z-index: 100002;
-    }
-
-    .popup-content {
-        background-color: rgb(255, 251, 251);
-        margin-top: 150px;
-        margin-bottom: 50px;
-        padding: 25px;
-        border-radius: 8px;
-        width: auto;
-        max-width: 90%;
-        box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
-    }
-
-    .popup-content h3 {
-        margin-top: 0;
-        color: #333;
-        font-size: 1.5rem;
-        font-weight: bold;
-        text-align: center;
-    }
-
-    .popup-message {
-        width: 100%;
-        display: flex;
-        margin-top: 10px;
-        color: #555;
-        font-size: 1.1rem;
-        text-align: center;
         gap: 10px;
+        flex-wrap: wrap;
     }
 
-    .popup-buttons {
+    .smp-app .smp-search input {
+        flex: 1 1 260px;
+        min-width: 0;
+        padding: 10px 14px;
+        border: 1px solid #cbd5e1;
+        border-radius: 8px;
+        font-size: 1rem;
+        outline: none;
+    }
+
+    .smp-app .smp-search input:focus {
+        border-color: var(--smp-blue);
+        box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+    }
+
+    .smp-app .smp-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 10px 18px;
+        border: none;
+        border-radius: 8px;
+        font-size: 0.95rem;
+        font-weight: 600;
+        cursor: pointer;
+        color: #fff;
+        background: var(--smp-blue);
+        white-space: nowrap;
+    }
+
+    .smp-app .smp-btn:hover:not(:disabled) { filter: brightness(0.93); }
+    .smp-app .smp-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .smp-app .smp-btn.smp-accept { background: var(--smp-green); }
+    .smp-app .smp-btn.smp-reject { background: var(--smp-red); }
+    .smp-app .smp-btn.smp-lose { background: var(--smp-amber); }
+    .smp-app .smp-btn.smp-close { background: #6b7280; }
+
+    .smp-app .smp-legend {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 10px;
+        margin-top: 16px;
+        font-size: 0.85rem;
+        color: var(--smp-muted);
+    }
+
+    .smp-app .smp-legend div {
+        border: 1px dashed var(--smp-line);
+        border-radius: 8px;
+        padding: 8px 10px;
+    }
+
+    .smp-app .smp-legend b { color: var(--smp-ink); }
+
+    .smp-overlay {
+        position: fixed;
+        inset: 0;
+        background: rgba(15, 23, 42, 0.55);
+        display: none;
+        align-items: flex-start;
+        justify-content: center;
+        overflow-y: auto;
+        z-index: 100002;
+        padding: 90px 12px 40px;
+    }
+
+    .smp-overlay.smp-open { display: flex; }
+
+    .smp-overlay .smp-dialog {
+        background: #fff;
+        border-radius: 12px;
+        width: min(820px, 100%);
+        padding: 20px;
+        box-shadow: 0 20px 40px rgba(0, 0, 0, 0.25);
+        color: #1f2937;
+    }
+
+    .smp-overlay .smp-dialog-head {
         display: flex;
+        align-items: center;
         justify-content: space-between;
+        gap: 10px;
         flex-wrap: wrap;
-        margin-top: 20px;
+        margin-bottom: 12px;
+    }
+
+    .smp-overlay .smp-dialog-head h3 {
+        margin: 0;
+        font-size: 1.2rem;
+        font-weight: 700;
+    }
+
+    .smp-overlay .smp-chip {
+        display: inline-block;
+        padding: 3px 10px;
+        border-radius: 999px;
+        font-size: 0.8rem;
+        font-weight: 700;
+        background: #e0e7ff;
+        color: #3730a3;
+    }
+
+    .smp-overlay .smp-chip.smp-chip-ok { background: #dcfce7; color: #166534; }
+    .smp-overlay .smp-chip.smp-chip-wait { background: #fef3c7; color: #92400e; }
+
+    .smp-overlay .smp-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
         gap: 8px;
     }
 
-    .popup-buttons button {
-        padding: 10px 20px;
-        font-size: 1rem;
-        cursor: pointer;
-        border-radius: 5px;
-        border: none;
-    }
-
-    .popup-buttons .accept-btn {
-        background-color: #28a745;
-        color: white;
-    }
-
-    .popup-buttons .reject-btn {
-        background-color: #dc3545;
-        color: white;
-    }
-
-    .popup-buttons .close-btn {
-        background-color: #6c757d;
-        color: white;
-    }
-
-    .popup-buttons button:hover {
-        opacity: 0.9;
-    }
-
-    .text {
+    .smp-overlay .smp-field {
+        border: 1px solid #e5e7eb;
+        border-radius: 8px;
+        padding: 8px 12px;
         text-align: left;
-        margin: 1rem 0rem;
-        border: 1px solid rgba(43, 43, 43, 0.409);
-        padding: 0.5rem 1rem;
-        border-radius: 0.25rem;
+        line-height: 1.35;
+        word-break: break-word;
     }
 
-    .text span {
-        font-weight: bold;
+    .smp-overlay .smp-field span {
+        display: block;
+        font-size: 0.75rem;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+        color: #6b7280;
+        font-weight: 700;
     }
 
-    .text i {
-        margin-right: 0.5rem;
-        color: #1b1b1b;
+    .smp-overlay .smp-field.smp-wide { grid-column: 1 / -1; }
+
+    .smp-overlay .smp-note {
+        margin: 12px 0 0;
+        font-size: 0.85rem;
+        color: #6b7280;
     }
 
-    .popup-buttons i {
-        margin-right: 0.5rem;
+    .smp-overlay .smp-message {
+        text-align: center;
+        padding: 18px 8px;
+        color: #374151;
     }
 
-    @media screen and (max-width: 500px) {
-        .popup-content {
-            margin-top: 377px;
-        }
-        .popup-message {
-            flex-direction: column;
-            align-items: center;
-        }
+    .smp-overlay .smp-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        justify-content: flex-end;
+        margin-top: 16px;
     }
+
+    .smp-overlay .smp-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 18px;
+        border: none;
+        border-radius: 8px;
+        font-size: 0.95rem;
+        font-weight: 600;
+        cursor: pointer;
+        color: #fff;
+    }
+
+    .smp-overlay .smp-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .smp-overlay .smp-btn.smp-accept { background: #15803d; }
+    .smp-overlay .smp-btn.smp-reject { background: #b91c1c; }
+    .smp-overlay .smp-btn.smp-lose { background: #b45309; }
+    .smp-overlay .smp-btn.smp-close { background: #6b7280; }
 </style>
 
 <body>
-    <!-- Search Container -->
-    <div class="w-full bg-white p-6 rounded-lg shadow-md mt-10">
-        <label for="search" class="text-gray-700 text-lg font-semibold block mb-2">
-            <i class="fa-solid fa-barcode mr-2 text-blue-600"></i>Search by Barcode ID only
-        </label>
-        <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-            <input id="search" type="text" placeholder="Enter barcode..."
-                class="flex-1 px-4 py-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-400 text-gray-700" />
-            <button onclick="searchBooking()"
-                class="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 flex items-center justify-center gap-2">
-                <i class="fas fa-search"></i>
-                Search
-            </button>
+    <div class="smp-app">
+        <div class="smp-card">
+            <h2 class="smp-title"><i class="fa-solid fa-barcode"></i>Sample Reception</h2>
+            <p class="smp-hint">Scan or type the barcode on the tube, then Accept, mark it Lost, or Reject the booking.</p>
+            <div class="smp-search">
+                <input id="search" type="text" placeholder="Scan or enter barcode..." autocomplete="off" autofocus
+                    onkeydown="samplesSearchKey(event)" />
+                <button type="button" class="smp-btn" id="smpSearchBtn" onclick="searchBooking()">
+                    <i class="fas fa-search"></i>Search
+                </button>
+            </div>
+            <div class="smp-legend">
+                <div><b>Accept</b> &ndash; the tube has reached the lab. The booking moves to Pending for testing.</div>
+                <div><b>Lose</b> &ndash; undo an accepted tube (lost or wrong). If no tube is left, the booking returns to On Hold.</div>
+                <div><b>Reject</b> &ndash; cancel the whole booking. The franchise wallet is refunded and the commissions are reversed.</div>
+            </div>
         </div>
     </div>
 
-    <!-- Popup overlay -->
-    <div class="popup-overlay" id="popupOverlay">
-        <div class="popup-content">
-            <h3 id="popupTitle">Booking Information</h3>
-            <div id="popupMessage" class="popup-message">
-
+    <!-- Booking details -->
+    <div class="smp-overlay" id="popupOverlay" role="dialog" aria-modal="true" aria-labelledby="popupTitle"
+        onclick="samplesOverlayClick(event, this)">
+        <div class="smp-dialog">
+            <div class="smp-dialog-head">
+                <h3 id="popupTitle">Booking Information</h3>
+                <span class="smp-chip" id="smpStatusChip" style="display:none"></span>
             </div>
-            <div class="popup-buttons">
-                <button class="accept-btn" id="acceptBtn" onclick="acceptBooking()"><i
+            <div id="popupMessage"></div>
+            <div class="smp-actions">
+                <button type="button" class="smp-btn smp-accept" id="acceptBtn" onclick="acceptBooking()"><i
                         class="fa-regular fa-circle-check"></i>Accept</button>
-                <button class="reject-btn" id="rejectBtn" onclick="rejectBooking()"><i
-                        class="fa-regular fa-square-minus"></i>Reject</button>
-                <button class="reject-btn" id="rejectBtnbarcode" onclick="rejectBarcode()"><i
+                <button type="button" class="smp-btn smp-lose" id="rejectBtnbarcode" onclick="rejectBarcode()"><i
                         class="fa-solid fa-barcode"></i>Lose</button>
-                <button class="close-btn" onclick="closePopup()"><i class="fa-solid fa-circle-xmark"></i>Close</button>
+                <button type="button" class="smp-btn smp-reject" id="rejectBtn" onclick="rejectBooking()"><i
+                        class="fa-regular fa-square-minus"></i>Reject</button>
+                <button type="button" class="smp-btn smp-close" onclick="closePopup()"><i
+                        class="fa-solid fa-circle-xmark"></i>Close</button>
             </div>
         </div>
     </div>
-
-
 </body>
 
 </html>

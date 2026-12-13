@@ -282,6 +282,13 @@ async function getFranchiseeById(targetUserId) {
         const franchiseeData = data.data;
         currentProfileData = franchiseeData;
 
+        // Lab name, logo and report branding belong to the lab: franchise
+        // accounts share the lab's branding and cannot change it.
+        const brandingCard = document.getElementById("card-branding");
+        if (brandingCard) {
+            brandingCard.style.display = franchiseeData.role === "admin" ? "" : "none";
+        }
+
         // Populate fields
         const currentUserEl = document.getElementById("currentUser");
         if (currentUserEl) {

@@ -5,314 +5,401 @@ import { Package } from "../models/addPackage.model.js";
 import { Ledger } from "../models/ledger.model.js";
 import { User } from "../models/user.model.js";
 import { Types } from "mongoose";
+import mongoose from "mongoose";
 import { hydrateLiveCatalogSampleTypes } from "../utils/bookingPackageResolver.js";
-// Bulk price assignment API
+import { ApiError } from "../utils/apiError.js";
+import { idOf, loadManagedUser, resolvePrincipal, toObjectId } from "../utils/franchiseHierarchy.js";
+
+// ---------------------------------------------------------------------------
+// Price assignment rules (Assign Price, Rate List, Bulk Pricing)
+// ---------------------------------------------------------------------------
+// - the lab prices any franchise account of the lab;
+// - a franchise account prices only the accounts it created, and only items
+//   assigned to itself, never below its own price: below it, the booking
+//   commission chain would pay the network more than the child paid and the
+//   lab would carry the loss;
+// - the item's MRP (final_price) is the lab's: only the lab side changes it;
+// - "assigned by" is always the signed-in account (staff: their parent).
+const CATALOG_MODELS = [
+  { type: "test", model: testSchema, label: "Test" },
+  { type: "panel", model: addPannel, label: "Panel" },
+  { type: "package", model: Package, label: "Package" },
+];
+const MAX_ITEM_PRICE = 10000000;
+
+function createPriceGuard(req) {
+  const principal = resolvePrincipal(req.user);
+  const targetCache = new Map();
+  return {
+    principal,
+    async checkTarget(franchiseeId) {
+      const key = idOf(franchiseeId);
+      if (!targetCache.has(key)) {
+        targetCache.set(key, (async () => {
+          const target = await loadManagedUser(principal, key, { projection: "_id createdBy role fullName" });
+          if (!principal.isLabSide && idOf(target.createdBy) !== principal.id) {
+            throw new ApiError(403, "You can set prices only for the accounts you created.");
+          }
+          return target;
+        })());
+      }
+      return targetCache.get(key);
+    },
+    /** Lowest price the signed-in account may give for this catalog document. */
+    floorFor(doc, itemName = "this item") {
+      if (principal.isLabSide) return 0;
+      const own = (doc?.assignedPrices || []).find((entry) => idOf(entry?.userId) === principal.id);
+      if (!own) {
+        throw new ApiError(403, `${itemName} is not assigned to you, so you cannot price it for others.`);
+      }
+      return Number(own.price) || 0;
+    },
+  };
+}
+
+const parsePriceValue = (value) => {
+  if (value === undefined || value === null || value === "") return null;
+  const price = Number(value);
+  if (!Number.isFinite(price) || price < 0 || price > MAX_ITEM_PRICE) return null;
+  return Math.round(price * 100) / 100;
+};
+
+const sendPricingError = (res, error, fallback) => {
+  const statusCode = Number(error?.statusCode) || 500;
+  if (statusCode >= 500) console.error(fallback, error);
+  return res.status(statusCode).json({
+    success: false,
+    message: statusCode >= 500 ? fallback : error.message,
+  });
+};
+
+// Pricing pages: whose prices a request may read.
+// A franchise reads its own prices (staff: their parent's) and the prices of
+// the accounts of its network; one price per account, whoever set it.
+async function resolvePricingQueryScope(req, userId, oldId) {
+  const principal = resolvePrincipal(req.user);
+  const scopedUserId = principal.isLabSide ? String(userId || principal.id) : principal.id;
+  const rawOldId = String(oldId || "").trim();
+  const scopedOldId = rawOldId && rawOldId !== "undefined" && rawOldId !== "null" ? rawOldId : undefined;
+  if (scopedOldId && scopedOldId !== principal.id && scopedOldId !== String(req.user._id)) {
+    await loadManagedUser(principal, scopedOldId, { allowSelf: true, projection: "_id" });
+  }
+  return { userId: scopedUserId, oldId: scopedOldId };
+}
+
+// Bulk price assignment API (Rate List "Save")
 const assignTestPrice = asyncHandler(async (req, res) => {
   try {
     const { items } = req.body;
-    let successCount = 0;
-    let failedItems = [];
-    let testSuccess = 0
-    let panelSuccess = 0
-    let packageSuccess = 0;
-    // let newId;
-    let test = [];
-    let panel = [];
-    let packages = [];
-    for (let item of items) {
-      const {
-        type,
-        testId,
-        price,
-        commissionRate,
-        finalPrice,
-        franchiseeId,
-        assignedBy,
-      } = item;
-      // ID validation
-      if (!testId || !Types.ObjectId.isValid(testId)) {
-        throw new Error(`Invalid testId format: ${testId}`);
-      }
-      // Check price
-      if (price === undefined || price === null || price === "") {
-        throw new Error(`Price is missing or invalid for item: ${testId}`);
-      }
-
-      // Check other required fields
-      if (!franchiseeId || !assignedBy) {
-        throw new Error(`Missing required fields for item: ${testId}`);
-      }
-
-      if (type == "test") {
-        test.push({
-          testId,
-          price,
-          commissionRate,
-          finalPrice,
-          franchiseeId,
-          assignedBy
-        })
-      } else if (type == "panel") {
-        panel.push({
-          testId,
-          price,
-          commissionRate,
-          finalPrice,
-          franchiseeId,
-          assignedBy
-        });
-      } else if (type == 'package') {
-        packages.push({
-          testId,
-          price,
-          commissionRate,
-          finalPrice,
-          franchiseeId,
-          assignedBy
-        });
-      }
+    if (!Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ message: "No prices to save." });
     }
-    function bulkWriteUpdate(test) {
-      return test.map((item => ({
+    if (items.length > 5000) {
+      return res.status(400).json({ message: "At most 5000 prices can be saved at once." });
+    }
+
+    const guard = createPriceGuard(req);
+    const tenantId = guard.principal.tenantId;
+    const failedItems = [];
+    const buckets = { test: [], panel: [], package: [] };
+
+    for (const item of items) {
+      const { type, testId, price, commissionRate, franchiseeId } = item || {};
+      if (!testId || !Types.ObjectId.isValid(String(testId))) {
+        return res.status(400).json({ message: `Invalid testId format: ${testId}` });
+      }
+      const parsedPrice = parsePriceValue(price);
+      if (parsedPrice === null) {
+        return res.status(400).json({ message: `Price is missing or invalid for item: ${testId}` });
+      }
+      if (!franchiseeId) {
+        return res.status(400).json({ message: `Missing required fields for item: ${testId}` });
+      }
+      if (!buckets[type]) {
+        failedItems.push({ testId, reason: "Unknown item type" });
+        continue;
+      }
+      buckets[type].push({
+        testId: String(testId),
+        price: parsedPrice,
+        commissionRate: Number(commissionRate) || 0,
+        franchiseeId: String(franchiseeId),
+      });
+    }
+
+    // every account receiving a price must be one this account may price
+    const allTargets = new Set(Object.values(buckets).flat().map((item) => item.franchiseeId));
+    for (const targetId of allTargets) {
+      await guard.checkTarget(targetId);
+    }
+
+    const assignedBy = guard.principal.objectId;
+    const results = {};
+    for (const { type, model } of CATALOG_MODELS) {
+      const list = buckets[type];
+      if (!list.length) {
+        results[type] = 0;
+        continue;
+      }
+      // only items of this lab; a franchise never below its own price
+      const docs = await model
+        .find({ _id: { $in: [...new Set(list.map((item) => item.testId))] }, tenantId })
+        .select("assignedPrices Name name packageName")
+        .lean();
+      const docById = new Map(docs.map((doc) => [String(doc._id), doc]));
+      const valid = [];
+      for (const item of list) {
+        const doc = docById.get(item.testId);
+        if (!doc) {
+          failedItems.push({ testId: item.testId, reason: "Not found in this lab" });
+          continue;
+        }
+        const itemName = doc.Name || doc.name || doc.packageName || "This item";
+        const floor = guard.floorFor(doc, itemName);
+        if (item.price < floor) {
+          failedItems.push({ testId: item.testId, reason: `${itemName}: price below your own price ₹${floor}` });
+          continue;
+        }
+        valid.push(item);
+      }
+      if (!valid.length) {
+        results[type] = 0;
+        continue;
+      }
+
+      const updateOps = valid.map((item) => ({
         updateOne: {
-          filter: { _id: item.testId, "assignedPrices.userId": item.franchiseeId },
+          filter: { _id: item.testId, tenantId, "assignedPrices.userId": new Types.ObjectId(item.franchiseeId) },
           update: {
             $set: {
-              "assignedPrices.$.price": Number(item.price),
-              "assignedPrices.$.commission": Number(item.commissionRate),
-            }
-          }
-        }
-      })
-      ))
-    }
-    function bulkWritePush(test) {
-      return test.map(t => ({
+              "assignedPrices.$.price": item.price,
+              "assignedPrices.$.commission": item.commissionRate,
+              "assignedPrices.$.assignedBy": assignedBy,
+              "assignedPrices.$.assignedAt": new Date(),
+            },
+          },
+        },
+      }));
+      const pushOps = valid.map((item) => ({
         updateOne: {
-          filter: { _id: t.testId, "assignedPrices.userId": { $ne: t.franchiseeId } },
+          filter: { _id: item.testId, tenantId, "assignedPrices.userId": { $ne: new Types.ObjectId(item.franchiseeId) } },
           update: {
             $push: {
               assignedPrices: {
-                userId: new Types.ObjectId(t.franchiseeId),
-                assignedBy: new Types.ObjectId(t.assignedBy),
-                price: Number(t.price),
-                commission: Number(t.commissionRate),
-                assignedAt: new Date()
-              }
-
-            }
-          }
-        }
-      }))
+                userId: new Types.ObjectId(item.franchiseeId),
+                assignedBy,
+                price: item.price,
+                commission: item.commissionRate,
+                assignedAt: new Date(),
+              },
+            },
+          },
+        },
+      }));
+      // update first, then push: run together, a fresh push could be updated
+      // again by the first batch and counted twice
+      const updated = await model.bulkWrite(updateOps, { ordered: false });
+      const pushed = await model.bulkWrite(pushOps, { ordered: false });
+      results[type] = (updated.modifiedCount || 0) + (pushed.modifiedCount || 0);
     }
-    
-    const ft = performance.now()
-    // Process test assignments in bulk using bulkWrite
-    const bulkTestUpdate = bulkWriteUpdate(test)
-    const bulkTestCreate = bulkWritePush(test)
-    const bulkPanelUpdate = bulkWriteUpdate(panel)
-    const bulkPanelCreate =bulkWritePush(panel)
-    const bulkPackageUpdate = bulkWriteUpdate(packages)
-    const bulkPackageCreate = bulkWritePush(packages)
 
-    const startTime = performance.now();
+    const testSuccess = results.test || 0;
+    const panelSuccess = results.panel || 0;
+    const packageSuccess = results.package || 0;
+    const successCount = testSuccess + panelSuccess + packageSuccess;
 
-    const [testUpdateReq, testPushReq, panelUpdateReq, panelPushReq, packageUpdateReq, PackagePushReq] = await Promise.all([
-      testSchema.bulkWrite(bulkTestUpdate, { ordered: false }),
-      testSchema.bulkWrite(bulkTestCreate, { ordered: false }),
-      addPannel.bulkWrite(bulkPanelUpdate, { ordered: false }),
-      addPannel.bulkWrite(bulkPanelCreate, { ordered: false }),
-      Package.bulkWrite(bulkPackageUpdate, { ordered: false }),
-      Package.bulkWrite(bulkPackageCreate, { ordered: false })
-    ])
-    const endTime = performance.now();
-
-    console.log(`total updating time${(endTime - startTime).toFixed(2)}`)
-    testSuccess = testPushReq.modifiedCount + testUpdateReq.modifiedCount
-    panelSuccess = panelUpdateReq.modifiedCount + panelPushReq.modifiedCount
-    packageSuccess = packageUpdateReq.modifiedCount + PackagePushReq.modifiedCount
-    successCount = testSuccess + panelSuccess + packageSuccess
-
-    res.status(200).json({
+    return res.status(200).json({
       message: `${successCount} prices assigned successfully (${testSuccess} tests, ${panelSuccess} panels, ${packageSuccess} packages). ${failedItems.length} items failed.`,
       successCount,
       testSuccess,
       panelSuccess,
       packageSuccess,
       failedCount: failedItems.length,
-      failedItems: failedItems.slice(0, 10), // Just show first 10 failed items
-      //totalUpdateTest
+      failedItems: failedItems.slice(0, 10),
     });
   } catch (error) {
-    console.error("Error during bulk assignment:", error);
-    res
-      .status(500)
-      .json({ message: "Error during bulk assignment", error: error.message });
+    return sendPricingError(res, error, "Error during bulk assignment");
   }
 });
 
-// Helper function to update prices without full document validation
-async function updatePricesWithoutValidation(model, id, priceData) {
+// ---------------------------------------------------------------------------
+// Assign Pricing sheet: everything the page needs in one request
+// ---------------------------------------------------------------------------
+// One row per catalog item the signed-in account may price for one franchise
+// account: the lab side sees its whole catalog, a franchise only the items
+// assigned to itself (the rule assignTestPrice enforces on save). Each row
+// carries the franchise account's current price and, for a franchise, its own
+// price (the floor). Only those two assignedPrices entries leave the database.
+// Saving goes through assignTestPrice, which writes only the items it is sent.
+const PRICING_SHEET_SOURCES = [
+  { type: "test", model: testSchema, name: "$Name", short: "$Short_name", mrp: "$Price" },
+  { type: "panel", model: addPannel, name: "$name", short: "$Short_name", mrp: "$price" },
+  { type: "package", model: Package, name: "$packageName", short: { $literal: "" }, mrp: "$packageFee" },
+];
+
+const toMoneyOrNull = (value) => {
+  if (value === undefined || value === null || value === "") return null;
+  const amount = Number(value);
+  return Number.isFinite(amount) ? Math.round(amount * 100) / 100 : null;
+};
+
+// First assignedPrices entry of one account. Compared as strings so entries
+// saved with a string userId still match, the way bookings read them.
+// Tolerant of old or imported documents: a non-array assignedPrices or an
+// unconvertible userId skips that entry instead of failing the whole sheet.
+const assignedPriceEntryOf = (userId) => ({
+  $arrayElemAt: [
+    {
+      $filter: {
+        input: { $cond: [{ $isArray: "$assignedPrices" }, "$assignedPrices", []] },
+        as: "entry",
+        cond: {
+          $eq: [
+            { $convert: { input: "$$entry.userId", to: "string", onError: "", onNull: "" } },
+            String(userId),
+          ],
+        },
+      },
+    },
+    0,
+  ],
+});
+
+const getFranchisePricingSheet = asyncHandler(async (req, res) => {
   try {
-    // First get existing assignedPrices
-    const document = await model.findById(id);
-    if (!document) return false;
+    const franchiseeId = String(req.query?.franchiseeId || "").trim();
+    if (!Types.ObjectId.isValid(franchiseeId)) {
+      return res.status(400).json({ success: false, message: "Select a valid franchise account." });
+    }
 
-    // Create or update the assignedPrices array
-    let assignedPrices = document.assignedPrices || [];
+    const guard = createPriceGuard(req);
+    const { principal } = guard;
+    // same rule as saving: the lab prices any franchise account, a franchise only its own
+    const target = await guard.checkTarget(franchiseeId);
+    const tenantId = toObjectId(principal.tenantId);
+    if (!tenantId) {
+      return res.status(400).json({ success: false, message: "Lab context is missing." });
+    }
 
-    const existingIndex = assignedPrices.findIndex(
-      (entry) =>
-        entry.userId && entry.userId.toString() === priceData.userId.toString()
-    );
+    const match = principal.isLabSide
+      ? { tenantId }
+      : { tenantId, "assignedPrices.userId": { $in: [principal.objectId, principal.id] } };
 
-    if (existingIndex !== -1) {
-      // Update existing entry
-      assignedPrices[existingIndex] = {
-        ...assignedPrices[existingIndex],
-        ...priceData,
+    const sheets = await Promise.all(PRICING_SHEET_SOURCES.map(async (source) => {
+      const project = {
+        _id: 0,
+        id: { $toString: "$_id" },
+        name: source.name,
+        short: source.short,
+        code: "$bookingCode",
+        mrp: source.mrp,
+        billing: "$final_price",
+        target: assignedPriceEntryOf(target._id),
       };
-    } else {
-      // Add new entry
-      assignedPrices.push(priceData);
-    }
+      if (!principal.isLabSide) project.own = assignedPriceEntryOf(principal.id);
 
-    // Update using findOneAndUpdate to bypass full validation
-    const result = await model.findOneAndUpdate(
-      { _id: id },
-      { $set: { assignedPrices: assignedPrices } },
-      { new: true }
-    );
+      const docs = await source.model.aggregate([{ $match: match }, { $project: project }]);
+      return docs.map((doc) => ({
+        type: source.type,
+        id: doc.id,
+        name: String(doc.name ?? "").trim(),
+        short: String(doc.short ?? "").trim(),
+        code: Number.isFinite(Number(doc.code)) && doc.code !== null && doc.code !== "" ? Number(doc.code) : null,
+        mrp: toMoneyOrNull(doc.mrp),
+        billing: toMoneyOrNull(doc.billing),
+        // the lowest price this account may give (assignTestPrice's floor)
+        own: principal.isLabSide ? 0 : (toMoneyOrNull(doc.own?.price) ?? 0),
+        price: doc.target ? toMoneyOrNull(doc.target.price) : null,
+        assignedAt: doc.target?.assignedAt || null,
+      }));
+    }));
 
-    if (!result) {
-      console.error(`Failed to update document (${id}) in ${model.modelName}`);
-    }
-
-
-
-    return !!result;
+    return res.status(200).json({
+      success: true,
+      data: {
+        viewer: { isLabSide: principal.isLabSide, role: principal.role },
+        franchisee: { id: String(target._id), fullName: target.fullName || "", role: target.role || "" },
+        items: sheets.flat(),
+      },
+    });
   } catch (error) {
-    console.error(`Error updating prices:`, error);
-    return false;
+    return sendPricingError(res, error, "Could not load the price list.");
   }
-}
+});
 
-import mongoose from "mongoose";
-
+// Single price assignment (Assign Price page)
 const assignSingleTestPrice = asyncHandler(async (req, res) => {
   try {
-    let {
-      testId,
-      price,
-      commissionRate,
-      finalPrice,
-      franchiseeId,
-      assignedBy,
-    } = req.body;
+    const { testId, price, commissionRate, finalPrice, franchiseeId } = req.body;
 
-    // ===============================
-    // 1️⃣ Validate & Convert IDs
-    // ===============================
-
-    let testObjectId;
-    let franchiseeObjectId;
-
-    try {
-      testObjectId = new mongoose.Types.ObjectId(testId);
-      franchiseeObjectId = new mongoose.Types.ObjectId(franchiseeId);
-    } catch (err) {
+    if (!mongoose.Types.ObjectId.isValid(String(testId || "")) || !mongoose.Types.ObjectId.isValid(String(franchiseeId || ""))) {
       return res.status(400).json({ message: "Invalid testId or franchiseeId" });
     }
-
-    if (!assignedBy) {
-      return res.status(400).json({ message: "assignedBy is required" });
-    }
-
-    if (price === undefined || price === null || price === "") {
+    const parsedPrice = parsePriceValue(price);
+    if (parsedPrice === null) {
       return res.status(400).json({ message: "Price is required" });
     }
 
-    // ===============================
-    // 2️⃣ Build Price Object
-    // ===============================
+    const guard = createPriceGuard(req);
+    const { principal } = guard;
+    const tenantId = principal.tenantId;
+    const target = await guard.checkTarget(franchiseeId);
 
-    const basePrice = finalPrice !== undefined && finalPrice !== null
-      ? Number(finalPrice)
-      : Number(price);
-
-    const priceData = {
-      userId: franchiseeObjectId,
-      price: Number(price),
-      basePrice: basePrice,
-      commission: Number(commissionRate || 0),
-      assignedBy: assignedBy,
-      assignedAt: new Date(),
-    };
-
-    // ===============================
-    // 3️⃣ Update Function
-    // ===============================
-
-    const updateWithoutValidation = async (model, id, data) => {
-      try {
-        const doc = await model.findById(id);
-        if (!doc) return false;
-
-        let assignedPrices = doc.assignedPrices || [];
-
-        // Remove old price of this franchisee
-        assignedPrices = assignedPrices.filter(
-          (p) => p.userId.toString() !== data.userId.toString()
-        );
-
-        // Push new price
-        assignedPrices.push(data);
-
-        await model.updateOne(
-          { _id: id },
-          {
-            $set: {
-              assignedPrices: assignedPrices,
-              final_price: data.basePrice,
-            },
-          }
-        );
-
-        return true;
-      } catch (err) {
-        console.error(`Update error in ${model.modelName}`, err);
-        return false;
+    let catalog = null;
+    let doc = null;
+    for (const entry of CATALOG_MODELS) {
+      doc = await entry.model.findOne({ _id: testId, tenantId }).select("assignedPrices Name name packageName").lean();
+      if (doc) {
+        catalog = entry;
+        break;
       }
-    };
-
-    // ===============================
-    // 4️⃣ Try in Test / Panel / Package
-    // ===============================
-
-    let updated = false;
-    let docType = "";
-
-    if (await updateWithoutValidation(testSchema, testObjectId, priceData)) {
-      updated = true;
-      docType = "Test";
-    } else if (await updateWithoutValidation(addPannel, testObjectId, priceData)) {
-      updated = true;
-      docType = "Panel";
-    } else if (await updateWithoutValidation(Package, testObjectId, priceData)) {
-      updated = true;
-      docType = "Package";
     }
-
-    if (!updated) {
+    if (!doc) {
       return res.status(404).json({
         success: false,
         message: "No matching test, panel, or package found",
       });
     }
 
-    // ===============================
-    // 5️⃣ Staff Activity Log
-    // ===============================
+    const itemName = doc.Name || doc.name || doc.packageName || "This item";
+    const floor = guard.floorFor(doc, itemName);
+    if (parsedPrice < floor) {
+      return res.status(400).json({
+        success: false,
+        message: `Price for ${itemName} cannot be below your own price ₹${floor}.`,
+      });
+    }
+
+    const parsedFinalPrice = parsePriceValue(finalPrice);
+    const priceData = {
+      userId: new mongoose.Types.ObjectId(String(target._id)),
+      price: parsedPrice,
+      basePrice: parsedFinalPrice ?? parsedPrice,
+      commission: Number(commissionRate) || 0,
+      assignedBy: principal.objectId,
+      assignedAt: new Date(),
+    };
+
+    // One price per account, replaced in a single atomic update so a booking
+    // never sees the item without this account's price.
+    const setStage = {
+      assignedPrices: {
+        $concatArrays: [
+          {
+            $filter: {
+              input: { $ifNull: ["$assignedPrices", []] },
+              cond: { $ne: ["$$this.userId", priceData.userId] },
+            },
+          },
+          [{ $literal: priceData }],
+        ],
+      },
+    };
+    // MRP belongs to the lab: a franchise cannot change it for everyone.
+    if (principal.isLabSide && parsedFinalPrice !== null) {
+      setStage.final_price = parsedFinalPrice;
+    }
+    await catalog.model.updateOne({ _id: doc._id, tenantId }, [{ $set: setStage }]);
 
     if (req.user.role === "staff") {
       await User.findByIdAndUpdate(req.user._id, {
@@ -323,12 +410,12 @@ const assignSingleTestPrice = asyncHandler(async (req, res) => {
               staffId: req.user._id,
               staffName: req.user.fullName,
               action: "Staff assigned a single price",
-              franchiseeId: franchiseeObjectId,
-              testId: testObjectId,
+              franchiseeId: priceData.userId,
+              testId: doc._id,
             },
             reference: {
               model: "singlePriceAssignment",
-              id: franchiseeObjectId,
+              id: priceData.userId,
             },
             timestamp: new Date(),
           },
@@ -336,22 +423,13 @@ const assignSingleTestPrice = asyncHandler(async (req, res) => {
       });
     }
 
-    // ===============================
-    // 6️⃣ Success Response
-    // ===============================
-
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
-      message: `Price assigned successfully for ${docType}`,
+      message: `Price assigned successfully for ${catalog.label}`,
       data: priceData,
     });
-
   } catch (error) {
-    console.error("Single price assignment error:", error);
-    res.status(500).json({
-      message: "Internal server error",
-      error: error.message,
-    });
+    return sendPricingError(res, error, "Internal server error");
   }
 });
 
@@ -406,7 +484,12 @@ const assignSingleTestPrice = asyncHandler(async (req, res) => {
 
 const getAssignedTests = async (req, res) => {
   try {
-    const { userId, oldId } = req.query; // Franchisee ID passed in the query parameters
+    let { userId, oldId } = req.query; // Franchisee ID passed in the query parameters
+    try {
+      ({ userId, oldId } = await resolvePricingQueryScope(req, userId, oldId));
+    } catch (scopeError) {
+      return res.status(Number(scopeError?.statusCode) || 403).json({ message: scopeError.message });
+    }
     const role = req.user.role;
     const parentRole = req.user.parentRole
     if (!userId) {
@@ -456,7 +539,6 @@ const getAssignedTests = async (req, res) => {
             {
               // Prices assigned to the selected franchisee (oldId) by the current user (userId)
               "assignedPrices.userId": oldId,
-              "assignedPrices.assignedBy": userId,
             },
             {
               // Prices assigned to the current user (userId)
@@ -472,7 +554,7 @@ const getAssignedTests = async (req, res) => {
         // Find assignment to the franchisee by the current user
         const assignedToFranchisee = test.assignedPrices?.find(
           (ap) =>
-            ap.userId.toString() === oldId && ap.assignedBy.toString() === userId
+            ap?.userId?.toString() === oldId
         );
 
         // Find assignment to the current user (regardless of who assigned it)
@@ -515,7 +597,12 @@ const getAssignedTests = async (req, res) => {
 
 const getAssignedPanels = async (req, res) => {
   try {
-    const { userId, oldId } = req.query; // Franchisee ID passed in the query parameters
+    let { userId, oldId } = req.query; // Franchisee ID passed in the query parameters
+    try {
+      ({ userId, oldId } = await resolvePricingQueryScope(req, userId, oldId));
+    } catch (scopeError) {
+      return res.status(Number(scopeError?.statusCode) || 403).json({ message: scopeError.message });
+    }
     const role = req.user.role;
     const parentRole = req.user.parentRole
     if (!userId) {
@@ -570,7 +657,6 @@ const getAssignedPanels = async (req, res) => {
             {
               // Condition 1: Prices assigned to the selected franchisee (oldId) by the current user (userId)
               "assignedPrices.userId": oldId,
-              "assignedPrices.assignedBy": userId,
             },
             {
               // Condition 2: Prices assigned to the current user (userId)
@@ -588,8 +674,7 @@ const getAssignedPanels = async (req, res) => {
       // Find the price assigned to the selected franchisee (oldId) by the current user (userId)
       const assignedToFranchisee = panel.assignedPrices.find(
         (ap) =>
-          ap?.userId?.toString() === oldId &&
-          ap?.assignedBy?.toString() === userId
+          ap?.userId?.toString() === oldId
       );
 
       // Find the price assigned to the current user (userId)
@@ -633,7 +718,12 @@ const getAssignedPanels = async (req, res) => {
 };
 const getAssignedPackages = async (req, res) => {
   try {
-    const { userId, oldId } = req.query; // Franchisee ID passed in the query parameters
+    let { userId, oldId } = req.query; // Franchisee ID passed in the query parameters
+    try {
+      ({ userId, oldId } = await resolvePricingQueryScope(req, userId, oldId));
+    } catch (scopeError) {
+      return res.status(Number(scopeError?.statusCode) || 403).json({ message: scopeError.message });
+    }
     const role = req.user.role;
     const parentRole = req.user.parentRole
     if (!userId) {
@@ -697,8 +787,7 @@ const getAssignedPackages = async (req, res) => {
       // Find the price assigned to the selected franchisee (oldId) by the current user (userId)
       const assignedToFranchisee = packageList.assignedPrices.find(
         (ap) =>
-          ap.userId.toString() === oldId &&
-          ap.assignedBy.toString() === userId
+          ap?.userId?.toString() === oldId
       );
 
       // Find the price assigned to the current user (userId)
@@ -1210,5 +1299,6 @@ export {
   accountSummary,
   getLedgerEntries,
   assignSingleTestPrice,
+  getFranchisePricingSheet,
   getBusinessAnalytics,
 };

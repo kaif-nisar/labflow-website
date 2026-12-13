@@ -37,6 +37,7 @@ import { computeMethodInstrumentFontSizePx } from '../../public/js/panelMethodIn
 import mongoose from 'mongoose';
 import { reports } from '../models/reportData.model.js';
 import { buildPaymentDuePayload, checkReportAccess } from '../utils/reportPaymentGate.js';
+import { getReportAccessDenial } from '../utils/reportAccess.js';
 
 /**
  * Payment gate for the public PDF route. The tenant and booking always come
@@ -814,6 +815,12 @@ const getpdfcontroller = async (req, res) => {
         return res.status(400).json({ message: 'Report ID (value1/reportId) is required to generate PDF' });
     }
 
+    // A franchise prints only its own and its network's reports.
+    const reportDenial = await getReportAccessDenial(req.user, bookingId || effectiveReportId);
+    if (reportDenial) {
+        return res.status(403).json({ message: reportDenial });
+    }
+
     const requestedFormat = String(req.body.pdfformat || req.body.pdfFormat || "").trim();
     const tid = req.user.tenantId._id;
     let userId;
@@ -1054,6 +1061,16 @@ const mergePdfsController = async (req, res) => {
         return res.status(400).json({
             message: 'Please provide at least 2 report IDs to merge'
         });
+    }
+    if (reportIds.length > 200) {
+        return res.status(400).json({ message: 'At most 200 reports can be merged at once' });
+    }
+    // A franchise merges only its own and its network's reports.
+    for (const reportKey of reportIds) {
+        const reportDenial = await getReportAccessDenial(req.user, reportKey);
+        if (reportDenial) {
+            return res.status(403).json({ message: reportDenial });
+        }
     }
 
     try {

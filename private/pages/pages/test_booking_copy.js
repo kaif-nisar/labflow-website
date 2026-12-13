@@ -6,12 +6,12 @@ let allRows = []; // ✅ Store all rows for search functionality
 function getLast24HoursDate() {
     const now = new Date();
     const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-    return yesterday.toISOString().split('T')[0];
+    return new Date(yesterday.getTime() - yesterday.getTimezoneOffset() * 60000).toISOString().split('T')[0];
 }
 
 function getTodayDate() {
     const today = new Date();
-    return today.toISOString().split('T')[0];
+    return new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().split('T')[0];
 }
 
 function setDefaultDates() {
@@ -176,6 +176,12 @@ async function subfranchisee() {
             console.log('No sub-franchisees found');
             return;
         }
+
+        // "Whole network": every account below me (the server checks it).
+        const networkOption = document.createElement('option');
+        networkOption.setAttribute('data-id', 'network');
+        networkOption.innerText = '-- My whole network --';
+        subFranchiseeSelect.appendChild(networkOption);
 
         subFranchisees.forEach(subfran => {
             const testElement = document.createElement('option');

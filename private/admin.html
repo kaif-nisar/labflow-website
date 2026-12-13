@@ -261,7 +261,7 @@
                         </li>
                     </div>
 
-                    <li class="m_dashbord lf-mobile-only-group forhide" id="vk">
+                    <li class="m_dashbord forhide" id="vk">
                         <p class="m_dash" onclick="toggleSubItems('subItem001')">
                             <span class="dash dash_icon">
                                 <i class="fa-solid fa-vials"></i>
@@ -270,7 +270,7 @@
                             <span class="icu toggle-symbol"><i class="fa-solid fa-chevron-right"></i></span>
                         </p>
                     </li>
-                    <div class="subItem lf-mobile-only-sub forhide" id="subItem001">
+                    <div class="subItem forhide" id="subItem001">
                         <li class="m_dashbord Dash forhide">
                             <a href="#" data-page="samples" data-page-title="Samples" class="hove dash nav-item">
                                 <div class="contar">
@@ -568,19 +568,12 @@
                         </p>
                     </li>
                     <div class="subItem" id="subItems-c">
+                        <!-- One page prices a franchise account's whole catalog (page key stays Bulk_pricing for staff permissions). -->
                         <li class="m_dashbord Dash">
-                            <a href="#" data-page="Assign_price" data-page-title="Assign Franchisee Pricing" class="hove dash nav-item">
+                            <a href="#" data-page="Bulk_pricing" data-page-title="Assign Pricing" class="hove dash nav-item">
                                 <div class="contar">
-                                    <span class="dash_icon icon_v"><i class="fa-solid fa-tag"></i></span>
+                                    <span class="dash_icon icon_v"><i class="fa-solid fa-tags"></i></span>
                                     <span class="dash_text text_v">Assign Pricing</span>
-                                </div>
-                            </a>
-                        </li>
-                        <li class="m_dashbord Dash">
-                            <a href="#" data-page="Bulk_pricing" data-page-title="Bulk Pricing" class="hove dash nav-item">
-                                <div class="contar">
-                                    <span class="dash_icon icon_v"><i class="fa-solid fa-file-import"></i></span>
-                                    <span class="dash_text text_v">Bulk Pricing</span>
                                 </div>
                             </a>
                         </li>
@@ -760,45 +753,37 @@
                     </a>
                 </div>
 
-                <!-- Center Zone: Primary Quick-Switch Segmented Navigation -->
+                <!-- Center Zone: Primary Quick-Switch Segmented Navigation
+                     Only the four core workspaces live here (identical for every tenant layer).
+                     Samples & Orders sit in the sidebar BOOKING section instead.
+                     data-lf-pill-priority: 1 = most important; admin.js (initTopbarFit) hides
+                     the highest number first whenever the bar would not fit the available width. -->
                 <div class="inner-nav">
                     <nav class="options-div" aria-label="Quick Workspace Navigation">
                         <ul>
-                            <li>
+                            <li data-lf-pill-priority="3">
                                 <a href="#" data-page="dashboard" data-page-title="Dashboard" class="nav-item lf-quick-pill">
                                     <i class="fa-solid fa-chart-pie"></i>
                                     <span>Dashboard</span>
                                 </a>
                             </li>
-                            <li>
+                            <li data-lf-pill-priority="2">
                                 <a href="#" data-page="allcases" data-page-title="All Cases" class="nav-item lf-quick-pill">
                                     <i class="fa-solid fa-folder-open"></i>
                                     <span>Cases</span>
                                 </a>
                             </li>
-                            <li>
+                            <li data-lf-pill-priority="1">
                                 <a href="#" data-page="new_booking" data-page-title="New Booking" class="nav-item lf-quick-pill">
                                     <i class="fa-solid fa-calendar-plus"></i>
                                     <span>Booking</span>
                                 </a>
                             </li>
-                            <li class="nav-copilot-wrapper">
+                            <li class="nav-copilot-wrapper" data-lf-pill-priority="4">
                                 <a href="#" data-page="aiCopilot" data-page-title="AI Copilot" class="nav-item nav-copilot-btn" title="Open LabFlow AI Copilot">
                                     <span class="nav-copilot-icon"><i class="fa-solid fa-brain"></i></span>
                                     <span>AI Copilot</span>
                                     <span class="nav-copilot-badge">PRO</span>
-                                </a>
-                            </li>
-                            <li class="forhide">
-                                <a href="#" data-page="Allorders" data-page-title="Orders" class="nav-item lf-quick-pill">
-                                    <i class="fa-solid fa-box-open"></i>
-                                    <span>Orders</span>
-                                </a>
-                            </li>
-                            <li class="forhide">
-                                <a href="#" data-page="samples" data-page-title="Samples" class="nav-item lf-quick-pill">
-                                    <i class="fa-solid fa-vials"></i>
-                                    <span>Samples</span>
                                 </a>
                             </li>
                         </ul>

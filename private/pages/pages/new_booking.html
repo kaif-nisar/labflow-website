@@ -231,6 +231,64 @@
             font-size: inherit;
         }
 
+        /* Franchise shells (super / sub / franchisee) load portal-ui.css plus their own
+           globals instead of Bootstrap. Every root of this page carries
+           data-portal-ui="native", which opts it out of portal-ui's input / button /
+           heading / table restyling (46px fields, 14px radii, hover lift, table wrapper).
+           These zero-specificity pins cover the rest: superFranchisee.css's global
+           `i { color: #b8bbc3 }`, plus defaults this page silently got from Bootstrap's
+           reboot in the admin shell. Any class rule on this page still wins over them. */
+        :where([data-portal-ui="native"]) i {
+            color: inherit;
+        }
+
+        :where([data-portal-ui="native"]) :is(h1, h2, h3, h4, h5, h6) {
+            line-height: 1.2;
+        }
+
+        :where([data-portal-ui="native"]) label {
+            display: inline-block;
+            margin-bottom: 0.5rem;
+        }
+
+        :where([data-portal-ui="native"]) .close {
+            font-weight: 700;
+            line-height: 1;
+        }
+
+        /* Save Quick Group modal: admin styled it through Bootstrap's modal component,
+           superFranchisee.html through its own inline .modal-* rules. Pin the values here so
+           it looks the same in every shell. */
+        #bookingGroupModal .modal-content {
+            display: flex;
+            flex-direction: column;
+            border: 1px solid rgba(0, 0, 0, 0.2);
+        }
+
+        #bookingGroupModal .modal-header {
+            padding: 16px 16px 10px;
+        }
+
+        #bookingGroupModal .modal-header .close {
+            padding: 16px;
+            margin: -16px -16px -16px auto;
+        }
+
+        #bookingGroupModal .modal-footer {
+            padding: 12px;
+        }
+
+        #bookingGroupModal .modal-footer button {
+            margin: 4px;
+            padding: 8px 18px;
+            font-size: 14px;
+            border-radius: 4px;
+        }
+
+        #bookingGroupModal .modal-footer .btn-close {
+            margin-right: 10px;
+        }
+
         /* ---------- Fields ---------- */
         .nb-grid {
             display: grid;
@@ -805,6 +863,8 @@
             width: 100%;
             border-collapse: collapse;
             min-width: 560px;
+            /* superFranchisee.html's inline `table { margin-top: 20px }` must not reach in */
+            margin: 0;
         }
 
         #booking-table th {
@@ -816,11 +876,13 @@
             letter-spacing: 0.04em;
             text-align: left;
             padding: 9px 12px;
+            border: 0;
             border-bottom: 1px solid var(--nb-border);
         }
 
         #booking-table td {
             padding: 10px 12px;
+            border: 0;
             border-bottom: 1px solid #f1f5f9;
             font-size: 0.86rem;
             vertical-align: top;
@@ -1486,8 +1548,12 @@
             padding: 0;
             margin: 0;
             line-height: 1;
+            /* Bootstrap's button.close (admin shell) otherwise strips these two */
+            border: 1px solid #e2e8f0;
+            background-color: #ffffff;
         }
 
+        #modal .lf-doc-close-btn.close:hover,
         .lf-doc-close-btn:hover {
             background-color: #f1f5f9;
             color: #0f172a;
@@ -2167,7 +2233,7 @@
 </head>
 
 <body>
-    <div class="container nb-page">
+    <div class="container nb-page" data-portal-ui="native">
         <header class="nb-head">
             <div>
                 <h2>New Booking</h2>
@@ -2537,7 +2603,7 @@
     </div>
 
     <!-- Mobile: fixed summary + save (outside .nb-page so container queries don't trap it) -->
-    <div class="nb-mobile-bar" id="nb-mobile-bar">
+    <div class="nb-mobile-bar" id="nb-mobile-bar" data-portal-ui="native">
         <div class="nb-mb-figs">
             <span>Net <strong>₹<span id="mb-net">0</span></strong></span>
             <span class="nb-mb-due" id="mb-due-wrap">Due <strong>₹<span id="mb-due">0</span></strong></span>
@@ -2545,7 +2611,7 @@
         <button type="button" id="mb-submit"><i class="fas fa-check"></i> Save booking</button>
     </div>
     <!-- adding doctor page  -->
-    <div class="modal lf-doc-modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="doctorModalTitle">
+    <div class="modal lf-doc-modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="doctorModalTitle" data-portal-ui="native">
         <div class="lf-doc-dialog">
             <div class="lf-doc-header">
                 <div class="lf-doc-header-left">
@@ -2688,7 +2754,7 @@
         </div>
     </div>
     <!-- adding lab page  -->
-    <div class="modal2-overlay" id="modal-overlay">
+    <div class="modal2-overlay" id="modal-overlay" data-portal-ui="native">
         <div class="modal2">
             <div class="modal2-header">
                 <h2 class="modal2-title">Lab Details</h2>
@@ -2712,7 +2778,7 @@
             </div>
         </div>
     </div>
-    <div class="modal" id="bookingGroupModal">
+    <div class="modal" id="bookingGroupModal" data-portal-ui="native">
         <div class="modal-content">
             <div class="modal-header">
                 <h2 id="bookingGroupModalTitle">Save Quick Group</h2>

@@ -796,7 +796,6 @@ async function bookingload() {
                     body: formData // Pass FormData object directly
                 });
                 const data = await response.json();
-                userId = userRole;
                 if (response.ok) {
                     patientTitleController.recordTitleUsage(document.getElementById('patient-title')?.value || '');
                     successMessage.style.height = '4rem';
@@ -1011,7 +1010,8 @@ async function bookingload() {
             </div>
         `;
         const tbl = detailsSec.querySelector('table');
-        if (tbl) detailsSec.insertBefore(bar, tbl);
+        // The table may sit inside a wrapper: insert next to it, in its own parent.
+        if (tbl && tbl.parentNode) tbl.parentNode.insertBefore(bar, tbl);
         else detailsSec.prepend(bar);
 
         tableBodyEl.addEventListener('input', (e) => {

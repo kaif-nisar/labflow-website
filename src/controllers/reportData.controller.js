@@ -8,6 +8,7 @@ import { ApiResponse } from "../utils/ApiResponse.js";
 import { User } from "../models/user.model.js";
 import { Tenant } from "../models/tenant.model.js";
 import { getDoctorDisplayName } from "../utils/doctorPricing.js";
+import { getReportAccessDenial } from "../utils/reportAccess.js";
 import {
     isBlankOrDotOnlyValue,
     normalizeCompletionMeta,
@@ -487,6 +488,12 @@ const getReportController = asyncHandler(async (req, res) => {
     const reportDoc = await findReportByValue({ value1, tenantId });
     if (!reportDoc) {
         throw new ApiError(400, "Please try again after sometime, report not found");
+    }
+
+    // A franchise sees only its own and its network's reports.
+    const denial = await getReportAccessDenial(req.user, reportDoc.bookingId || value1);
+    if (denial) {
+        return res.status(403).json({ message: denial });
     }
 
     const hydratedReport = await hydrateReportForResponse(reportDoc, { tenantId });

@@ -204,7 +204,7 @@ notifications();
 
 async function fetchNotifications() {
   try {
-    const response = await fetch(`${BASE_URL}/api/v1/user/getnewnotificationforadmin`, { __topLoaderSilent: true });
+    const response = await fetch(`${BASE_URL}/api/v1/user/getnewnotificationforfranshisee`, { __topLoaderSilent: true });
     const data = await response.json();
 
     console.log("notification data:", data);

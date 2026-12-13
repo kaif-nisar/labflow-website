@@ -28,10 +28,22 @@ body.portal-ui-enhanced {
     var(--portal-bg);
 }
 
-body.portal-ui-enhanced h1,
-body.portal-ui-enhanced h2,
-body.portal-ui-enhanced h3,
-body.portal-ui-enhanced h4,
+/* --------------------------------------------------------------------------
+   OPT-OUT FOR SELF-STYLED PAGES
+   The heading / form-control / button / card / modal rules below are a generic
+   facelift for legacy pages. Their selectors are very specific (e.g. 0,4,2 for
+   inputs), so they also override pages that ship their own design system, such
+   as pages/pages/new_booking.html: 46px fields inside 40px input groups, 14px
+   radii, hover-lifting buttons.
+   Any element inside [data-portal-ui="native"] is left alone by those rules,
+   and portal-ui.js does not wrap its tables. The exclusion is wrapped in
+   :where() so it adds zero specificity: legacy pages cascade exactly as before.
+   -------------------------------------------------------------------------- */
+
+body.portal-ui-enhanced h1:not(:where([data-portal-ui="native"] *)),
+body.portal-ui-enhanced h2:not(:where([data-portal-ui="native"] *)),
+body.portal-ui-enhanced h3:not(:where([data-portal-ui="native"] *)),
+body.portal-ui-enhanced h4:not(:where([data-portal-ui="native"] *)),
 body.portal-ui-enhanced .portal-heading-font {
   font-family: "Space Grotesk", "Manrope", sans-serif;
   letter-spacing: -0.02em;
@@ -49,10 +61,10 @@ body.portal-ui-enhanced button {
   font-family: inherit;
 }
 
-body.portal-ui-enhanced input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
-body.portal-ui-enhanced select,
-body.portal-ui-enhanced textarea,
-body.portal-ui-enhanced .form-control {
+body.portal-ui-enhanced input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not(:where([data-portal-ui="native"] *)),
+body.portal-ui-enhanced select:not(:where([data-portal-ui="native"] *)),
+body.portal-ui-enhanced textarea:not(:where([data-portal-ui="native"] *)),
+body.portal-ui-enhanced .form-control:not(:where([data-portal-ui="native"] *)) {
   min-height: 46px;
   border-radius: 14px;
   border: 1px solid var(--portal-border);
@@ -61,47 +73,47 @@ body.portal-ui-enhanced .form-control {
   transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
 }
 
-body.portal-ui-enhanced input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus,
-body.portal-ui-enhanced select:focus,
-body.portal-ui-enhanced textarea:focus,
-body.portal-ui-enhanced .form-control:focus {
+body.portal-ui-enhanced input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not(:where([data-portal-ui="native"] *)):focus,
+body.portal-ui-enhanced select:not(:where([data-portal-ui="native"] *)):focus,
+body.portal-ui-enhanced textarea:not(:where([data-portal-ui="native"] *)):focus,
+body.portal-ui-enhanced .form-control:not(:where([data-portal-ui="native"] *)):focus {
   outline: none;
   border-color: rgba(26, 110, 245, 0.45);
   box-shadow: 0 0 0 4px rgba(26, 110, 245, 0.12);
   background: #ffffff;
 }
 
-body.portal-ui-enhanced button,
-body.portal-ui-enhanced .btn,
-body.portal-ui-enhanced .video-btn {
+body.portal-ui-enhanced button:not(:where([data-portal-ui="native"] *)),
+body.portal-ui-enhanced .btn:not(:where([data-portal-ui="native"] *)),
+body.portal-ui-enhanced .video-btn:not(:where([data-portal-ui="native"] *)) {
   border-radius: 14px;
   transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
 }
 
-body.portal-ui-enhanced button:hover,
-body.portal-ui-enhanced .btn:hover,
-body.portal-ui-enhanced .video-btn:hover {
+body.portal-ui-enhanced button:not(:where([data-portal-ui="native"] *)):hover,
+body.portal-ui-enhanced .btn:not(:where([data-portal-ui="native"] *)):hover,
+body.portal-ui-enhanced .video-btn:not(:where([data-portal-ui="native"] *)):hover {
   transform: translateY(-1px);
   box-shadow: 0 14px 24px rgba(26, 110, 245, 0.16);
 }
 
-body.portal-ui-enhanced button:focus-visible,
-body.portal-ui-enhanced .btn:focus-visible,
-body.portal-ui-enhanced a:focus-visible,
-body.portal-ui-enhanced input:focus-visible,
-body.portal-ui-enhanced select:focus-visible,
-body.portal-ui-enhanced textarea:focus-visible {
+body.portal-ui-enhanced button:not(:where([data-portal-ui="native"] *)):focus-visible,
+body.portal-ui-enhanced .btn:not(:where([data-portal-ui="native"] *)):focus-visible,
+body.portal-ui-enhanced a:not(:where([data-portal-ui="native"] *)):focus-visible,
+body.portal-ui-enhanced input:not(:where([data-portal-ui="native"] *)):focus-visible,
+body.portal-ui-enhanced select:not(:where([data-portal-ui="native"] *)):focus-visible,
+body.portal-ui-enhanced textarea:not(:where([data-portal-ui="native"] *)):focus-visible {
   outline: none;
   box-shadow: 0 0 0 4px rgba(26, 110, 245, 0.14);
 }
 
-body.portal-ui-enhanced .modal-content,
+body.portal-ui-enhanced .modal-content:not(:where([data-portal-ui="native"] *)),
 body.portal-ui-enhanced .help-popup-content,
 body.portal-ui-enhanced .user-popup,
-body.portal-ui-enhanced .dashboard-card,
+body.portal-ui-enhanced .dashboard-card:not(:where([data-portal-ui="native"] *)),
 body.portal-ui-enhanced .content-header,
-body.portal-ui-enhanced .page-card,
-body.portal-ui-enhanced .card,
+body.portal-ui-enhanced .page-card:not(:where([data-portal-ui="native"] *)),
+body.portal-ui-enhanced .card:not(:where([data-portal-ui="native"] *)),
 body.portal-ui-enhanced .subscription-alert-bar {
   border-radius: var(--portal-radius);
   box-shadow: var(--portal-shadow-soft);
@@ -151,7 +163,7 @@ body.portal-ui-enhanced .portal-table-scroll td {
 }
 
 body.portal-ui-enhanced .portal-modal-fluid,
-body.portal-ui-enhanced .modal-content {
+body.portal-ui-enhanced .modal-content:not(:where([data-portal-ui="native"] *)) {
   max-width: min(760px, calc(100vw - 24px));
 }
 
@@ -524,7 +536,7 @@ body.portal-ui-enhanced .user-popup .user-info {
     min-width: 640px;
   }
 
-  body.portal-ui-enhanced .modal-content,
+  body.portal-ui-enhanced .modal-content:not(:where([data-portal-ui="native"] *)),
   body.portal-ui-enhanced .portal-modal-fluid {
     width: calc(100vw - 20px) !important;
     margin: 10px auto !important;

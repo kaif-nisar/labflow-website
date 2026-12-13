@@ -1,461 +1,354 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <title>Assign Franchisee Credits</title>
-    <link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <style>
-        * {
-            box-sizing: border-box;
-        }
+<style>
+  /* =====================================================================
+     WALLET TRANSFER (admin "Assign Credit")
+     Send money to a franchise wallet or take it back, with ledger rows on
+     both sides. Everything is namespaced under .wtx because the admin shell
+     keeps page class selectors global. Colours come from the shell tokens
+     (--lf-*), so the page follows the light / dark theme.
+     ===================================================================== */
+  .wtx {
+    --wtx-surface: var(--lf-surface, #ffffff);
+    --wtx-subtle: var(--lf-surface-subtle, #f8fafc);
+    --wtx-input: var(--lf-input-bg, var(--lf-surface, #ffffff));
+    --wtx-border: var(--lf-border, #e2e8f0);
+    --wtx-border-strong: var(--lf-border-strong, #cbd5e1);
+    --wtx-text: var(--lf-text-main, #0f172a);
+    --wtx-text-2: var(--lf-text-secondary, #475569);
+    --wtx-muted: var(--lf-text-muted, #64748b);
+    --wtx-accent: var(--lf-primary, #2563eb);
+    --wtx-accent-hover: var(--lf-primary-hover, #1d4ed8);
+    --wtx-accent-soft: var(--lf-primary-soft, #eff6ff);
+    --wtx-pos: #047857;
+    --wtx-pos-soft: #ecfdf5;
+    --wtx-neg: #b91c1c;
+    --wtx-neg-soft: #fef2f2;
+    --wtx-warn: #b45309;
+    --wtx-warn-soft: #fffbeb;
+    --wtx-radius: 12px;
+    --wtx-radius-sm: 8px;
+    --wtx-ring: 0 0 0 3px rgba(37, 99, 235, 0.18);
+    --wtx-font: var(--lf-font-sans, "Manrope", "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif);
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 4px 0 32px;
+    color: var(--wtx-text);
+    font-family: var(--wtx-font);
+    font-size: 14px;
+    line-height: 1.45;
+  }
+  html[data-theme="dark"] .wtx {
+    --wtx-pos: #34d399;
+    --wtx-pos-soft: rgba(52, 211, 153, 0.12);
+    --wtx-neg: #f87171;
+    --wtx-neg-soft: rgba(248, 113, 113, 0.12);
+    --wtx-warn: #fbbf24;
+    --wtx-warn-soft: rgba(251, 191, 36, 0.12);
+    --wtx-ring: 0 0 0 3px rgba(96, 165, 250, 0.28);
+  }
+  .wtx *, .wtx *::before, .wtx *::after { box-sizing: border-box; }
+  .wtx [hidden] { display: none !important; }
+  .wtx button, .wtx input { font-family: inherit; }
+  .wtx .wtx-num { font-variant-numeric: tabular-nums; }
+  .wtx .wtx-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 
-        body {
-            font-family: Arial, sans-serif;
-            margin: 0;
-            padding: 0;
-            background-color: #f8f9fa;
-        }
+  /* ---------- header ---------- */
+  .wtx-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  .wtx-title { margin: 0; font-size: 22px; line-height: 1.2; font-weight: 800; letter-spacing: -0.02em; color: var(--wtx-text); }
+  .wtx-sub { margin: 4px 0 0; color: var(--wtx-muted); font-size: 13px; max-width: 560px; }
+  .wtx-labwallet {
+    display: flex; align-items: center; gap: 14px;
+    padding: 10px 10px 10px 16px;
+    background: var(--wtx-surface); border: 1px solid var(--wtx-border); border-radius: var(--wtx-radius);
+  }
+  .wtx-labwallet-label { display: block; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--wtx-muted); }
+  .wtx-labwallet-value { display: block; font-size: 20px; font-weight: 800; letter-spacing: -0.01em; color: var(--wtx-text); }
 
-        .container {
-            max-width: 1200px;
-            margin: 20px auto;
-            padding: 20px;
-            background-color: #ffffff;
-            border-radius: 8px;
-            box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
-        }
+  /* ---------- buttons ---------- */
+  .wtx-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    height: 38px; padding: 0 14px; margin: 0;
+    border: 1px solid var(--wtx-border-strong); border-radius: var(--wtx-radius-sm);
+    background: var(--wtx-surface); color: var(--wtx-text-2);
+    font-size: 13px; font-weight: 700; line-height: 1; white-space: nowrap; cursor: pointer;
+    transition: background .15s, border-color .15s, color .15s, box-shadow .15s;
+  }
+  .wtx-btn:hover { background: var(--wtx-subtle); color: var(--wtx-text); }
+  .wtx-btn:focus-visible { outline: none; box-shadow: var(--wtx-ring); border-color: var(--wtx-accent); }
+  .wtx-btn:disabled { opacity: .55; cursor: not-allowed; }
+  .wtx-btn-primary { background: var(--wtx-accent); border-color: var(--wtx-accent); color: #fff; }
+  .wtx-btn-primary:hover:not(:disabled) { background: var(--wtx-accent-hover); border-color: var(--wtx-accent-hover); color: #fff; }
+  .wtx-btn-primary:disabled { background: var(--wtx-accent); color: #fff; }
+  .wtx-btn-danger { background: var(--wtx-neg); border-color: var(--wtx-neg); color: #fff; }
+  .wtx-btn-danger:hover:not(:disabled) { filter: brightness(0.94); background: var(--wtx-neg); color: #fff; }
+  .wtx-btn-icon { width: 38px; padding: 0; }
+  .wtx-btn-block { width: 100%; height: 44px; font-size: 14px; }
+  .wtx-link {
+    display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 0;
+    border: 0; background: none; color: var(--wtx-accent);
+    font-size: 12.5px; font-weight: 700; cursor: pointer;
+  }
+  .wtx-link:hover { text-decoration: underline; }
+  .wtx-link:focus-visible { outline: none; box-shadow: var(--wtx-ring); border-radius: 4px; }
 
-        .header {
-            background-color: #e3f2fd;
-            padding: 20px;
-            border-radius: 8px 8px 0 0;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 10px;
-        }
+  /* ---------- layout ---------- */
+  .wtx-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+  .wtx-card { background: var(--wtx-surface); border: 1px solid var(--wtx-border); border-radius: var(--wtx-radius); }
+  .wtx-form { padding: 20px; display: flex; flex-direction: column; gap: 18px; }
 
-        .header-left {
-            flex: 1;
-        }
+  /* ---------- mode switch ---------- */
+  .wtx-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; background: var(--wtx-subtle); border: 1px solid var(--wtx-border); border-radius: 10px; }
+  .wtx-seg button {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    height: 38px; margin: 0; border: 0; border-radius: 7px;
+    background: transparent; color: var(--wtx-muted);
+    font-size: 13.5px; font-weight: 700; cursor: pointer;
+    transition: background .15s, color .15s, box-shadow .15s;
+  }
+  .wtx-seg button:hover { color: var(--wtx-text); }
+  .wtx-seg button:focus-visible { outline: none; box-shadow: var(--wtx-ring); }
+  .wtx-seg button[aria-checked="true"] { background: var(--wtx-surface); color: var(--wtx-text); box-shadow: 0 1px 2px rgba(15, 23, 42, .08), 0 0 0 1px var(--wtx-border); }
+  .wtx-seg button[data-mode="send"][aria-checked="true"] i { color: var(--wtx-accent); }
+  .wtx-seg button[data-mode="reclaim"][aria-checked="true"] i { color: var(--wtx-warn); }
 
-        .header h1 {
-            margin: 0;
-            font-size: 24px;
-        }
+  /* ---------- fields ---------- */
+  .wtx-field { display: flex; flex-direction: column; gap: 6px; }
+  .wtx-label { display: block; margin: 0; font-size: 12.5px; font-weight: 700; color: var(--wtx-text-2); }
+  .wtx-optional { font-weight: 500; color: var(--wtx-muted); }
+  .wtx-control {
+    display: flex; align-items: center; gap: 8px;
+    height: 44px; padding: 0 12px;
+    background: var(--wtx-input); border: 1px solid var(--wtx-border-strong); border-radius: var(--wtx-radius-sm);
+    transition: border-color .15s, box-shadow .15s;
+  }
+  .wtx-control:focus-within { border-color: var(--wtx-accent); box-shadow: var(--wtx-ring); }
+  .wtx-control.is-invalid { border-color: var(--wtx-neg); }
+  .wtx-control.is-invalid:focus-within { box-shadow: 0 0 0 3px rgba(185, 28, 28, .14); }
+  .wtx-control > i { color: var(--wtx-muted); font-size: 13px; }
+  .wtx-control input {
+    flex: 1; min-width: 0; height: 100%; margin: 0; padding: 0;
+    border: 0; outline: none; background: transparent; box-shadow: none;
+    color: var(--wtx-text); font-size: 14px;
+  }
+  .wtx-control input::placeholder { color: var(--wtx-muted); opacity: .8; }
+  .wtx-amount .wtx-rupee { font-size: 18px; font-weight: 700; color: var(--wtx-muted); }
+  .wtx-amount input { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+  .wtx-hint { min-height: 18px; font-size: 12.5px; color: var(--wtx-muted); }
+  .wtx-hint.is-error { color: var(--wtx-neg); font-weight: 600; }
+  .wtx-hint .wtx-link { font-size: 12.5px; margin-left: 4px; }
+  .wtx-clear { border: 0; background: none; margin: 0; padding: 4px; color: var(--wtx-muted); cursor: pointer; border-radius: 4px; }
+  .wtx-clear:hover { color: var(--wtx-text); }
+  .wtx-clear:focus-visible { outline: none; box-shadow: var(--wtx-ring); }
 
-        .breadcrumb {
-            margin: 10px 0;
-            font-size: 14px;
-        }
+  /* ---------- account picker ---------- */
+  .wtx-combo { position: relative; }
+  .wtx-list {
+    position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; right: 0;
+    max-height: 320px; overflow-y: auto; margin: 0; padding: 4px; list-style: none;
+    background: var(--wtx-surface); border: 1px solid var(--wtx-border); border-radius: var(--wtx-radius-sm);
+    box-shadow: var(--lf-shadow-md, 0 12px 32px rgba(15, 23, 42, .12));
+  }
+  .wtx-opt {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 12px;
+    padding: 8px 10px; margin: 0; border-radius: 6px; cursor: pointer;
+  }
+  .wtx-opt.is-active { background: var(--wtx-accent-soft); }
+  .wtx-opt[aria-selected="true"] .wtx-opt-name::after { content: "\2713"; margin-left: 6px; color: var(--wtx-accent); }
+  .wtx-opt-name { font-weight: 700; color: var(--wtx-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wtx-opt-sub { grid-column: 1; font-size: 12px; color: var(--wtx-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wtx-opt-bal { grid-column: 2; grid-row: 1 / span 2; font-weight: 700; color: var(--wtx-text-2); }
+  .wtx-opt-bal.is-neg { color: var(--wtx-neg); }
+  .wtx-list-note { padding: 10px; font-size: 12.5px; color: var(--wtx-muted); text-align: center; }
+  .wtx-tag {
+    display: inline-flex; align-items: center; height: 20px; padding: 0 7px; margin-left: 6px;
+    border-radius: 999px; background: var(--wtx-subtle); border: 1px solid var(--wtx-border);
+    color: var(--wtx-text-2); font-size: 11px; font-weight: 700; vertical-align: 1px;
+  }
+  .wtx-tag.is-warn { background: var(--wtx-warn-soft); border-color: transparent; color: var(--wtx-warn); }
+  .wtx-picked {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding: 10px 12px; border-radius: var(--wtx-radius-sm); background: var(--wtx-subtle);
+    font-size: 12.5px; color: var(--wtx-muted);
+  }
+  .wtx-picked b { color: var(--wtx-text); font-size: 14px; }
 
-        .breadcrumb i {
-            margin-right: 5px;
-        }
+  /* ---------- before / after ---------- */
+  .wtx-preview { border: 1px dashed var(--wtx-border-strong); border-radius: var(--wtx-radius-sm); padding: 4px 12px; }
+  .wtx-flow { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 10px; padding: 8px 0; font-size: 13px; }
+  .wtx-flow + .wtx-flow { border-top: 1px solid var(--wtx-border); }
+  .wtx-flow-name { color: var(--wtx-text-2); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wtx-flow-from { color: var(--wtx-muted); }
+  .wtx-flow i { color: var(--wtx-muted); font-size: 11px; }
+  .wtx-flow-to { font-weight: 800; color: var(--wtx-text); }
+  .wtx-flow-to.is-up { color: var(--wtx-pos); }
+  .wtx-flow-to.is-down { color: var(--wtx-neg); }
 
-        .add-amount-btn {
-            background-color: #28a745;
-            color: white;
-            border: none;
-            padding: 10px 20px;
-            border-radius: 5px;
-            cursor: pointer;
-            font-size: 14px;
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            transition: background-color 0.3s;
-        }
+  /* ---------- recent ---------- */
+  .wtx-recent { display: flex; flex-direction: column; min-height: 200px; }
+  .wtx-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--wtx-border); }
+  .wtx-card-title { margin: 0; font-size: 14px; font-weight: 800; color: var(--wtx-text); }
+  .wtx-card-scope { display: block; margin-top: 2px; font-size: 12px; font-weight: 500; color: var(--wtx-muted); }
+  .wtx-feed { margin: 0; padding: 0; list-style: none; max-height: 560px; overflow-y: auto; }
+  .wtx-feed-item { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 11px 16px; margin: 0; }
+  .wtx-feed-item + .wtx-feed-item { border-top: 1px solid var(--wtx-border); }
+  .wtx-feed-icon { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; font-size: 12px; background: var(--wtx-subtle); color: var(--wtx-muted); }
+  .wtx-feed-icon.is-out { background: var(--wtx-neg-soft); color: var(--wtx-neg); }
+  .wtx-feed-icon.is-in { background: var(--wtx-pos-soft); color: var(--wtx-pos); }
+  .wtx-feed-title { font-size: 13px; color: var(--wtx-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wtx-feed-title b { color: var(--wtx-text); }
+  .wtx-feed-meta { font-size: 12px; color: var(--wtx-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wtx-feed-amt { text-align: right; font-weight: 800; font-size: 13.5px; white-space: nowrap; }
+  .wtx-feed-amt.is-out { color: var(--wtx-neg); }
+  .wtx-feed-amt.is-in { color: var(--wtx-pos); }
+  .wtx-feed-amt small { display: block; font-size: 11.5px; font-weight: 500; color: var(--wtx-muted); }
+  .wtx-empty { padding: 36px 16px; text-align: center; color: var(--wtx-muted); font-size: 13px; }
+  .wtx-empty i { display: block; margin: 0 auto 8px; font-size: 20px; opacity: .6; }
+  .wtx-card-foot { margin-top: auto; padding: 12px 16px; border-top: 1px solid var(--wtx-border); }
+  .wtx-skel { height: 12px; border-radius: 6px; background: linear-gradient(90deg, var(--wtx-subtle), var(--wtx-border), var(--wtx-subtle)); background-size: 200% 100%; animation: wtxShimmer 1.2s infinite; }
+  @keyframes wtxShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 
-        .add-amount-btn:hover {
-            background-color: #218838;
-        }
+  /* ---------- page notice (load errors) ---------- */
+  .wtx-notice {
+    display: flex; align-items: center; gap: 10px; padding: 12px 14px;
+    border-radius: var(--wtx-radius-sm); background: var(--wtx-neg-soft); color: var(--wtx-neg); font-size: 13px; font-weight: 600;
+  }
+  .wtx-notice .wtx-link { margin-left: auto; color: inherit; text-decoration: underline; }
 
-        .content {
-            display: flex;
-            justify-content: space-between;
-            padding: 20px;
-            flex-wrap: wrap;
-            gap: 20px;
-        }
+  /* ---------- dialogs ---------- */
+  .wtx-dialog {
+    width: min(440px, calc(100vw - 24px)); max-height: calc(100vh - 32px); margin: auto; padding: 0;
+    border: 1px solid var(--wtx-border); border-radius: 14px;
+    background: var(--wtx-surface); color: var(--wtx-text);
+    box-shadow: var(--lf-shadow-lg, 0 24px 56px rgba(15, 23, 42, .2));
+    font-family: var(--wtx-font); font-size: 14px; line-height: 1.45;
+  }
+  .wtx-dialog:not([open]) { display: none; }
+  .wtx-dialog::backdrop { background: rgba(15, 23, 42, .5); }
+  .wtx-dialog-body { padding: 22px; display: flex; flex-direction: column; gap: 16px; }
+  .wtx-dialog-body:focus { outline: none; }
+  .wtx-dialog-title { margin: 0; font-size: 18px; font-weight: 800; letter-spacing: -0.01em; color: var(--wtx-text); }
+  .wtx-dialog-lead { margin: 4px 0 0; font-size: 13px; color: var(--wtx-muted); }
+  .wtx-big { font-size: 28px; font-weight: 800; letter-spacing: -0.02em; color: var(--wtx-text); }
+  .wtx-words { font-size: 12.5px; color: var(--wtx-muted); font-style: italic; }
+  .wtx-rows { margin: 0; padding: 0; border-top: 1px solid var(--wtx-border); }
+  .wtx-row { display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; border-bottom: 1px solid var(--wtx-border); font-size: 13px; }
+  .wtx-row dt { margin: 0; color: var(--wtx-muted); font-weight: 500; }
+  .wtx-row dd { margin: 0; text-align: right; color: var(--wtx-text); font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+  .wtx-row dd small { display: block; color: var(--wtx-muted); font-weight: 500; }
+  .wtx-actions { display: flex; gap: 10px; justify-content: flex-end; }
+  .wtx-actions .wtx-btn { min-width: 110px; height: 42px; }
+  .wtx-alert { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--wtx-radius-sm); font-size: 13px; }
+  .wtx-alert i { margin-top: 2px; }
+  .wtx-alert.is-error { background: var(--wtx-neg-soft); color: var(--wtx-neg); }
+  .wtx-alert.is-warn { background: var(--wtx-warn-soft); color: var(--wtx-warn); }
+  .wtx-done { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .wtx-done-icon { display: inline-flex; align-items: center; justify-content: center; width: 52px; height: 52px; border-radius: 50%; background: var(--wtx-pos-soft); color: var(--wtx-pos); font-size: 22px; margin-bottom: 4px; }
+  .wtx-txn { display: inline-flex; align-items: center; gap: 8px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12.5px; color: var(--wtx-text-2); }
+  .wtx-spin { animation: wtxSpin .8s linear infinite; }
+  @keyframes wtxSpin { to { transform: rotate(360deg); } }
 
-        .card {
-            background-color: #ffffff;
-            border: 1px solid #e3f2fd;
-            border-radius: 8px;
-            padding: 20px;
-            width: calc(33.33% - 13.33px);
-            box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
-            min-width: 300px;
-            flex: 1;
-        }
+  /* ---------- toast ---------- */
+  .wtx-toast {
+    position: fixed; z-index: 2000; right: 20px; bottom: 20px; max-width: min(380px, calc(100vw - 40px));
+    padding: 12px 14px; border-radius: 10px; background: #0f172a; color: #fff;
+    font-size: 13px; font-weight: 600; box-shadow: 0 12px 32px rgba(15, 23, 42, .25);
+  }
 
-        .card h2 {
-            font-size: 18px;
-            margin-bottom: 20px;
-            color: #333;
-        }
+  @media (max-width: 900px) {
+    .wtx-grid { grid-template-columns: minmax(0, 1fr); }
+    .wtx-labwallet { width: 100%; justify-content: space-between; }
+  }
+  @media (max-width: 480px) {
+    .wtx-form { padding: 16px; }
+    .wtx-actions .wtx-btn { flex: 1; min-width: 0; }
+    .wtx-flow { grid-template-columns: minmax(0, 1fr) auto; }
+    .wtx-flow-from, .wtx-flow i { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .wtx-skel, .wtx-spin { animation: none; }
+  }
+</style>
 
-        .form-group {
-            margin-bottom: 20px;
-        }
-
-        .form-group label {
-            display: block;
-            margin-bottom: 5px;
-            font-weight: bold;
-            color: #555;
-        }
-
-        .form-group select,
-        .form-group input,
-        .form-group textarea {
-            width: 100%;
-            padding: 10px;
-            border: 1px solid #ced4da;
-            border-radius: 4px;
-            font-size: 14px;
-        }
-
-        .form-group select {
-            appearance: none;
-            background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%236b7280' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e");
-            background-position: right 0.5rem center;
-            background-repeat: no-repeat;
-            background-size: 1.5em 1.5em;
-            padding-right: 2.5rem;
-        }
-
-        .form-group .input-group {
-            display: flex;
-            align-items: center;
-        }
-
-        .form-group .input-group i {
-            padding: 10px;
-            background-color: #e9ecef;
-            border: 1px solid #ced4da;
-            border-right: none;
-            border-radius: 4px 0 0 4px;
-            color: #6c757d;
-        }
-
-        .form-group .input-group input {
-            border-radius: 0 4px 4px 0;
-            border-left: none;
-        }
-
-        .form-group.half-width {
-            width: 48%;
-            display: inline-block;
-        }
-
-        .btn-submit {
-            background-color: #ff4d4d;
-            color: #ffffff;
-            padding: 12px 24px;
-            border: none;
-            border-radius: 4px;
-            cursor: pointer;
-            font-size: 16px;
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            transition: background-color 0.3s;
-        }
-
-        .btn-submit:hover {
-            background-color: #e60000;
-        }
-
-        .modal {
-            display: none;
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            background: rgba(0, 0, 0, 0.5);
-            z-index: 1000;
-            justify-content: center;
-            align-items: center;
-        }
-
-        .modal.show {
-            display: flex;
-        }
-
-        .modal-content {
-            background: white;
-            padding: 30px;
-            text-align: center;
-            border-radius: 10px;
-            width: 90%;
-            max-width: 400px;
-            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
-        }
-
-        .modal-content h2 {
-            margin-bottom: 20px;
-            color: #333;
-        }
-
-        .modal-content input {
-            width: 100%;
-            padding: 12px;
-            margin: 10px 0;
-            border: 1px solid #ced4da;
-            border-radius: 4px;
-            font-size: 16px;
-        }
-
-        .modal-content button {
-            background-color: #007bff;
-            color: white;
-            border: none;
-            padding: 12px 24px;
-            border-radius: 4px;
-            cursor: pointer;
-            font-size: 16px;
-            margin: 5px;
-            transition: background-color 0.3s;
-        }
-
-        .modal-content button:hover {
-            background-color: #0056b3;
-        }
-
-        .modal-content .close-btn {
-            background-color: #6c757d;
-        }
-
-        .modal-content .close-btn:hover {
-            background-color: #545b62;
-        }
-
-        .current-amount {
-            background-color: #e3f2fd;
-            padding: 15px;
-            border-radius: 5px;
-            margin-bottom: 15px;
-            font-size: 18px;
-            font-weight: bold;
-            color: #1976d2;
-        }
-
-        /* Responsive Design */
-        @media (max-width: 992px) {
-            .card {
-                width: calc(50% - 10px);
-            }
-            
-            .form-group.half-width {
-                width: 100%;
-                display: block;
-                margin-bottom: 15px;
-            }
-        }
-
-        @media (max-width: 768px) {
-            .container {
-                margin: 10px;
-                padding: 15px;
-            }
-
-            .header {
-                padding: 15px;
-                flex-direction: column;
-                align-items: flex-start;
-            }
-
-            .header h1 {
-                font-size: 20px;
-            }
-
-            .content {
-                padding: 15px;
-                flex-direction: column;
-            }
-
-            .card {
-                width: 100%;
-                min-width: auto;
-            }
-
-            .form-group.half-width {
-                width: 100%;
-                display: block;
-            }
-
-            .modal-content {
-                margin: 20px;
-                padding: 20px;
-            }
-        }
-
-        @media (max-width: 480px) {
-            .header h1 {
-                font-size: 18px;
-            }
-
-            .breadcrumb {
-                font-size: 12px;
-            }
-
-            .card h2 {
-                font-size: 16px;
-            }
-
-            .btn-submit {
-                width: 100%;
-                justify-content: center;
-            }
-
-            .add-amount-btn {
-                padding: 8px 16px;
-                font-size: 12px;
-            }
-        }
-    </style>
-</head>
-
-<body>
-    <div id="pin-modal" class="modal show">
-        <div class="modal-content">
-            <h2>Enter Security PIN</h2>
-            <input type="password" id="security-pin" placeholder="Enter PIN">
-            <button onclick="verifyPin()">Submit</button>
-        </div>
+<div class="wtx" id="wtxApp">
+  <header class="wtx-head">
+    <div>
+      <h1 class="wtx-title">Assign credits</h1>
+      <p class="wtx-sub">Send money to a franchise wallet or take it back. Both wallets and both ledgers are updated together, in one step.</p>
     </div>
-
-    <div id="amount-modal" class="modal">
-        <div class="modal-content">
-            <h2><i class="fas fa-wallet"></i> Add Amount</h2>
-            <div class="current-amount">
-                <i class="fas fa-coins"></i> Current Amount: ₹25,000
-            </div>
-            <input type="number" id="add-amount" placeholder="Enter amount to add" min="1">
-            <div style="margin-top: 20px;">
-                <button onclick="submitAmount()">
-                    <i class="fas fa-plus"></i> Add Amount
-                </button>
-                <button class="close-btn" onclick="closeAmountModal()">
-                    <i class="fas fa-times"></i> Cancel
-                </button>
-            </div>
-        </div>
+    <div class="wtx-labwallet">
+      <div>
+        <span class="wtx-labwallet-label">Lab wallet</span>
+        <span class="wtx-labwallet-value wtx-num" data-wtx="selfBalance">&mdash;</span>
+      </div>
+      <button type="button" class="wtx-btn" data-act="topup" hidden><i class="fa-solid fa-plus"></i> Add money</button>
     </div>
+  </header>
 
-    <div class="container">
-        <div class="header">
-            <div class="header-left">
-                <h1>Assign Franchisee Credits</h1>
-                <div class="breadcrumb">
-                    <i class="fas fa-home"></i> Dashboard &gt; Credits
-                </div>
-            </div>
-            <button class="add-amount-btn" onclick="openAmountModal()">
-                <i class="fas fa-plus-circle"></i> Add Amount
-            </button>
+  <div class="wtx-notice" data-wtx="notice" role="alert" hidden></div>
+
+  <div class="wtx-grid">
+    <section class="wtx-card wtx-form" aria-label="New transfer">
+      <div class="wtx-seg" role="radiogroup" aria-label="Transfer type">
+        <button type="button" role="radio" aria-checked="true" data-mode="send"><i class="fa-solid fa-arrow-up"></i> Send money</button>
+        <button type="button" role="radio" aria-checked="false" data-mode="reclaim"><i class="fa-solid fa-arrow-down"></i> Take back</button>
+      </div>
+
+      <div class="wtx-field">
+        <label class="wtx-label" for="wtxAccount" data-wtx="accountLabel">Send to</label>
+        <div class="wtx-combo">
+          <div class="wtx-control">
+            <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+            <input id="wtxAccount" type="text" role="combobox" aria-expanded="false" aria-controls="wtxAccountList"
+                   aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Loading accounts…" disabled>
+            <button type="button" class="wtx-clear" data-act="clear-account" aria-label="Clear account" hidden><i class="fa-solid fa-xmark"></i></button>
+          </div>
+          <ul class="wtx-list" id="wtxAccountList" role="listbox" aria-label="Accounts" hidden></ul>
         </div>
-        <div class="content">
-            <div class="card">
-                <h2><i class="fas fa-crown" style="color: #ffc107; margin-right: 8px;"></i>Assign Super Franchisee Credits</h2>
-                <div class="form-group">
-                    <label for="super-franchisee">Select Super Franchisee *</label>
-                    <select id="super-franchisee">
-                        <option disabled>-- Select Super Franchisee --</option>
-                    </select>
-                </div>
-                <div class="form-group half-width" style="margin-right: 4%;">
-                    <label for="super-transaction-type">Transaction Type *</label>
-                    <div class="input-group">
-                        <i class="fas fa-exchange-alt"></i>
-                        <select id="super-transaction-type">
-                            <option value="Debit">Credit</option>
-                            <option value="Credit">Debit</option>
-                        </select>
-                    </div>
-                </div>
-                <div class="form-group half-width">
-                    <label for="super-credits">No of Credits *</label>
-                    <div class="input-group">
-                        <i class="fas fa-user"></i>
-                        <input type="number" id="super-credits" placeholder="Enter credits">
-                    </div>
-                </div>
-                <div class="form-group">
-                    <label for="super-remarks">Remarks</label>
-                    <textarea id="super-remarks" rows="4" placeholder="Enter Payment Remarks"></textarea>
-                </div>
-                <button class="btn-submit"><i class="fas fa-sign-in-alt"></i> Submit</button>
-            </div>
+        <div class="wtx-picked" data-wtx="picked" hidden></div>
+      </div>
 
-            <div class="card">
-                <h2><i class="fas fa-store" style="color: #17a2b8; margin-right: 8px;"></i>Assign Franchisee Credits</h2>
-                <div class="form-group">
-                    <label for="franchisee">Select Franchisee *</label>
-                    <select id="franchisee">
-                        <option disabled>-- Select Franchisee --</option>
-                    </select>
-                </div>
-                <div class="form-group half-width" style="margin-right: 4%;">
-                    <label for="transaction-type">Transaction Type *</label>
-                    <div class="input-group">
-                        <i class="fas fa-exchange-alt"></i>
-                        <select id="transaction-type">
-                            <option value="Debit">Credit</option>
-                            <option value="Credit">Debit</option>
-                        </select>
-                    </div>
-                </div>
-                <div class="form-group half-width">
-                    <label for="credits">No of Credits *</label>
-                    <div class="input-group">
-                        <i class="fas fa-user"></i>
-                        <input type="number" id="credits" placeholder="Enter credits">
-                    </div>
-                </div>
-                <div class="form-group">
-                    <label for="remarks">Remarks</label>
-                    <textarea id="remarks" rows="4" placeholder="Enter Payment Remarks"></textarea>
-                </div>
-                <button class="btn-submit"><i class="fas fa-sign-in-alt"></i> Submit</button>
-            </div>
-
-            <div class="card">
-                <h2><i class="fas fa-building" style="color: #28a745; margin-right: 8px;"></i>Assign Sub Franchisee Credits</h2>
-                <div class="form-group">
-                    <label for="sub-franchisee">Select Sub Franchisee *</label>
-                    <select id="sub-franchisee">
-                        <option disabled>-- Select Sub Franchisee --</option>
-                    </select>
-                </div>
-                <div class="form-group half-width" style="margin-right: 4%;">
-                    <label for="sub-transaction-type">Transaction Type *</label>
-                    <div class="input-group">
-                        <i class="fas fa-exchange-alt"></i>
-                        <select id="sub-transaction-type">
-                            <option value="Debit">Credit</option>
-                            <option value="Credit">Debit</option>
-                        </select>
-                    </div>
-                </div>
-                <div class="form-group half-width">
-                    <label for="sub-credits">No of Credits *</label>
-                    <div class="input-group">
-                        <i class="fas fa-user"></i>
-                        <input type="number" id="sub-credits" placeholder="Enter credits">
-                    </div>
-                </div>
-                <div class="form-group">
-                    <label for="sub-remarks">Remarks</label>
-                    <textarea id="sub-remarks" rows="4" placeholder="Enter Payment Remarks"></textarea>
-                </div>
-                <button class="btn-submit"><i class="fas fa-sign-in-alt"></i> Submit</button>
-            </div>
+      <div class="wtx-field">
+        <label class="wtx-label" for="wtxAmount">Amount</label>
+        <div class="wtx-control wtx-amount" data-wtx="amountBox">
+          <span class="wtx-rupee" aria-hidden="true">₹</span>
+          <input id="wtxAmount" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" maxlength="16" aria-describedby="wtxAmountHint">
+          <button type="button" class="wtx-link" data-act="full" hidden>Full balance</button>
         </div>
-    </div>
-</body>
-</html>
+        <div class="wtx-hint" id="wtxAmountHint" data-wtx="amountHint" aria-live="polite"></div>
+      </div>
+
+      <div class="wtx-field">
+        <label class="wtx-label" for="wtxNote">Note <span class="wtx-optional">(optional, saved in both ledgers)</span></label>
+        <div class="wtx-control">
+          <input id="wtxNote" type="text" maxlength="300" autocomplete="off" placeholder="e.g. Cash received, UPI ref 4521">
+        </div>
+      </div>
+
+      <div class="wtx-preview" data-wtx="preview" hidden></div>
+
+      <button type="button" class="wtx-btn wtx-btn-primary wtx-btn-block" data-act="review" disabled>Review</button>
+    </section>
+
+    <section class="wtx-card wtx-recent" aria-label="Recent transfers">
+      <div class="wtx-card-head">
+        <div>
+          <h2 class="wtx-card-title">Recent transfers</h2>
+          <span class="wtx-card-scope" data-wtx="feedScope">All accounts</span>
+        </div>
+        <button type="button" class="wtx-btn wtx-btn-icon" data-act="refresh" title="Refresh balances and transfers" aria-label="Refresh"><i class="fa-solid fa-rotate-right"></i></button>
+      </div>
+      <ul class="wtx-feed" data-wtx="feed" aria-live="polite"></ul>
+      <div class="wtx-card-foot">
+        <button type="button" class="wtx-link" data-act="history">Full credit history <i class="fa-solid fa-arrow-right"></i></button>
+      </div>
+    </section>
+  </div>
+
+  <dialog class="wtx-dialog" data-wtx="dialog" aria-labelledby="wtxDialogTitle">
+    <div class="wtx-dialog-body" data-wtx="dialogBody"></div>
+  </dialog>
+
+  <div class="wtx-toast" data-wtx="toast" role="status" hidden></div>
+</div>

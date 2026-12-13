@@ -95,7 +95,7 @@ const ROUTE_META_MAP = {
   editFranchisee: { title: "Edit Franchisee", section: "Franchisee", parent: "List_franchisse" },
   Accounts: { title: "Franchisee Accounts", section: "Franchisee", parent: "Accounts" },
   Assign_price: { title: "Assign Pricing", section: "Franchisee", parent: "Assign_price" },
-  Bulk_pricing: { title: "Bulk Pricing", section: "Franchisee", parent: "Bulk_pricing" },
+  Bulk_pricing: { title: "Assign Pricing", section: "Franchisee", parent: "Bulk_pricing" },
   Assign_credit: { title: "Assign Credits", section: "Franchisee", parent: "Assign_credit" },
   assignTarget: { title: "Assign Targets", section: "Franchisee", parent: "assignTarget" },
   Credit_history: { title: "Credit History", section: "Franchisee", parent: "Credit_history" },
@@ -3132,6 +3132,114 @@ function initSidebarFilter() {
   });
 }
 
+// ==========================================================================
+// CONTENT-AWARE TOPBAR FIT ENGINE
+// Measures the real free space in the header (zoom, OS text scaling, logo width,
+// sidebar state, permission-hidden pills) and escalates the lf-fit-* stages from
+// admin.css, then hides the lowest-priority quick pills, so the header can never
+// overflow. Hidden pills stay reachable from the sidebar and the Ctrl+K palette.
+// ==========================================================================
+
+const TOPBAR_FIT_STAGES = ["lf-fit-1", "lf-fit-2", "lf-fit-3"];
+const TOPBAR_FIT_SAFETY_PX = 6;
+
+function initTopbarFit() {
+  const topbar = document.getElementById("top-navbar");
+  const inner = topbar?.querySelector(".lf-topbar-inner");
+  const left = topbar?.querySelector(".lf-topbar-left");
+  const right = topbar?.querySelector(".lf-topbar-right");
+  const innerNav = topbar?.querySelector(".inner-nav");
+  const optionsBox = innerNav?.querySelector(".options-div");
+  const list = optionsBox?.querySelector("ul");
+  if (!topbar || !inner || !left || !right || !innerNav || !optionsBox || !list) return;
+
+  const pills = Array.from(list.children).filter((node) => node.tagName === "LI");
+  // Highest data-lf-pill-priority number is shed first.
+  const shedOrder = pills
+    .map((li, index) => ({ li, priority: Number(li.dataset.lfPillPriority) || index + 1 }))
+    .sort((a, b) => b.priority - a.priority)
+    .map((entry) => entry.li);
+
+  const px = (value) => parseFloat(value) || 0;
+  const widthOf = (el) => el.getBoundingClientRect().width;
+
+  function visiblePillWidths() {
+    return pills.map(widthOf).filter((w) => w > 0);
+  }
+
+  function pillBarNeededWidth() {
+    const widths = visiblePillWidths();
+    if (widths.length === 0) return 0;
+    const listGap = px(getComputedStyle(list).columnGap);
+    const box = getComputedStyle(optionsBox);
+    return (
+      widths.reduce((sum, w) => sum + w, 0) +
+      listGap * (widths.length - 1) +
+      px(box.paddingLeft) + px(box.paddingRight) +
+      px(box.borderLeftWidth) + px(box.borderRightWidth)
+    );
+  }
+
+  function pillBarAvailableWidth() {
+    const row = getComputedStyle(inner);
+    return (
+      inner.clientWidth -
+      px(row.paddingLeft) - px(row.paddingRight) -
+      widthOf(left) - widthOf(right) -
+      px(row.columnGap) * 2
+    );
+  }
+
+  const overflows = () => pillBarNeededWidth() > pillBarAvailableWidth() - TOPBAR_FIT_SAFETY_PX;
+
+  function fit() {
+    // Always restart from the roomiest layout so widening the window restores labels & pills.
+    topbar.classList.remove(...TOPBAR_FIT_STAGES, "lf-nav-empty");
+    pills.forEach((li) => li.classList.remove("lf-pill-dropped"));
+
+    // Drawer / mobile layout hides the pill bar via CSS; nothing to fit there.
+    if (getComputedStyle(innerNav).display === "none") return;
+
+    for (const stage of TOPBAR_FIT_STAGES) {
+      if (!overflows()) break;
+      topbar.classList.add(stage);
+    }
+
+    for (const li of shedOrder) {
+      if (!overflows()) break;
+      li.classList.add("lf-pill-dropped");
+    }
+
+    if (visiblePillWidths().length === 0) {
+      topbar.classList.add("lf-nav-empty");
+    }
+  }
+
+  let frameId = 0;
+  const scheduleFit = () => {
+    if (frameId) return;
+    frameId = requestAnimationFrame(() => {
+      frameId = 0;
+      fit();
+    });
+  };
+
+  // Header width (sidebar collapse, window resize), logo/avatar load, and every pill's own size
+  // (bold active state, permission hiding) all trigger a refit. fit() is deterministic for a
+  // given width, so this settles after one extra frame instead of looping.
+  if (typeof ResizeObserver === "function") {
+    const observer = new ResizeObserver(scheduleFit);
+    [inner, left, right, ...pills].forEach((el) => observer.observe(el));
+  }
+  window.addEventListener("resize", scheduleFit, { passive: true });
+  if (document.fonts?.ready) {
+    document.fonts.ready.then(scheduleFit).catch(() => {});
+  }
+
+  window.lfRefitTopbar = scheduleFit;
+  fit();
+}
+
 // Enterprise Command Palette (Ctrl+K / Cmd+K)
 function initCommandPalette() {
   const modal = document.getElementById("lfCommandModal");
@@ -4834,6 +4942,7 @@ document.addEventListener("DOMContentLoaded", async function () {
   initPopovers();
   initSidebarFilter();
   initCommandPalette();
+  initTopbarFit();
   initFullscreenControl();
   syncResponsiveSidebar(true);
 
