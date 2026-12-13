@@ -7,757 +7,543 @@
     <title>Machine Connector — LabFlowLIS</title>
     <link href="/vendor/fontawesome/css/all.min.css" rel="stylesheet" />
     <style>
-        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-
-        :root {
-            --primary:     #1a73e8;
-            --primary-d:   #1558b0;
-            --success:     #1e8f50;
-            --success-bg:  #e8f7ee;
-            --danger:      #c62828;
-            --danger-bg:   #fdecec;
-            --warn:        #f39c12;
-            --warn-bg:     #fff7e6;
-            --info:        #2b6cb0;
-            --info-bg:     #eaf3ff;
-            --surface:     #f9fbff;
-            --card-bg:     #ffffff;
-            --border:      #e2e8f0;
-            --text:        #1e293b;
-            --muted:       #64748b;
-            --radius:      10px;
-            --shadow:      0 4px 18px rgba(0,0,0,0.07);
-        }
-
-        body {
-            font-family: "Segoe UI", Helvetica, Arial, sans-serif;
+        /* ================================================================
+           Machine Connector — every rule is namespaced under .mcx-app
+           (page) or .mcx-layer (dialogs mounted on <body>), so nothing
+           leaks into the admin shell.
+           ================================================================ */
+        .mcx-app, .mcx-layer {
+            --mcx-brand: #1a73e8;
+            --mcx-brand-strong: #1558b0;
+            --mcx-brand-soft: #e8f0fe;
+            --mcx-page-bg: #f5f7fb;
+            --mcx-card: #ffffff;
+            --mcx-sunken-bg: #f8fafc;
+            --mcx-line: #e2e8f0;
+            --mcx-line-strong: #cbd5e1;
+            --mcx-text: #0f172a;
+            --mcx-text-2: #334155;
+            --mcx-muted: #64748b;
+            --mcx-ok: #15803d;
+            --mcx-ok-bg: #dcfce7;
+            --mcx-warn: #b45309;
+            --mcx-warn-bg: #fef3c7;
+            --mcx-bad: #b91c1c;
+            --mcx-bad-bg: #fee2e2;
+            --mcx-info: #1d4ed8;
+            --mcx-info-bg: #dbeafe;
+            --mcx-code-bg: #0f172a;
+            --mcx-code-text: #e2e8f0;
+            --mcx-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 6px 18px rgba(15, 23, 42, 0.06);
+            --mcx-radius: 12px;
+            color: var(--mcx-text);
             font-size: 14px;
-            color: var(--text);
-            background: var(--surface);
-            min-height: 100vh;
+            line-height: 1.45;
         }
 
-        /* ── Page header ─────────────────────────────────────────────────── */
-        .page-header {
-            background: linear-gradient(135deg, #1a73e8, #0d47a1);
-            color: #fff;
-            padding: 22px 30px;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            flex-wrap: wrap;
-            gap: 16px;
-            border-bottom: 3px solid #0d47a1;
-            border-radius: 8px 8px 0 0;
-        }
-        .header-title-wrap {
-            display: flex;
-            align-items: center;
-            gap: 16px;
-        }
-        .page-header .header-icon {
-            background: rgba(255,255,255,0.18);
-            border-radius: 12px;
-            width: 52px; height: 52px;
-            display: flex; align-items: center; justify-content: center;
-            font-size: 24px;
-        }
-        .page-header h1 { font-size: 22px; font-weight: 800; margin-bottom: 2px; }
-        .page-header p  { font-size: 13px; opacity: .85; }
-
-        .header-actions {
-            display: flex;
-            gap: 10px;
-            align-items: center;
-            flex-wrap: wrap;
+        html[data-theme="dark"] .mcx-app.mcx-app,
+        html[data-theme="dark"] .mcx-layer.mcx-layer {
+            --mcx-brand: #60a5fa;
+            --mcx-brand-strong: #93c5fd;
+            --mcx-brand-soft: rgba(96, 165, 250, 0.14);
+            --mcx-page-bg: #0b1220;
+            --mcx-card: #111a2e;
+            --mcx-sunken-bg: #0d1526;
+            --mcx-line: #24324d;
+            --mcx-line-strong: #33445f;
+            --mcx-text: #e5edf7;
+            --mcx-text-2: #c4d1e3;
+            --mcx-muted: #8fa3bf;
+            --mcx-ok: #4ade80;
+            --mcx-ok-bg: rgba(74, 222, 128, 0.13);
+            --mcx-warn: #fbbf24;
+            --mcx-warn-bg: rgba(251, 191, 36, 0.13);
+            --mcx-bad: #f87171;
+            --mcx-bad-bg: rgba(248, 113, 113, 0.14);
+            --mcx-info: #93c5fd;
+            --mcx-info-bg: rgba(96, 165, 250, 0.14);
+            --mcx-code-bg: #060b16;
+            --mcx-code-text: #dbe7f5;
+            --mcx-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 22px rgba(0, 0, 0, 0.28);
         }
 
-        /* ── Main layout ─────────────────────────────────────────────────── */
-        .main-wrap {
-            max-width: 1280px;
-            margin: 28px auto;
-            padding: 0 20px 60px;
-        }
+        .mcx-app *, .mcx-app *::before, .mcx-app *::after,
+        .mcx-layer *, .mcx-layer *::before, .mcx-layer *::after { box-sizing: border-box; }
 
-        /* ── Stats bar ───────────────────────────────────────────────────── */
-        .stats-bar {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-            gap: 14px;
-            margin-bottom: 26px;
-        }
-        .stat-card {
-            background: var(--card-bg);
-            border: 1px solid var(--border);
-            border-radius: var(--radius);
-            padding: 16px 18px;
-            display: flex; align-items: center; gap: 14px;
-            box-shadow: var(--shadow);
-        }
-        .stat-card .stat-icon {
-            width: 42px; height: 42px;
-            border-radius: 50%;
-            display: flex; align-items: center; justify-content: center;
-            font-size: 18px;
-            flex-shrink: 0;
-        }
-        .stat-card .stat-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
-        .stat-card .stat-value { font-size: 26px; font-weight: 800; line-height: 1; }
+        .mcx-app { max-width: 1320px; margin: 0 auto; padding: 6px 4px 48px; }
+        .mcx-app [hidden], .mcx-layer [hidden] { display: none !important; }
 
-        /* ── Section card ────────────────────────────────────────────────── */
-        .section-card {
-            background: var(--card-bg);
-            border: 1px solid var(--border);
-            border-radius: var(--radius);
-            box-shadow: var(--shadow);
-            margin-bottom: 24px;
-        }
-        .section-card .card-header {
-            display: flex; align-items: center; justify-content: space-between;
-            padding: 16px 20px;
-            border-bottom: 1px solid var(--border);
-            gap: 12px;
-            flex-wrap: wrap;
-        }
-        .section-card .card-header h2 {
-            font-size: 16px; font-weight: 700;
-            display: flex; align-items: center; gap: 8px;
-        }
-        .section-card .card-body { padding: 20px; }
-
-        /* ── Buttons ─────────────────────────────────────────────────────── */
-        .btn {
-            display: inline-flex; align-items: center; gap: 6px;
-            padding: 9px 18px; border-radius: 7px; border: none;
-            font-size: 13px; font-weight: 700; cursor: pointer;
-            transition: opacity .15s, transform .1s;
+        /* ---------- buttons ---------- */
+        .mcx-btn {
+            display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+            min-height: 38px; padding: 8px 15px; border-radius: 9px;
+            border: 1px solid transparent; background: var(--mcx-card); color: var(--mcx-text);
+            font: inherit; font-size: 13.5px; font-weight: 650; cursor: pointer; white-space: nowrap;
+            transition: background-color .15s, border-color .15s, color .15s, box-shadow .15s, transform .08s;
             text-decoration: none;
         }
-        .btn:active { transform: scale(.97); }
-        .btn:disabled { opacity: .5; cursor: not-allowed; }
-        .btn-primary   { background: var(--primary);   color: #fff; }
-        .btn-primary:hover { background: var(--primary-d); }
-        .btn-success   { background: var(--success);   color: #fff; }
-        .btn-danger    { background: var(--danger);    color: #fff; }
-        .btn-warn      { background: var(--warn);      color: #fff; }
-        .btn-ghost     { background: transparent; border: 1.5px solid var(--border); color: var(--text); }
-        .btn-ghost:hover { background: var(--surface); }
-        .btn-sm        { padding: 6px 12px; font-size: 12px; }
-        .btn-icon      { padding: 7px 10px; }
+        .mcx-btn:active { transform: translateY(1px); }
+        .mcx-btn:focus-visible { outline: 3px solid rgba(26, 115, 232, 0.35); outline-offset: 2px; }
+        .mcx-btn[disabled] { opacity: .55; cursor: not-allowed; transform: none; }
+        .mcx-btn-primary { background: var(--mcx-brand); color: #ffffff; border-color: var(--mcx-brand); }
+        .mcx-btn-primary:hover:not([disabled]) { background: var(--mcx-brand-strong); border-color: var(--mcx-brand-strong); }
+        .mcx-btn-ghost { background: transparent; border-color: var(--mcx-line-strong); color: var(--mcx-text-2); }
+        .mcx-btn-ghost:hover:not([disabled]) { background: var(--mcx-sunken-bg); color: var(--mcx-text); }
+        .mcx-btn-soft { background: var(--mcx-brand-soft); color: var(--mcx-brand); border-color: transparent; }
+        .mcx-btn-soft:hover:not([disabled]) { border-color: var(--mcx-brand); }
+        .mcx-btn-danger { background: var(--mcx-bad); color: #ffffff; border-color: var(--mcx-bad); }
+        .mcx-btn-danger-ghost { background: transparent; color: var(--mcx-bad); border-color: var(--mcx-line-strong); }
+        .mcx-btn-danger-ghost:hover:not([disabled]) { background: var(--mcx-bad-bg); border-color: var(--mcx-bad); }
+        .mcx-btn-sm { min-height: 32px; padding: 5px 11px; font-size: 12.5px; border-radius: 8px; }
+        .mcx-btn-xs { min-height: 26px; padding: 3px 8px; font-size: 12px; border-radius: 7px; }
+        .mcx-btn-icon { width: 34px; min-height: 34px; padding: 0; }
+        .mcx-btn .fa-spin { animation-duration: .8s; }
 
-        /* ── Form ────────────────────────────────────────────────────────── */
-        .form-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-            gap: 16px;
+        /* ---------- header ---------- */
+        .mcx-head {
+            display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+            background: var(--mcx-card); border: 1px solid var(--mcx-line); border-radius: var(--mcx-radius);
+            padding: 18px 20px; box-shadow: var(--mcx-shadow); margin-bottom: 14px;
         }
-        .form-group { display: flex; flex-direction: column; gap: 5px; }
-        .form-group label {
-            font-size: 12px; font-weight: 700; color: var(--muted);
-            text-transform: uppercase; letter-spacing: .04em;
+        .mcx-head-main { display: flex; align-items: center; gap: 14px; min-width: 0; flex: 1 1 420px; }
+        .mcx-head-icon {
+            width: 50px; height: 50px; border-radius: 14px; flex-shrink: 0;
+            display: grid; place-items: center; font-size: 22px;
+            background: var(--mcx-brand-soft); color: var(--mcx-brand);
         }
-        .form-group input,
-        .form-group select,
-        .form-group textarea {
-            padding: 9px 12px;
-            border: 1.5px solid var(--border);
-            border-radius: 7px;
-            font-size: 13.5px;
-            color: var(--text);
-            background: #fff;
-            outline: none;
-            transition: border-color .15s;
-        }
-        .form-group input:focus,
-        .form-group select:focus,
-        .form-group textarea:focus { border-color: var(--primary); }
-        .form-group textarea { resize: vertical; min-height: 72px; }
-        .form-hint { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
-        .form-section-title {
-            font-size: 12px; font-weight: 800; text-transform: uppercase;
-            letter-spacing: .06em; color: var(--primary);
-            margin: 18px 0 10px;
-            padding-bottom: 6px;
-            border-bottom: 2px solid var(--primary);
-            display: flex; align-items: center; gap: 6px;
-        }
-        .form-actions {
-            display: flex; gap: 10px; justify-content: flex-end;
-            margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--border);
-        }
+        .mcx-title { margin: 0 0 3px; font-size: 21px; font-weight: 800; letter-spacing: -.01em; color: var(--mcx-text); }
+        .mcx-sub { margin: 0; color: var(--mcx-muted); font-size: 13.5px; }
+        .mcx-head-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
-        /* ── Connector cards grid ────────────────────────────────────────── */
-        #connectorsList {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
-            gap: 18px;
+        /* ---------- stats ---------- */
+        .mcx-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+        .mcx-stat {
+            display: flex; align-items: center; gap: 12px; padding: 13px 15px;
+            background: var(--mcx-card); border: 1px solid var(--mcx-line); border-radius: var(--mcx-radius);
         }
-        .connector-card {
-            border: 1.5px solid var(--border);
-            border-radius: var(--radius);
-            background: var(--card-bg);
-            box-shadow: var(--shadow);
-            overflow: hidden;
-            transition: border-color .2s, box-shadow .2s;
-        }
-        .connector-card.active  { border-color: #a5d6a7; }
-        .connector-card.inactive { border-color: #ef9a9a; opacity: .88; }
-        .connector-card:hover   { box-shadow: 0 8px 28px rgba(0,0,0,0.12); }
+        .mcx-stat-icon { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; font-size: 16px; flex-shrink: 0; }
+        .mcx-stat-value { font-size: 21px; font-weight: 800; line-height: 1.1; color: var(--mcx-text); }
+        .mcx-stat-label { font-size: 12px; color: var(--mcx-muted); }
+        .mcx-tone-brand { background: var(--mcx-brand-soft); color: var(--mcx-brand); }
+        .mcx-tone-ok { background: var(--mcx-ok-bg); color: var(--mcx-ok); }
+        .mcx-tone-warn { background: var(--mcx-warn-bg); color: var(--mcx-warn); }
+        .mcx-tone-bad { background: var(--mcx-bad-bg); color: var(--mcx-bad); }
+        .mcx-tone-info { background: var(--mcx-info-bg); color: var(--mcx-info); }
+        .mcx-tone-muted { background: var(--mcx-sunken-bg); color: var(--mcx-muted); }
 
-        .connector-card-top {
-            padding: 16px 18px;
-            display: flex; align-items: flex-start; gap: 12px;
+        /* ---------- how it works ---------- */
+        .mcx-flow {
+            display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0;
+            background: var(--mcx-card); border: 1px solid var(--mcx-line); border-radius: var(--mcx-radius);
+            margin-bottom: 18px; overflow: hidden;
         }
-        .machine-icon {
-            width: 46px; height: 46px; border-radius: 10px;
-            display: flex; align-items: center; justify-content: center;
-            font-size: 22px; flex-shrink: 0;
+        .mcx-flow-step { display: flex; gap: 12px; padding: 14px 16px; position: relative; }
+        .mcx-flow-step + .mcx-flow-step { border-left: 1px solid var(--mcx-line); }
+        .mcx-flow-num {
+            width: 28px; height: 28px; border-radius: 50%; flex-shrink: 0;
+            display: grid; place-items: center; font-weight: 800; font-size: 13px;
+            background: var(--mcx-brand); color: #ffffff;
         }
-        .connector-meta h3 { font-size: 15px; font-weight: 800; }
-        .connector-meta .meta-row { font-size: 12px; color: var(--muted); margin-top: 2px; }
-        .connector-meta .meta-row i { width: 14px; }
+        .mcx-flow-title { font-weight: 750; font-size: 13.5px; color: var(--mcx-text); }
+        .mcx-flow-text { font-size: 12.5px; color: var(--mcx-muted); margin-top: 2px; }
 
-        .connector-status-strip {
-            padding: 8px 18px;
-            font-size: 12px; font-weight: 700;
-            display: flex; align-items: center; gap: 6px;
-        }
-        .status-dot {
-            width: 8px; height: 8px; border-radius: 50%;
-            display: inline-block;
-        }
+        /* ---------- section title ---------- */
+        .mcx-section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 6px 2px 10px; flex-wrap: wrap; }
+        .mcx-section-title { margin: 0; font-size: 15.5px; font-weight: 800; color: var(--mcx-text); display: flex; align-items: center; gap: 8px; }
+        .mcx-section-note { font-size: 12.5px; color: var(--mcx-muted); }
 
-        .connector-card-actions {
-            padding: 12px 14px;
-            border-top: 1px solid var(--border);
-            display: flex; gap: 8px; flex-wrap: wrap;
+        /* ---------- machine cards ---------- */
+        .mcx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); gap: 14px; margin-bottom: 22px; }
+        .mcx-card {
+            display: flex; flex-direction: column; background: var(--mcx-card);
+            border: 1px solid var(--mcx-line); border-radius: var(--mcx-radius); box-shadow: var(--mcx-shadow);
+            overflow: hidden; min-width: 0;
         }
+        .mcx-card.is-off { opacity: .78; }
+        .mcx-card-top { display: flex; gap: 12px; padding: 15px 16px 10px; align-items: flex-start; }
+        .mcx-type-icon { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; font-size: 19px; flex-shrink: 0; }
+        .mcx-card-text { flex: 1 1 auto; min-width: 0; }
+        .mcx-confirm p { margin: 0 0 8px; color: var(--mcx-text-2); }
+        .mcx-confirm p:last-child { margin-bottom: 0; }
+        .mcx-card-name { margin: 0; font-size: 15.5px; font-weight: 800; color: var(--mcx-text); overflow-wrap: anywhere; }
+        .mcx-card-model { font-size: 12.5px; color: var(--mcx-muted); margin-top: 1px; overflow-wrap: anywhere; }
+        .mcx-card-conn { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 10px; }
+        .mcx-tag {
+            display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px;
+            font-size: 12px; font-weight: 650; background: var(--mcx-sunken-bg); color: var(--mcx-text-2);
+            border: 1px solid var(--mcx-line);
+        }
+        .mcx-status {
+            margin: 0 16px 12px; padding: 10px 12px; border-radius: 10px; display: flex; gap: 10px; align-items: flex-start;
+        }
+        .mcx-status-dot { width: 10px; height: 10px; border-radius: 50%; margin-top: 4px; flex-shrink: 0; background: currentColor; }
+        .mcx-status.is-live .mcx-status-dot { box-shadow: 0 0 0 0 currentColor; animation: mcxPulse 1.8s infinite; }
+        @keyframes mcxPulse { 0% { box-shadow: 0 0 0 0 rgba(21, 128, 61, .45); } 70% { box-shadow: 0 0 0 8px rgba(21, 128, 61, 0); } 100% { box-shadow: 0 0 0 0 rgba(21, 128, 61, 0); } }
+        .mcx-status-label { font-weight: 750; font-size: 13px; }
+        .mcx-status-detail { font-size: 12.5px; opacity: .92; margin-top: 1px; overflow-wrap: anywhere; }
+        .mcx-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--mcx-line); }
+        .mcx-metric { padding: 10px 12px; min-width: 0; }
+        .mcx-metric + .mcx-metric { border-left: 1px solid var(--mcx-line); }
+        .mcx-metric-label { font-size: 11.5px; color: var(--mcx-muted); }
+        .mcx-metric-value { font-size: 14px; font-weight: 750; color: var(--mcx-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .mcx-card-alert { margin: 0 16px 12px; font-size: 12.5px; padding: 8px 10px; border-radius: 9px; display: flex; gap: 8px; align-items: flex-start; }
+        .mcx-card-actions { display: flex; gap: 6px; padding: 11px 12px; border-top: 1px solid var(--mcx-line); background: var(--mcx-sunken-bg); flex-wrap: wrap; margin-top: auto; }
+        .mcx-card-actions .mcx-spacer { flex: 1; }
 
-        /* ── Param Mapping table ─────────────────────────────────────────── */
-        .param-table { width: 100%; border-collapse: collapse; margin-top: 10px; }
-        .param-table th {
-            background: var(--surface); font-size: 11px; font-weight: 800;
-            text-transform: uppercase; letter-spacing: .04em;
-            padding: 8px 10px; border: 1px solid var(--border); text-align: left;
-        }
-        .param-table td {
-            padding: 7px 10px; border: 1px solid var(--border); font-size: 13px;
-        }
-        .param-table input {
-            border: none; background: transparent; font-size: 13px;
-            width: 100%; outline: none; color: var(--text);
-        }
-        .param-table .del-row-btn {
-            background: none; border: none; color: var(--danger);
-            cursor: pointer; font-size: 14px; padding: 2px 6px;
-        }
+        /* switch */
+        .mcx-switch { position: relative; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 12px; color: var(--mcx-muted); user-select: none; margin-left: auto; flex-shrink: 0; }
+        .mcx-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+        .mcx-switch-track { width: 38px; height: 22px; border-radius: 999px; background: var(--mcx-line-strong); position: relative; transition: background-color .15s; }
+        .mcx-switch-track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #ffffff; box-shadow: 0 1px 2px rgba(0, 0, 0, .25); transition: transform .15s; }
+        .mcx-switch input:checked + .mcx-switch-track { background: var(--mcx-ok); }
+        .mcx-switch input:checked + .mcx-switch-track::after { transform: translateX(16px); }
+        .mcx-switch input:focus-visible + .mcx-switch-track { outline: 3px solid rgba(26, 115, 232, 0.35); outline-offset: 2px; }
+        .mcx-switch input:disabled + .mcx-switch-track { opacity: .6; }
 
-        /* ── Ingest URL display ──────────────────────────────────────────── */
-        .ingest-url-box {
-            background: #f1f5f9; border: 1.5px solid var(--border);
-            border-radius: 7px; padding: 10px 14px;
-            font-family: monospace; font-size: 12.5px;
-            word-break: break-all; color: #0d47a1;
-            display: flex; align-items: center; gap: 8px;
+        /* skeleton / empty */
+        .mcx-skel { height: 268px; border-radius: var(--mcx-radius); border: 1px solid var(--mcx-line); background: linear-gradient(90deg, var(--mcx-card) 0%, var(--mcx-sunken-bg) 50%, var(--mcx-card) 100%); background-size: 200% 100%; animation: mcxShimmer 1.3s linear infinite; }
+        @keyframes mcxShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+        .mcx-empty {
+            grid-column: 1 / -1; text-align: center; padding: 40px 20px; background: var(--mcx-card);
+            border: 2px dashed var(--mcx-line-strong); border-radius: var(--mcx-radius);
         }
-        .ingest-url-box button {
-            background: var(--primary); color: #fff;
-            border: none; border-radius: 5px; padding: 4px 10px;
-            font-size: 11px; cursor: pointer; white-space: nowrap; flex-shrink: 0;
-        }
+        .mcx-empty-icon { width: 66px; height: 66px; border-radius: 20px; margin: 0 auto 12px; display: grid; place-items: center; font-size: 28px; background: var(--mcx-brand-soft); color: var(--mcx-brand); }
+        .mcx-empty h3 { margin: 0 0 6px; font-size: 18px; color: var(--mcx-text); }
+        .mcx-empty p { margin: 0 auto 16px; max-width: 540px; color: var(--mcx-muted); }
+        .mcx-load-error { grid-column: 1 / -1; }
 
-        /* ── Empty state ─────────────────────────────────────────────────── */
-        .empty-state {
-            text-align: center; padding: 52px 20px;
-            color: var(--muted);
-        }
-        .empty-state i { font-size: 52px; margin-bottom: 14px; opacity: .35; }
-        .empty-state h3 { font-size: 18px; margin-bottom: 6px; }
+        /* ---------- help ---------- */
+        .mcx-help { background: var(--mcx-card); border: 1px solid var(--mcx-line); border-radius: var(--mcx-radius); overflow: hidden; }
+        .mcx-help-head { padding: 14px 16px; border-bottom: 1px solid var(--mcx-line); }
+        .mcx-faq { border-top: 1px solid var(--mcx-line); }
+        .mcx-faq:first-of-type { border-top: 0; }
+        .mcx-faq > summary { list-style: none; cursor: pointer; padding: 13px 16px; font-weight: 700; color: var(--mcx-text); display: flex; gap: 10px; align-items: center; }
+        .mcx-faq > summary::-webkit-details-marker { display: none; }
+        .mcx-faq > summary::after { content: "\f078"; font-family: "Font Awesome 7 Free", "Font Awesome 6 Free", "Font Awesome 5 Free"; font-weight: 900; margin-left: auto; font-size: 11px; color: var(--mcx-muted); transition: transform .15s; }
+        .mcx-faq[open] > summary::after { transform: rotate(180deg); }
+        .mcx-faq > summary:hover { background: var(--mcx-sunken-bg); }
+        .mcx-faq-body { padding: 0 16px 14px 42px; color: var(--mcx-text-2); font-size: 13.2px; }
+        .mcx-faq-body ul, .mcx-faq-body ol { margin: 4px 0 0; padding-left: 18px; }
+        .mcx-faq-body li { margin: 3px 0; }
+        .mcx-faq-icon { width: 18px; text-align: center; color: var(--mcx-brand); }
 
-        /* ══════════════════════════════════════════════════════════════════
-           CRITICAL STACKING FIX: Dedicated Modal Overlay (.mc-modal-overlay)
-           Guaranteed to float above all sidebars, topbars and SPA containers
-           ══════════════════════════════════════════════════════════════════ */
-        .mc-modal-overlay {
-            position: fixed !important;
-            inset: 0 !important;
-            top: 0 !important;
-            left: 0 !important;
-            right: 0 !important;
-            bottom: 0 !important;
-            width: 100vw !important;
-            height: 100vh !important;
-            height: 100dvh !important;
-            z-index: 2147483647 !important; /* Topmost 32-bit integer z-index */
-            background: rgba(15, 23, 42, 0.72) !important;
-            backdrop-filter: blur(5px) !important;
-            -webkit-backdrop-filter: blur(5px) !important;
-            display: none;
-            align-items: flex-start;
-            justify-content: center;
-            padding: 36px 16px 60px;
-            overflow-y: auto;
-            box-sizing: border-box;
+        /* ---------- dialogs (mounted on body inside .mcx-layer) ---------- */
+        .mcx-layer { position: fixed; inset: 0; z-index: 2147483000; pointer-events: none; }
+        .mcx-overlay {
+            position: fixed; inset: 0; pointer-events: auto; display: flex; align-items: flex-start; justify-content: center;
+            padding: 4vh 16px 24px; overflow-y: auto; background: rgba(15, 23, 42, 0.55);
+            -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+            animation: mcxFade .16s ease-out;
         }
+        @keyframes mcxFade { from { opacity: 0; } to { opacity: 1; } }
+        .mcx-modal {
+            width: 100%; max-width: 760px; margin: 0 auto; background: var(--mcx-card); color: var(--mcx-text);
+            border-radius: 16px; border: 1px solid var(--mcx-line); box-shadow: 0 30px 80px rgba(2, 6, 23, 0.35);
+            display: flex; flex-direction: column; max-height: 92vh; animation: mcxPop .2s cubic-bezier(.16, 1, .3, 1);
+        }
+        .mcx-modal.is-sm { max-width: 460px; }
+        .mcx-modal.is-lg { max-width: 980px; }
+        @keyframes mcxPop { from { transform: translateY(-10px) scale(.985); opacity: 0; } to { transform: none; opacity: 1; } }
+        .mcx-modal-head { display: flex; align-items: center; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--mcx-line); flex-shrink: 0; }
+        .mcx-modal-title { margin: 0; font-size: 17px; font-weight: 800; color: var(--mcx-text); display: flex; align-items: center; gap: 9px; min-width: 0; overflow-wrap: anywhere; }
+        .mcx-modal-title i { color: var(--mcx-brand); }
+        .mcx-modal-head .mcx-close { margin-left: auto; }
+        .mcx-modal-body { padding: 18px 20px; overflow-y: auto; flex: 1 1 auto; min-height: 0; }
+        .mcx-modal-foot { display: flex; align-items: center; gap: 8px; padding: 13px 20px; border-top: 1px solid var(--mcx-line); background: var(--mcx-sunken-bg); border-radius: 0 0 16px 16px; flex-shrink: 0; flex-wrap: wrap; }
+        .mcx-modal-foot .mcx-spacer { flex: 1; }
+        .mcx-foot-note { font-size: 12.5px; color: var(--mcx-muted); }
 
-        .mc-modal-overlay.open {
-            display: flex !important;
+        /* wizard steps */
+        .mcx-steps { display: flex; gap: 6px; padding: 12px 20px; border-bottom: 1px solid var(--mcx-line); background: var(--mcx-sunken-bg); flex-shrink: 0; overflow-x: auto; }
+        .mcx-step {
+            display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 6px; border-radius: 999px; border: 1px solid transparent;
+            background: transparent; color: var(--mcx-muted); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap;
         }
+        .mcx-step-num { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; background: var(--mcx-line); color: var(--mcx-text-2); }
+        .mcx-step.is-active { background: var(--mcx-card); border-color: var(--mcx-line); color: var(--mcx-text); box-shadow: var(--mcx-shadow); }
+        .mcx-step.is-active .mcx-step-num { background: var(--mcx-brand); color: #ffffff; }
+        .mcx-step.is-done .mcx-step-num { background: var(--mcx-ok); color: #ffffff; }
+        .mcx-step.has-error .mcx-step-num { background: var(--mcx-bad); color: #ffffff; }
 
-        .mc-modal-box {
-            background: #ffffff !important;
-            border-radius: 16px;
-            width: 100%;
-            max-width: 820px;
-            box-shadow: 0 25px 70px rgba(0, 0, 0, 0.45);
-            animation: mcModalPop .22s cubic-bezier(0.16, 1, 0.3, 1);
-            margin: auto;
-            border: 1px solid rgba(226, 232, 240, 0.9);
-            position: relative;
-            z-index: 2147483647 !important;
-            overflow: hidden;
-            color: var(--text);
+        /* forms */
+        .mcx-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; }
+        .mcx-form-grid.is-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        .mcx-form-grid.is-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+        .mcx-span-all { grid-column: 1 / -1; }
+        .mcx-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+        .mcx-label { font-size: 12.5px; font-weight: 700; color: var(--mcx-text-2); }
+        .mcx-label .mcx-req { color: var(--mcx-bad); }
+        .mcx-input, .mcx-select, .mcx-textarea {
+            width: 100%; min-height: 40px; padding: 8px 11px; border-radius: 9px; border: 1px solid var(--mcx-line-strong);
+            background: var(--mcx-card); color: var(--mcx-text); font: inherit; font-size: 14px; outline: none;
+            transition: border-color .15s, box-shadow .15s;
         }
+        .mcx-textarea { min-height: 84px; resize: vertical; }
+        .mcx-mono { font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; font-size: 12.5px; }
+        .mcx-input:focus, .mcx-select:focus, .mcx-textarea:focus { border-color: var(--mcx-brand); box-shadow: 0 0 0 3px rgba(26, 115, 232, 0.18); }
+        .mcx-input.is-invalid, .mcx-select.is-invalid, .mcx-textarea.is-invalid { border-color: var(--mcx-bad); box-shadow: 0 0 0 3px rgba(185, 28, 28, 0.12); }
+        .mcx-hint { font-size: 12px; color: var(--mcx-muted); }
+        .mcx-error { font-size: 12px; color: var(--mcx-bad); font-weight: 650; }
+        .mcx-sub-title { margin: 18px 0 10px; font-size: 13px; font-weight: 800; color: var(--mcx-text); display: flex; gap: 8px; align-items: center; }
+        .mcx-sub-title:first-child { margin-top: 0; }
+        .mcx-sub-title i { color: var(--mcx-brand); }
 
-        @keyframes mcModalPop {
-            from { transform: translateY(-16px) scale(.96); opacity: 0; }
-            to   { transform: translateY(0) scale(1); opacity: 1; }
+        /* choice cards */
+        .mcx-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+        .mcx-choices.is-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .mcx-choice {
+            position: relative; display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 13px 14px; border-radius: 12px;
+            border: 1.5px solid var(--mcx-line-strong); background: var(--mcx-card); color: var(--mcx-text); font: inherit; cursor: pointer;
+            transition: border-color .15s, box-shadow .15s, background-color .15s;
         }
+        .mcx-choice:hover { border-color: var(--mcx-brand); }
+        .mcx-choice.is-selected { border-color: var(--mcx-brand); background: var(--mcx-brand-soft); box-shadow: 0 0 0 3px rgba(26, 115, 232, 0.14); }
+        .mcx-choice-icon { font-size: 20px; color: var(--mcx-brand); margin-bottom: 2px; }
+        .mcx-choice-title { font-weight: 800; font-size: 14px; }
+        .mcx-choice-text { font-size: 12.3px; color: var(--mcx-muted); }
+        .mcx-choice-check { position: absolute; top: 10px; right: 10px; color: var(--mcx-brand); display: none; }
+        .mcx-choice.is-selected .mcx-choice-check { display: block; }
+        .mcx-badge-rec { display: inline-block; font-size: 10.5px; font-weight: 800; letter-spacing: .02em; padding: 1px 7px; border-radius: 999px; background: var(--mcx-ok-bg); color: var(--mcx-ok); margin-left: 4px; vertical-align: 1px; }
 
-        .modal-header {
-            padding: 18px 24px; border-bottom: 1px solid var(--border);
-            display: flex; align-items: center; justify-content: space-between;
-            background: #f8fafc;
-        }
-        .modal-header h2 { font-size: 18px; font-weight: 800; display: flex; align-items: center; gap: 8px; color: #0f172a; }
-        .modal-close { background: none; border: none; font-size: 20px; cursor: pointer; color: var(--muted); padding: 4px 8px; border-radius: 6px; }
-        .modal-close:hover { background: #e2e8f0; color: #0f172a; }
-        .modal-body { padding: 24px; max-height: calc(85vh - 70px); overflow-y: auto; background: #ffffff; }
+        /* catalog */
+        .mcx-catalog-tools { display: flex; gap: 8px; margin-bottom: 10px; }
+        .mcx-catalog { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; max-height: 236px; overflow-y: auto; padding: 2px; }
+        .mcx-cat-item { display: flex; gap: 10px; align-items: center; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--mcx-line); background: var(--mcx-card); color: var(--mcx-text); font: inherit; text-align: left; cursor: pointer; min-width: 0; }
+        .mcx-cat-item:hover { border-color: var(--mcx-brand); }
+        .mcx-cat-item.is-selected { border-color: var(--mcx-brand); background: var(--mcx-brand-soft); }
+        .mcx-cat-icon { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; flex-shrink: 0; font-size: 14px; }
+        .mcx-cat-brand { display: block; font-weight: 800; font-size: 13px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .mcx-cat-model { display: block; font-size: 11.5px; line-height: 1.3; color: var(--mcx-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .mcx-cat-text { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; overflow: hidden; }
 
-        /* ── Connection-type panels ──────────────────────────────────────── */
-        .conn-panel { display: none; }
-        .conn-panel.show { display: contents; }
+        /* chips */
+        .mcx-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+        .mcx-chip { border: 1px solid var(--mcx-line-strong); background: var(--mcx-card); color: var(--mcx-text-2); border-radius: 999px; padding: 4px 11px; font: inherit; font-size: 12.5px; font-weight: 650; cursor: pointer; }
+        .mcx-chip:hover { border-color: var(--mcx-brand); color: var(--mcx-brand); }
 
-        /* ── Alert toasts ────────────────────────────────────────────────── */
-        #toastHost {
-            position: fixed; top: 80px; right: 16px;
-            z-index: 2147483647; display: flex; flex-direction: column; gap: 8px;
-            pointer-events: none;
-        }
-        .toast {
-            padding: 11px 14px; border-radius: 7px;
-            font-size: 13px; font-weight: 700; border-left: 4px solid;
-            box-shadow: 0 6px 20px rgba(0,0,0,0.18);
-            max-width: 360px; word-break: break-word;
-            pointer-events: auto;
-        }
-        .toast-success { background: var(--success-bg); border-color: var(--success); color: var(--success); }
-        .toast-error   { background: var(--danger-bg);  border-color: var(--danger);  color: var(--danger); }
-        .toast-info    { background: var(--info-bg);    border-color: var(--info);    color: var(--info); }
-        .toast-warn    { background: var(--warn-bg);    border-color: var(--warn);    color: var(--warn); }
+        /* alerts */
+        .mcx-alert { display: flex; gap: 10px; padding: 11px 13px; border-radius: 10px; font-size: 13px; align-items: flex-start; margin: 10px 0; }
+        .mcx-alert > i { margin-top: 2px; }
+        .mcx-alert b { font-weight: 750; }
+        .mcx-alert.is-info { background: var(--mcx-info-bg); color: var(--mcx-text); }
+        .mcx-alert.is-info > i { color: var(--mcx-info); }
+        .mcx-alert.is-warn { background: var(--mcx-warn-bg); color: var(--mcx-text); }
+        .mcx-alert.is-warn > i { color: var(--mcx-warn); }
+        .mcx-alert.is-bad { background: var(--mcx-bad-bg); color: var(--mcx-text); }
+        .mcx-alert.is-bad > i { color: var(--mcx-bad); }
+        .mcx-alert.is-ok { background: var(--mcx-ok-bg); color: var(--mcx-text); }
+        .mcx-alert.is-ok > i { color: var(--mcx-ok); }
+        .mcx-alert code, .mcx-faq-body code, .mcx-step-card code, .mcx-hint code { font-family: ui-monospace, Consolas, monospace; font-size: 12px; background: var(--mcx-sunken-bg); border: 1px solid var(--mcx-line); padding: 0 5px; border-radius: 5px; color: var(--mcx-text); }
 
-        /* ── Instructions panel ──────────────────────────────────────────── */
-        .instructions-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-            gap: 14px;
-        }
-        .instr-card {
-            border: 1px solid var(--border); border-radius: var(--radius);
-            overflow: hidden;
-            background: #ffffff;
-        }
-        .instr-card-head {
-            padding: 10px 14px; font-weight: 800; font-size: 13px;
-            display: flex; align-items: center; gap: 8px;
-        }
-        .instr-card-body { padding: 12px 14px; font-size: 12.5px; line-height: 1.7; color: var(--text); }
-        .instr-card-body code {
-            background: #f1f5f9; padding: 1px 5px; border-radius: 4px;
-            font-family: monospace; font-size: 12px;
-        }
-        .instr-step {
-            counter-increment: step;
-            display: flex; gap: 8px; margin-bottom: 7px;
-        }
-        .step-num {
-            background: var(--primary); color: #fff;
-            border-radius: 50%; width: 20px; height: 20px; min-width: 20px;
-            display: flex; align-items: center; justify-content: center;
-            font-size: 11px; font-weight: 800;
-        }
+        /* tables */
+        .mcx-table-wrap { border: 1px solid var(--mcx-line); border-radius: 10px; overflow: auto; max-height: 420px; }
+        .mcx-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        .mcx-table th { position: sticky; top: 0; z-index: 1; background: var(--mcx-sunken-bg); color: var(--mcx-muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; font-weight: 750; text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--mcx-line); white-space: nowrap; }
+        .mcx-table td { padding: 7px 10px; border-bottom: 1px solid var(--mcx-line); color: var(--mcx-text); vertical-align: middle; }
+        .mcx-table tr:last-child td { border-bottom: 0; }
+        .mcx-table .mcx-input { min-height: 34px; padding: 5px 8px; font-size: 13px; }
+        .mcx-table-empty { text-align: center; color: var(--mcx-muted); padding: 18px 10px; }
+        .mcx-num { font-variant-numeric: tabular-nums; }
+        .mcx-fill-ok { color: var(--mcx-ok); font-weight: 700; }
+        .mcx-fill-maybe { color: var(--mcx-warn); font-weight: 700; }
+        .mcx-fill-no { color: var(--mcx-muted); }
+        .mcx-map-tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+        .mcx-map-tools .mcx-select { width: auto; flex: 0 1 250px; min-width: 170px; }
+        .mcx-app ol, .mcx-layer ol { list-style: decimal outside; padding-left: 20px; }
+        .mcx-app ul, .mcx-layer ul { list-style: disc outside; padding-left: 20px; }
+        .mcx-app li, .mcx-layer li { display: list-item; margin: 3px 0; }
+        .mcx-app .mcx-fix-steps, .mcx-layer .mcx-fix-steps { margin: 4px 0 0; }
 
-        /* ── Badges ──────────────────────────────────────────────────────── */
-        .badge {
-            display: inline-flex; align-items: center; gap: 4px;
-            padding: 3px 9px; border-radius: 20px;
-            font-size: 11px; font-weight: 700; text-transform: uppercase;
-        }
-        .badge-success  { background: var(--success-bg); color: var(--success); }
-        .badge-danger   { background: var(--danger-bg);  color: var(--danger); }
-        .badge-warn     { background: var(--warn-bg);    color: var(--warn); }
-        .badge-info     { background: var(--info-bg);    color: var(--info); }
-        .badge-muted    { background: #f1f5f9; color: var(--muted); }
+        /* connect view */
+        .mcx-checklist { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 16px; }
+        .mcx-check { display: flex; gap: 10px; padding: 11px 12px; border-radius: 11px; border: 1px solid var(--mcx-line); background: var(--mcx-sunken-bg); min-width: 0; }
+        .mcx-check-icon { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; flex-shrink: 0; }
+        .mcx-check-title { font-weight: 750; font-size: 13px; color: var(--mcx-text); }
+        .mcx-check-text { font-size: 12px; color: var(--mcx-muted); overflow-wrap: anywhere; }
+        .mcx-step-cards { display: grid; gap: 10px; }
+        .mcx-step-card { display: flex; gap: 12px; padding: 14px; border: 1px solid var(--mcx-line); border-radius: 12px; background: var(--mcx-card); }
+        .mcx-step-card .mcx-flow-num { margin-top: 1px; }
+        .mcx-step-card h4 { margin: 0 0 4px; font-size: 14px; font-weight: 800; color: var(--mcx-text); }
+        .mcx-step-card p { margin: 0 0 6px; color: var(--mcx-text-2); font-size: 13px; }
+        .mcx-step-card ul { margin: 4px 0 0; padding-left: 18px; color: var(--mcx-text-2); font-size: 13px; }
+        .mcx-step-card li { margin: 2px 0; }
+        .mcx-kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; font-size: 13px; margin: 6px 0; }
+        .mcx-kv dt { color: var(--mcx-muted); }
+        .mcx-kv dd { margin: 0; font-weight: 700; color: var(--mcx-text); overflow-wrap: anywhere; }
+        .mcx-copy { display: flex; gap: 6px; align-items: stretch; }
+        .mcx-copy .mcx-input { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }
+        .mcx-code { margin: 6px 0 0; padding: 10px 12px; border-radius: 9px; background: var(--mcx-code-bg); color: var(--mcx-code-text); font-family: ui-monospace, Consolas, monospace; font-size: 12px; white-space: pre-wrap; word-break: break-all; max-height: 220px; overflow: auto; }
+        .mcx-collapse { border: 1px solid var(--mcx-line); border-radius: 11px; margin-top: 14px; overflow: hidden; }
+        .mcx-collapse > summary { cursor: pointer; padding: 11px 14px; font-weight: 750; list-style: none; display: flex; gap: 8px; align-items: center; color: var(--mcx-text); background: var(--mcx-sunken-bg); }
+        .mcx-collapse > summary::-webkit-details-marker { display: none; }
+        .mcx-collapse > summary::after { content: "\f078"; font-family: "Font Awesome 7 Free", "Font Awesome 6 Free", "Font Awesome 5 Free"; font-weight: 900; margin-left: auto; font-size: 11px; color: var(--mcx-muted); }
+        .mcx-collapse[open] > summary::after { transform: rotate(180deg); }
+        .mcx-collapse-body { padding: 12px 14px; }
+        .mcx-results-row { cursor: pointer; }
+        .mcx-results-row:hover td { background: var(--mcx-sunken-bg); }
+        .mcx-values { display: flex; flex-wrap: wrap; gap: 5px; padding: 4px 0; }
+        .mcx-value { font-size: 12px; padding: 2px 8px; border-radius: 7px; background: var(--mcx-sunken-bg); border: 1px solid var(--mcx-line); color: var(--mcx-text); }
+        .mcx-value b { color: var(--mcx-muted); font-weight: 650; margin-right: 4px; }
+        .mcx-value.is-flag { border-color: var(--mcx-warn); }
 
-        /* Responsive */
-        @media(max-width:768px){
-            .page-header { padding: 16px; }
-            .main-wrap { padding: 0 12px 50px; }
-            #connectorsList { grid-template-columns: 1fr; }
-            .form-grid { grid-template-columns: 1fr; }
-            .mc-modal-box { max-width: 96vw; margin: 10px auto; }
+        /* tabs */
+        .mcx-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--mcx-line); margin-bottom: 14px; overflow-x: auto; }
+        .mcx-tab { border: 0; background: transparent; padding: 9px 13px; font: inherit; font-weight: 700; font-size: 13px; color: var(--mcx-muted); border-bottom: 2.5px solid transparent; cursor: pointer; white-space: nowrap; }
+        .mcx-tab.is-active { color: var(--mcx-brand); border-bottom-color: var(--mcx-brand); }
+
+        /* preview */
+        .mcx-sample { border: 1px solid var(--mcx-line); border-radius: 11px; margin-top: 12px; overflow: hidden; }
+        .mcx-sample-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 12px; background: var(--mcx-sunken-bg); border-bottom: 1px solid var(--mcx-line); }
+        .mcx-sample-head b { font-size: 14px; }
+        .mcx-sample .mcx-table-wrap { border: 0; border-radius: 0; max-height: 320px; }
+
+        /* toast */
+        .mcx-toasts { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); width: max-content; display: flex; flex-direction: column; align-items: stretch; gap: 8px; pointer-events: none; z-index: 2147483001; max-width: min(460px, calc(100vw - 24px)); }
+        .mcx-toast { pointer-events: none; display: flex; gap: 10px; align-items: flex-start; padding: 11px 14px; border-radius: 11px; background: var(--mcx-card); color: var(--mcx-text); border: 1px solid var(--mcx-line); border-left: 4px solid var(--mcx-brand); box-shadow: 0 12px 30px rgba(2, 6, 23, 0.22); font-size: 13.2px; animation: mcxPop .18s ease-out; }
+        .mcx-toast.is-success { border-left-color: var(--mcx-ok); }
+        .mcx-toast.is-success > i { color: var(--mcx-ok); }
+        .mcx-toast.is-error { border-left-color: var(--mcx-bad); }
+        .mcx-toast.is-error > i { color: var(--mcx-bad); }
+        .mcx-toast.is-warning { border-left-color: var(--mcx-warn); }
+        .mcx-toast.is-warning > i { color: var(--mcx-warn); }
+        .mcx-toast.is-info > i { color: var(--mcx-brand); }
+
+        .mcx-muted { color: var(--mcx-muted); }
+        .mcx-small { font-size: 12.5px; }
+        .mcx-strong { font-weight: 750; }
+        .mcx-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+        .mcx-mt { margin-top: 12px; }
+        .mcx-loading { padding: 36px 10px; text-align: center; color: var(--mcx-muted); }
+
+        /* responsive */
+        @media (max-width: 1100px) {
+            .mcx-checklist { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+        @media (max-width: 900px) {
+            .mcx-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .mcx-flow { grid-template-columns: 1fr; }
+            .mcx-flow-step + .mcx-flow-step { border-left: 0; border-top: 1px solid var(--mcx-line); }
+            .mcx-form-grid.is-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .mcx-form-grid.is-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+        @media (max-width: 640px) {
+            .mcx-app { padding: 2px 0 36px; }
+            .mcx-head { padding: 14px; }
+            .mcx-head-actions { width: 100%; }
+            .mcx-head-actions .mcx-btn { flex: 1 1 auto; }
+            .mcx-grid { grid-template-columns: 1fr; }
+            .mcx-form-grid, .mcx-form-grid.is-3, .mcx-form-grid.is-4 { grid-template-columns: 1fr; }
+            .mcx-choices, .mcx-choices.is-2 { grid-template-columns: 1fr; }
+            .mcx-checklist { grid-template-columns: 1fr; }
+            .mcx-overlay { padding: 0; }
+            .mcx-modal, .mcx-modal.is-sm, .mcx-modal.is-lg { max-width: none; min-height: 100%; max-height: none; border-radius: 0; border: 0; }
+            .mcx-modal-foot { border-radius: 0; position: sticky; bottom: 0; }
+            .mcx-modal-foot .mcx-btn { flex: 1 1 auto; }
+            .mcx-modal-foot .mcx-spacer { display: none; }
+            .mcx-toasts { top: 10px; bottom: auto; left: 12px; right: 12px; transform: none; width: auto; max-width: none; }
+            .mcx-step-label { display: none; }
+            .mcx-step.is-active .mcx-step-label { display: inline; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .mcx-app *, .mcx-layer * { animation: none !important; transition: none !important; }
         }
     </style>
 </head>
 
 <body>
-
-<!-- ── Toast host ─────────────────────────────────────────────────────────── -->
-<div id="toastHost"></div>
-
-<!-- ── Page header ───────────────────────────────────────────────────────── -->
-<div class="page-header">
-    <div class="header-title-wrap">
-        <div class="header-icon"><i class="fa-solid fa-microscope"></i></div>
-        <div>
-            <h1>Machine Connector</h1>
-            <p>Connect, configure, and manage your lab analyzer machines — Sysmex, Mindray, Erba, Transasia & more</p>
-        </div>
-    </div>
-    <div class="header-actions">
-        <a href="/downloads/labflow-machine-bridge.js" download="labflow-machine-bridge.js" class="btn btn-ghost" style="color:#fff;border-color:rgba(255,255,255,0.4)">
-            <i class="fa-solid fa-download"></i> Download Local Bridge Agent
-        </a>
-        <button class="btn btn-warn" id="openTestSimulatorBtn">
-            <i class="fa-solid fa-flask-vial"></i> Send Mock Test Data
-        </button>
-    </div>
-</div>
-
-<!-- ── Main content ──────────────────────────────────────────────────────── -->
-<div class="main-wrap">
-
-    <!-- Stats -->
-    <div class="stats-bar" id="statsBar">
-        <div class="stat-card">
-            <div class="stat-icon" style="background:#e8f0fe;color:var(--primary)"><i class="fa-solid fa-microchip"></i></div>
-            <div><div class="stat-label">Total Machines</div><div class="stat-value" id="statTotal">—</div></div>
-        </div>
-        <div class="stat-card">
-            <div class="stat-icon" style="background:var(--success-bg);color:var(--success)"><i class="fa-solid fa-circle-check"></i></div>
-            <div><div class="stat-label">Active</div><div class="stat-value" id="statActive">—</div></div>
-        </div>
-        <div class="stat-card">
-            <div class="stat-icon" style="background:var(--danger-bg);color:var(--danger)"><i class="fa-solid fa-circle-xmark"></i></div>
-            <div><div class="stat-label">Disabled</div><div class="stat-value" id="statDisabled">—</div></div>
-        </div>
-        <div class="stat-card">
-            <div class="stat-icon" style="background:var(--warn-bg);color:var(--warn)"><i class="fa-solid fa-database"></i></div>
-            <div><div class="stat-label">Total Data Received</div><div class="stat-value" id="statDataCount">—</div></div>
-        </div>
-    </div>
-
-    <!-- ── Machines list card ─────────────────────────────────────────────── -->
-    <div class="section-card">
-        <div class="card-header">
-            <h2><i class="fa-solid fa-server" style="color:var(--primary)"></i> Connected Machines</h2>
-            <div style="display:flex;gap:10px;">
-                <button class="btn btn-primary" id="openAddModal">
-                    <i class="fa-solid fa-plus"></i> Add Machine
-                </button>
-            </div>
-        </div>
-        <div class="card-body">
-            <div id="connectorsList">
-                <div class="empty-state">
-                    <i class="fa-solid fa-microscope"></i>
-                    <h3>No machines added yet</h3>
-                    <p>Click "Add Machine" to connect your first lab analyzer.</p>
+    <div class="mcx-app" id="mcxApp">
+        <header class="mcx-head">
+            <div class="mcx-head-main">
+                <div class="mcx-head-icon"><i class="fa-solid fa-plug-circle-bolt"></i></div>
+                <div>
+                    <h1 class="mcx-title">Machine Connector</h1>
+                    <p class="mcx-sub">Connect any analyzer by LAN cable, RS-232 serial cable or result-file folder. Results arrive by barcode and fill Lab Report with one click on <b>Get LIS</b>.</p>
                 </div>
             </div>
-        </div>
-    </div>
-
-    <!-- ── Instructions card ─────────────────────────────────────────────── -->
-    <div class="section-card">
-        <div class="card-header">
-            <h2><i class="fa-solid fa-book-open" style="color:var(--warn)"></i> Machine Connection Guide</h2>
-        </div>
-        <div class="card-body">
-            <div class="instructions-grid" id="instructionsGrid">
-                <!-- Populated by JS -->
+            <div class="mcx-head-actions">
+                <button type="button" class="mcx-btn mcx-btn-ghost" data-act="refresh" title="Refresh status"><i class="fa-solid fa-rotate"></i><span>Refresh</span></button>
+                <button type="button" class="mcx-btn mcx-btn-soft" data-act="download-all" hidden title="One bridge on one computer for all enabled machines"><i class="fa-solid fa-file-zipper"></i><span>Bridge for all machines</span></button>
+                <button type="button" class="mcx-btn mcx-btn-primary" data-act="add"><i class="fa-solid fa-plus"></i><span>Add machine</span></button>
             </div>
+        </header>
+
+        <section class="mcx-stats" aria-label="Summary">
+            <div class="mcx-stat"><div class="mcx-stat-icon mcx-tone-brand"><i class="fa-solid fa-microscope"></i></div><div><div class="mcx-stat-value" data-stat="machines">–</div><div class="mcx-stat-label">Machines</div></div></div>
+            <div class="mcx-stat"><div class="mcx-stat-icon mcx-tone-ok"><i class="fa-solid fa-signal"></i></div><div><div class="mcx-stat-value" data-stat="online">–</div><div class="mcx-stat-label">Online now</div></div></div>
+            <div class="mcx-stat"><div class="mcx-stat-icon mcx-tone-info"><i class="fa-solid fa-vials"></i></div><div><div class="mcx-stat-value" data-stat="today">–</div><div class="mcx-stat-label">Results today</div></div></div>
+            <div class="mcx-stat"><div class="mcx-stat-icon mcx-tone-warn"><i class="fa-solid fa-triangle-exclamation"></i></div><div><div class="mcx-stat-value" data-stat="attention">–</div><div class="mcx-stat-label">Need attention</div></div></div>
+        </section>
+
+        <section class="mcx-flow" aria-label="How it works">
+            <div class="mcx-flow-step"><div class="mcx-flow-num">1</div><div><div class="mcx-flow-title">Add your machine</div><div class="mcx-flow-text">Pick the analyzer and how it is cabled: LAN, RS-232 or file folder.</div></div></div>
+            <div class="mcx-flow-step"><div class="mcx-flow-num">2</div><div><div class="mcx-flow-title">Start the LabFlow Bridge</div><div class="mcx-flow-text">Download the ready setup and double-click it on the computer next to the analyzer.</div></div></div>
+            <div class="mcx-flow-step"><div class="mcx-flow-num">3</div><div><div class="mcx-flow-title">Run a sample</div><div class="mcx-flow-text">Results show here within seconds. In Lab Report press <b>Get LIS</b>.</div></div></div>
+        </section>
+
+        <div class="mcx-section-head">
+            <h2 class="mcx-section-title"><i class="fa-solid fa-server"></i> Your machines</h2>
+            <span class="mcx-section-note" data-role="updated"></span>
         </div>
-    </div>
+        <section class="mcx-grid" data-role="list" aria-live="polite">
+            <div class="mcx-skel"></div>
+            <div class="mcx-skel"></div>
+        </section>
 
-</div>
-
-<!-- ════════════════════════════════════════════════════════════════════════
-     Add / Edit Machine Modal (mc-modal-overlay)
-════════════════════════════════════════════════════════════════════════ -->
-<div class="mc-modal-overlay" id="machineModal">
-    <div class="mc-modal-box">
-        <div class="modal-header">
-            <h2 id="modalTitle"><i class="fa-solid fa-plug"></i> Add Machine Connector</h2>
-            <button class="modal-close" id="closeModal"><i class="fa-solid fa-xmark"></i></button>
-        </div>
-        <div class="modal-body">
-            <form id="machineForm" autocomplete="off">
-                <input type="hidden" id="editConnectorId" />
-
-                <!-- ── Basic Info ──────────────────────────────────────── -->
-                <div class="form-section-title"><i class="fa-solid fa-tag"></i> Machine Identification</div>
-                <div class="form-grid">
-                    <div class="form-group">
-                        <label>Machine Name *</label>
-                        <input type="text" id="fMachineName" placeholder="e.g. Sysmex XP-100 (Main Lab)" required />
-                    </div>
-                    <div class="form-group">
-                        <label>Machine Type *</label>
-                        <select id="fMachineType" required>
-                            <option value="">— Select Type —</option>
-                            <option value="hematology">Hematology (CBC)</option>
-                            <option value="biochemistry">Biochemistry / Chemistry</option>
-                            <option value="urine_analyzer">Urine Analyzer</option>
-                            <option value="immunoassay">Immunoassay / ELISA / CLIA</option>
-                            <option value="coagulation">Coagulation</option>
-                            <option value="microbiology">Microbiology ID/AST</option>
-                            <option value="thyroid">Thyroid Analyzer</option>
-                            <option value="electrolyte">Electrolyte / ISE</option>
-                            <option value="blood_gas">Blood Gas (ABG)</option>
-                            <option value="other">Other</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label>Manufacturer</label>
-                        <input type="text" id="fManufacturer" placeholder="e.g. Sysmex, Mindray, Erba" />
-                    </div>
-                    <div class="form-group">
-                        <label>Model Number</label>
-                        <input type="text" id="fModelNumber" placeholder="e.g. XP-100, BC-5150, Chem 5" />
-                    </div>
-                </div>
-
-                <!-- ── Connection Type ─────────────────────────────────── -->
-                <div class="form-section-title"><i class="fa-solid fa-network-wired"></i> Connection Settings</div>
-                <div class="form-grid">
-                    <div class="form-group">
-                        <label>Connection Type *</label>
-                        <select id="fConnectionType" required>
-                            <option value="tcpip">TCP/IP (Ethernet / LAN)</option>
-                            <option value="serial_rs232">Serial / RS-232 (COM Port)</option>
-                            <option value="file_watch">File Watch (CSV / TXT Output)</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label>Data Protocol *</label>
-                        <select id="fProtocol" required>
-                            <option value="astm_e1394">ASTM E1394 (most analyzers)</option>
-                            <option value="hl7_v2">HL7 v2.x</option>
-                            <option value="json_rest">JSON / REST</option>
-                            <option value="csv_flat">CSV / Flat File</option>
-                            <option value="custom">Custom</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label>Sample ID Field</label>
-                        <input type="text" id="fSampleIdField" value="sample_id" />
-                        <span class="form-hint">Key in machine's data packet that carries the barcode/sample ID</span>
-                    </div>
-                </div>
-
-                <!-- TCP/IP Panel -->
-                <div id="panelTcp" class="conn-panel show">
-                    <div class="form-section-title"><i class="fa-solid fa-ethernet"></i> TCP/IP Settings</div>
-                    <div class="form-grid">
-                        <div class="form-group">
-                            <label>Analyzer IP Address</label>
-                            <input type="text" id="fTcpHost" placeholder="e.g. 192.168.1.50" />
-                            <span class="form-hint">Leave blank if analyzer pushes to our server/bridge</span>
-                        </div>
-                        <div class="form-group">
-                            <label>Port Number</label>
-                            <input type="number" id="fTcpPort" placeholder="e.g. 5000" min="1" max="65535" />
-                        </div>
-                        <div class="form-group">
-                            <label>Socket Role</label>
-                            <select id="fTcpMode">
-                                <option value="server">Server — LabFlowLIS listens (machine pushes to us)</option>
-                                <option value="client">Client — LabFlowLIS connects to machine</option>
-                            </select>
-                            <span class="form-hint">Most analyzers push results; set as Server</span>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Serial Panel -->
-                <div id="panelSerial" class="conn-panel">
-                    <div class="form-section-title"><i class="fa-solid fa-plug-circle-bolt"></i> Serial / RS-232 Settings</div>
-                    <div class="form-grid">
-                        <div class="form-group">
-                            <label>COM Port</label>
-                            <input type="text" id="fSerialPort" placeholder="e.g. COM3 or /dev/ttyUSB0" />
-                        </div>
-                        <div class="form-group">
-                            <label>Baud Rate</label>
-                            <select id="fBaudRate">
-                                <option value="1200">1200</option>
-                                <option value="2400">2400</option>
-                                <option value="4800">4800</option>
-                                <option value="9600" selected>9600 (default)</option>
-                                <option value="19200">19200</option>
-                                <option value="38400">38400</option>
-                                <option value="57600">57600</option>
-                                <option value="115200">115200</option>
-                            </select>
-                        </div>
-                        <div class="form-group">
-                            <label>Data Bits</label>
-                            <select id="fDataBits">
-                                <option value="7">7</option>
-                                <option value="8" selected>8</option>
-                            </select>
-                        </div>
-                        <div class="form-group">
-                            <label>Stop Bits</label>
-                            <select id="fStopBits">
-                                <option value="1" selected>1</option>
-                                <option value="2">2</option>
-                            </select>
-                        </div>
-                        <div class="form-group">
-                            <label>Parity</label>
-                            <select id="fParity">
-                                <option value="none" selected>None</option>
-                                <option value="even">Even</option>
-                                <option value="odd">Odd</option>
-                            </select>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- File Watch Panel -->
-                <div id="panelFile" class="conn-panel">
-                    <div class="form-section-title"><i class="fa-solid fa-folder-open"></i> File Watch Settings</div>
-                    <div class="form-grid">
-                        <div class="form-group">
-                            <label>Watch Directory</label>
-                            <input type="text" id="fWatchDir" placeholder="e.g. C:\LabData\Output" />
-                        </div>
-                        <div class="form-group">
-                            <label>File Pattern</label>
-                            <input type="text" id="fFilePattern" value="*.txt" placeholder="e.g. *.txt or result_*.csv" />
-                        </div>
-                    </div>
-                </div>
-
-                <!-- ── Parameter Mapping ───────────────────────────────── -->
-                <div class="form-section-title"><i class="fa-solid fa-arrows-turn-to-dots"></i> Parameter Mapping (Machine Key → Test Short Name)</div>
-                <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;flex-wrap:wrap;gap:10px;">
-                    <p style="font-size:12.5px;color:var(--muted);">
-                        Map machine field names to <strong>Test Short Names</strong> used in LabFlowLIS.
-                    </p>
-                    <div style="display:flex;align-items:center;gap:8px;">
-                        <span style="font-size:12px;font-weight:700;color:var(--primary);">Quick Presets:</span>
-                        <select id="fPresetSelect" style="padding:5px 8px;font-size:12px;border:1.5px solid var(--border);border-radius:6px;">
-                            <option value="">— Load Common Preset —</option>
-                            <option value="sysmex_cbc">Sysmex XP / XN (18 CBC Tests)</option>
-                            <option value="mindray_cbc">Mindray BC-5150 (5-Part Diff)</option>
-                            <option value="erba_biochem">Erba Chem (Biochemistry Panel)</option>
-                            <option value="urine_routine">Urine Routine (10 Tests)</option>
-                            <option value="electrolytes">Electrolytes (ISE)</option>
-                        </select>
-                    </div>
-                </div>
-
-                <div id="paramMappingRows">
-                    <!-- Dynamic rows -->
-                </div>
-                <button type="button" class="btn btn-ghost btn-sm" id="addParamRow" style="margin-top:8px;">
-                    <i class="fa-solid fa-plus"></i> Add Row
-                </button>
-
-                <!-- ── Notes ──────────────────────────────────────────── -->
-                <div class="form-section-title"><i class="fa-solid fa-note-sticky"></i> Notes</div>
-                <div class="form-group">
-                    <textarea id="fNotes" placeholder="Any additional notes about this machine…"></textarea>
-                </div>
-
-                <div class="form-actions">
-                    <button type="button" class="btn btn-ghost" id="cancelModal">Cancel</button>
-                    <button type="submit" class="btn btn-primary" id="saveConnectorBtn">
-                        <i class="fa-solid fa-floppy-disk"></i> Save Machine
-                    </button>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
-
-<!-- ════════════════════════════════════════════════════════════════════════
-     Detail / Test Connection Modal (mc-modal-overlay)
-════════════════════════════════════════════════════════════════════════ -->
-<div class="mc-modal-overlay" id="detailModal">
-    <div class="mc-modal-box">
-        <div class="modal-header">
-            <h2 id="detailModalTitle"><i class="fa-solid fa-circle-info"></i> Machine Details</h2>
-            <button class="modal-close" id="closeDetailModal"><i class="fa-solid fa-xmark"></i></button>
-        </div>
-        <div class="modal-body" id="detailModalBody">
-            <!-- Populated by JS -->
-        </div>
-    </div>
-</div>
-
-<!-- ════════════════════════════════════════════════════════════════════════
-     Mock Test Data Simulator Modal (mc-modal-overlay)
-════════════════════════════════════════════════════════════════════════ -->
-<div class="mc-modal-overlay" id="simulatorModal">
-    <div class="mc-modal-box">
-        <div class="modal-header">
-            <h2><i class="fa-solid fa-flask-vial" style="color:var(--warn)"></i> Send Mock Machine Data (Simulator)</h2>
-            <button class="modal-close" id="closeSimulatorModal"><i class="fa-solid fa-xmark"></i></button>
-        </div>
-        <div class="modal-body">
-            <p style="font-size:13px;color:var(--muted);margin-bottom:14px;">
-                Use this simulator to test your machine data ingestion pipeline without having the physical machine powered on.
-                Send mock results with a patient barcode, then visit <strong>Lab Report</strong> and click <strong>Get LIS</strong>!
-            </p>
-            <div class="form-grid">
-                <div class="form-group">
-                    <label>Target Machine Connector</label>
-                    <select id="simConnectorSelect">
-                        <option value="">— Generic API (/get-result) —</option>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label>Patient Barcode / Sample ID *</label>
-                    <input type="text" id="simSampleId" placeholder="e.g. 10001 or BAR123" required />
-                </div>
-                <div class="form-group" style="grid-column: 1 / -1;">
-                    <label>Test Payload Template</label>
-                    <select id="simPayloadTemplate">
-                        <option value="cbc">Complete Blood Count (CBC) — WBC, RBC, Hb, Platelet, Diff</option>
-                        <option value="biochem">Biochemistry Panel — Sugar, Urea, Creatinine, LFT, Lipid</option>
-                        <option value="urine">Urine Routine — Glucose, Protein, pH, Specific Gravity</option>
-                        <option value="custom">Custom JSON Payload</option>
-                    </select>
-                </div>
-                <div class="form-group" style="grid-column: 1 / -1;">
-                    <label>Payload (JSON)</label>
-                    <textarea id="simPayloadJson" style="min-height:160px;font-family:monospace;font-size:12.5px;"></textarea>
-                </div>
+        <section class="mcx-help" aria-label="Help">
+            <div class="mcx-help-head">
+                <h2 class="mcx-section-title"><i class="fa-solid fa-life-ring"></i> Help &amp; troubleshooting</h2>
             </div>
-            <div class="form-actions">
-                <button type="button" class="btn btn-ghost" id="cancelSimulatorModal">Close</button>
-                <button type="button" class="btn btn-warn" id="sendMockDataBtn">
-                    <i class="fa-solid fa-paper-plane"></i> Send Test Data Now
-                </button>
-            </div>
-        </div>
+            <details class="mcx-faq">
+                <summary><i class="fa-solid fa-ethernet mcx-faq-icon"></i> LAN (TCP/IP): nothing arrives</summary>
+                <div class="mcx-faq-body">
+                    <ol>
+                        <li>The bridge window must show <b>Listening on port …</b>. If it says the port is in use, another LIS program is using it: close it or pick another port in <b>Edit</b>.</li>
+                        <li>On the analyzer's LIS / Host settings enter the <b>IP address of the bridge computer</b> (printed in the bridge window) and the <b>same port</b>.</li>
+                        <li>When Windows asks about the firewall, press <b>Allow access</b>. Both devices must be on the same network (ping the analyzer from the computer).</li>
+                        <li>Give the bridge computer a fixed IP address so the analyzer always finds it.</li>
+                    </ol>
+                </div>
+            </details>
+            <details class="mcx-faq">
+                <summary><i class="fa-solid fa-plug mcx-faq-icon"></i> RS-232 serial cable: nothing arrives</summary>
+                <div class="mcx-faq-body">
+                    <ol>
+                        <li>Double-click <b>List COM ports.bat</b> in the bridge folder (or Windows Device Manager → Ports (COM &amp; LPT)) and use exactly that COM number.</li>
+                        <li>Baud rate, data bits, parity and stop bits must be <b>the same as on the analyzer</b> (most use 9600, 8, None, 1).</li>
+                        <li>Most analyzers need a <b>null-modem (crossed) cable</b>. If the port opens but nothing arrives, add a null-modem adapter.</li>
+                        <li>Only one program can use a COM port. Close any old LIS / terminal software using it.</li>
+                        <li>USB-to-RS232 adapters need their driver installed (Prolific / FTDI / CH340).</li>
+                    </ol>
+                </div>
+            </details>
+            <details class="mcx-faq">
+                <summary><i class="fa-solid fa-barcode mcx-faq-icon"></i> Results arrive but Get LIS finds nothing</summary>
+                <div class="mcx-faq-body">
+                    <ul>
+                        <li>Open the machine's <b>Status</b> and look at the barcode of the last result. It must be the same barcode as on the booking (Lab Report uses the accepted sample barcode).</li>
+                        <li>If the barcode is empty or wrong, scan the tube barcode on the analyzer, or change <b>Barcode position</b> in Edit → Results.</li>
+                    </ul>
+                </div>
+            </details>
+            <details class="mcx-faq">
+                <summary><i class="fa-solid fa-arrows-left-right mcx-faq-icon"></i> Some values do not fill in Lab Report</summary>
+                <div class="mcx-faq-body">
+                    <ul>
+                        <li>Open <b>Test data</b> on the machine card and paste a result, or check the last result: the <b>Fills in Lab Report</b> column shows every code that will not fill.</li>
+                        <li>Click <b>Map</b> next to that code and choose your test / parameter name. It is saved for all future results.</li>
+                    </ul>
+                </div>
+            </details>
+            <details class="mcx-faq">
+                <summary><i class="fa-solid fa-cloud-arrow-up mcx-faq-icon"></i> Internet went off — are results lost?</summary>
+                <div class="mcx-faq-body">
+                    No. The bridge saves every result on the lab computer first (folder <code>labflow-bridge-data\queue</code>) and sends it automatically when the internet is back. Each message is stored only once even if it is sent again.
+                </div>
+            </details>
+        </section>
     </div>
-</div>
 
-<script src="machineConnector.js"></script>
+    <script src="machineConnector.js"></script>
 </body>
+
 </html>

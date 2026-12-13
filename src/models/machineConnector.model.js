@@ -160,15 +160,30 @@ const machineConnectorSchema = new Schema(
         protocol: {
             type: String,
             required: true,
-            enum: ["astm_e1394", "hl7_v2", "json_rest", "csv_flat", "custom"],
-            default: "astm_e1394",
-            description: "Wire protocol spoken by this machine"
+            enum: ["auto", "astm_e1394", "hl7_v2", "json_rest", "csv_flat", "custom"],
+            default: "auto",
+            description: "Wire protocol spoken by this machine (auto = detect every message)"
         },
         sampleIdField: {
             type: String,
             trim: true,
             default: "sample_id",
             description: "Key in the parsed packet that carries the barcode/sample ID"
+        },
+        // Advanced: which ASTM / HL7 field holds the sample ID ("" = automatic)
+        sampleIdSource: {
+            type: String,
+            enum: ["", "O3", "O4", "P3", "P4", "P5", "OBR2", "OBR3", "PID2", "PID3"],
+            default: ""
+        },
+
+        // Secret sent by the bridge with every message (header x-labflow-key).
+        // Connectors created before keys existed have none and stay keyless
+        // until the lab presses "Secure this connection".
+        ingestKey: {
+            type: String,
+            default: "",
+            select: false
         },
 
         // ── Param mapping (machine key → test short-name) ─────────────────────
@@ -200,6 +215,44 @@ const machineConnectorSchema = new Schema(
             type: String,
             default: ""
         },
+        lastSampleId: {
+            type: String,
+            default: ""
+        },
+        lastParameters: {
+            type: Number,
+            default: 0
+        },
+        // Last message that could not be read, kept for troubleshooting
+        lastUnreadable: {
+            at: { type: Date, default: null },
+            reason: { type: String, default: "" },
+            preview: { type: String, default: "" }
+        },
+
+        // Heartbeat from the LabFlow bridge running on the lab computer
+        bridge: {
+            lastSeenAt: { type: Date, default: null },
+            version: { type: String, default: "" },
+            hostname: { type: String, default: "" },
+            platform: { type: String, default: "" },
+            ip: { type: String, default: "" },
+            mode: { type: String, default: "" },
+            listening: { type: Boolean, default: false },
+            machineConnected: { type: Boolean, default: false },
+            detail: { type: String, default: "" },
+            queued: { type: Number, default: 0 },
+            failed: { type: Number, default: 0 },
+            lastError: { type: String, default: "" },
+            lastMessageAt: { type: Date, default: null },
+            startedAt: { type: Date, default: null }
+        },
+        // Last time a bridge sent data / a heartbeat with an old or wrong key (refused).
+        // Lets the page tell the lab "download the setup again" instead of only "offline".
+        keyRejectedAt: { type: Date, default: null },
+        // Last time results arrived while the lab's Premium plan / trial was over
+        // (refused with 402; the bridge keeps them until the lab upgrades).
+        premiumBlockedAt: { type: Date, default: null },
 
         // ── Notes ─────────────────────────────────────────────────────────────
         notes: {

@@ -1,241 +1,122 @@
 import { lisdata } from "../models/lismodel.js";
-import { autoParseMachineData } from "../utils/machineProtocolParser.js";
+import { MachineConnector } from "../models/machineConnector.model.js";
+import { buildLisRecords } from "../utils/lisRecords.js";
 
-/**
- * Standardize an incoming machine data payload into a clean object with sample_id.
- */
-function standardizeMachinePayload(data) {
-    if (!data) return null;
+const SAMPLE_ID_PATHS = ["sample_id", "sampleId", "SampleID", "Sample_ID", "barcode", "sid", "SID"];
 
-    // If it's a string or has rawData, parse ASTM/HL7/JSON
-    if (typeof data === "string" || typeof data.rawData === "string") {
-        const parsed = autoParseMachineData(data);
-        if (parsed) {
-            return {
-                sample_id: parsed.sample_id || "",
-                ...parsed.results,
-                _protocol: parsed.protocol
-            };
-        }
-    }
-
-    if (typeof data === "object") {
-        const sample_id = String(
-            data.sample_id ??
-            data.sampleId ??
-            data.SampleID ??
-            data.Sample_ID ??
-            data.barcode ??
-            data.sid ??
-            data.SID ??
-            ""
-        ).trim();
-
-        return {
-            ...data,
-            sample_id: sample_id || data.sample_id
-        };
-    }
-
-    return null;
+function resolveTenantId(req) {
+    const tenant = req.user?.tenantId;
+    return tenant?._id || tenant || req.user?._id || null;
 }
 
+/**
+ * POST /get-result  (generic, no login)
+ * Body: { sample_id, KEY: value, ... } | [ ...same ] | raw ASTM / HL7 / CSV text | { rawData: "..." }
+ *
+ * This endpoint cannot know which lab sent the data, so what it saves is not
+ * shown by "Get LIS". Analyzers should send to their Machine Connector URL
+ * (Machine Connector page -> Connect), which is tied to the lab.
+ */
 const getresult = async (req, res) => {
     try {
-        const rawBody = req.body;
+        const body = Buffer.isBuffer(req.body) ? req.body.toString("utf8") : req.body;
+        const isEmpty = body === undefined || body === null
+            || (typeof body === "string" && !body.trim())
+            || (typeof body === "object" && !Array.isArray(body) && Object.keys(body).length === 0)
+            || (Array.isArray(body) && body.length === 0);
+        if (isEmpty) {
+            return res.status(400).json({ data: null, message: "No data received in body", status: "Error", success: false });
+        }
 
-        console.log("LIS Data Received:", typeof rawBody === "object" ? JSON.stringify(rawBody, null, 2) : rawBody);
-
-        if (!rawBody || (typeof rawBody === "object" && Object.keys(rawBody).length === 0)) {
+        const built = buildLisRecords(body, { source: "get-result" });
+        const usable = built.records.filter((r) => r._parameters > 0);
+        if (!usable.length) {
             return res.status(400).json({
                 data: null,
-                message: "No data received in body",
+                message: built.warnings[0] || "Could not parse machine data format",
                 status: "Error",
-                success: false
+                success: false,
             });
         }
 
-        // Handle array of results from batch machines
-        if (Array.isArray(rawBody)) {
-            const docsToInsert = rawBody
-                .map(standardizeMachinePayload)
-                .filter(Boolean)
-                .map(item => ({ lisData: item }));
-
-            if (docsToInsert.length === 0) {
-                return res.status(400).json({
-                    data: null,
-                    message: "Array contained no valid machine data",
-                    status: "Error",
-                    success: false
-                });
-            }
-
-            const docs = await lisdata.insertMany(docsToInsert);
-            return res.status(200).json({
-                data: docs,
-                message: `${docs.length} machine data records saved successfully`,
-                status: "success",
-                success: true
-            });
-        }
-
-        // Single object or string payload
-        const dataObject = standardizeMachinePayload(rawBody);
-
-        if (!dataObject) {
-            return res.status(400).json({
-                data: null,
-                message: "Could not parse machine data format",
-                status: "Error",
-                success: false
-            });
-        }
-
-        const doc = await lisdata.create({
-            lisData: dataObject
-        });
-
-        if (!doc) {
-            return res.status(500).json({
-                data: req.body,
-                message: "data received but still not saved. please try again",
-                status: "error",
-                success: false
-            });
-        }
-
+        const docs = await lisdata.insertMany(usable.map((r) => ({ lisData: r })));
         return res.status(200).json({
-            data: dataObject,
-            message: "data saved successfully",
+            data: Array.isArray(body) || usable.length > 1 ? docs : usable[0],
+            message: usable.length > 1 ? `${docs.length} machine data records saved successfully` : "data saved successfully",
+            warnings: built.warnings,
             status: "success",
-            success: true
+            success: true,
         });
     } catch (error) {
         console.error("[LIS Result Controller] getresult error:", error.message);
-        return res.status(500).json({
-            data: null,
-            message: "Internal server error: " + error.message,
-            status: "Error",
-            success: false
-        });
+        return res.status(500).json({ data: null, message: "Internal server error: " + error.message, status: "Error", success: false });
     }
 };
 
+/**
+ * POST /getbarcoderesult  { barcodeIds: [...] }   (logged-in lab users)
+ * Returns { [barcode]: [ { lisData, createdAt, ... } ] } - only this lab's results,
+ * oldest first so the newest run wins when Lab Report fills the inputs.
+ */
 const getbarcoderesult = async (req, res) => {
     try {
-        const { barcodeIds } = req.body;
-
+        const { barcodeIds } = req.body || {};
         if (!Array.isArray(barcodeIds) || barcodeIds.length === 0) {
-            return res.status(400).json({
-                data: null,
-                message: "barcodeIds should be a non-empty array",
-                status: "Error",
-                success: false
-            });
+            return res.status(400).json({ data: null, message: "barcodeIds should be a non-empty array", status: "Error", success: false });
         }
+        const tenantId = resolveTenantId(req);
+        if (!tenantId) {
+            return res.status(401).json({ data: null, message: "Please sign in again", status: "Error", success: false });
+        }
+        const tenantKey = String(tenantId);
 
-        // Build flexible query matching string, number, and trimmed versions
+        const ids = barcodeIds
+            .filter((id) => id !== undefined && id !== null && String(id).trim() !== "")
+            .slice(0, 200);
         const querySet = new Set();
-        barcodeIds.forEach(id => {
-            if (id !== undefined && id !== null) {
-                const s = String(id).trim();
-                if (s) {
-                    querySet.add(s);
-                    querySet.add(id);
-                    if (!isNaN(Number(s))) querySet.add(Number(s));
-                }
-            }
+        ids.forEach((id) => {
+            const s = String(id).trim();
+            querySet.add(s);
+            if (typeof id !== "object") querySet.add(id);
+            if (s && !Number.isNaN(Number(s))) querySet.add(Number(s));
         });
         const queryList = Array.from(querySet);
 
-        const docs = await lisdata.find({
-            $or: [
-                { "lisData.sample_id": { $in: queryList } },
-                { "lisData.sampleId": { $in: queryList } },
-                { "lisData.SampleID": { $in: queryList } },
-                { "lisData.Sample_ID": { $in: queryList } },
-                { "lisData.barcode": { $in: queryList } },
-                { "lisData.sid": { $in: queryList } },
-                { "lisData.SID": { $in: queryList } }
-            ]
-        }).sort({ createdAt: 1 }).lean();
+        const docs = queryList.length ? await lisdata.find({
+            "lisData._tenantId": tenantKey,
+            $or: SAMPLE_ID_PATHS.map((p) => ({ [`lisData.${p}`]: { $in: queryList } })),
+        }).sort({ createdAt: 1 }).lean() : [];
 
         const groupedResults = {};
-
         for (const rawBarcodeId of barcodeIds) {
-            const targetStr = String(rawBarcodeId).trim().toLowerCase();
-
-            const matchedDocs = docs.filter(doc => {
-                if (!doc || !doc.lisData) return false;
-                const d = doc.lisData;
-                const candidates = [
-                    d.sample_id,
-                    d.sampleId,
-                    d.SampleID,
-                    d.Sample_ID,
-                    d.barcode,
-                    d.sid,
-                    d.SID
-                ].filter(v => v !== undefined && v !== null);
-
-                return candidates.some(c => String(c).trim().toLowerCase() === targetStr);
-            }).map(doc => {
-                // Ensure sample_id is normalized to the queried barcode
-                const normalizedLis = { ...doc.lisData };
-                if (!normalizedLis.sample_id) {
-                    normalizedLis.sample_id = rawBarcodeId;
-                }
-                return {
-                    ...doc,
-                    lisData: normalizedLis
-                };
-            });
-
-            groupedResults[rawBarcodeId] = matchedDocs;
+            const target = String(rawBarcodeId ?? "").trim().toLowerCase();
+            groupedResults[rawBarcodeId] = target ? docs
+                .filter((doc) => {
+                    const d = doc?.lisData;
+                    if (!d) return false;
+                    return SAMPLE_ID_PATHS.some((p) => d[p] !== undefined && d[p] !== null && String(d[p]).trim().toLowerCase() === target);
+                })
+                .map((doc) => ({ ...doc, lisData: { ...doc.lisData, sample_id: doc.lisData.sample_id || rawBarcodeId } })) : [];
         }
 
-        const hasMatches = Object.values(groupedResults).some(arr => Array.isArray(arr) && arr.length > 0);
-
+        const hasMatches = Object.values(groupedResults).some((arr) => Array.isArray(arr) && arr.length > 0);
         if (!hasMatches) {
-            const anyLisDoc = await lisdata.findOne({}).lean();
-
-            if (!anyLisDoc) {
-                return res.status(200).json({
-                    data: null,
-                    message: "The LIS (Laboratory Information System) setup for your machines has not yet been completed. Please configure your analyzer in the Machine Connector page.",
-                    status: "success",
-                    success: true
-                });
-            } else {
-                return res.status(200).json({
-                    data: null,
-                    message: `No analyzer data found for barcode(s): ${barcodeIds.join(", ")}. Ensure the machine has sent the sample test run.`,
-                    status: "success",
-                    success: true
-                });
-            }
+            const hasMachine = await MachineConnector.exists({ tenantId });
+            return res.status(200).json({
+                data: null,
+                message: hasMachine
+                    ? `No analyzer results found for barcode(s): ${barcodeIds.join(", ")}. Check that the machine has run this sample with the same barcode (Machine Connector shows the last results received).`
+                    : "No analyzer is connected yet. Add your machine in Settings > Machine Connector to fill results automatically.",
+                status: "success",
+                success: true,
+            });
         }
 
-        return res.status(200).json({
-            data: groupedResults,
-            message: "fetch complete",
-            status: "success",
-            success: true
-        });
-
+        return res.status(200).json({ data: groupedResults, message: "fetch complete", status: "success", success: true });
     } catch (error) {
         console.error("[LIS Result Controller] getbarcoderesult error:", error);
-        return res.status(500).json({
-            data: null,
-            message: error.message || "Internal Server Error",
-            status: "Error",
-            success: false
-        });
+        return res.status(500).json({ data: null, message: error.message || "Internal Server Error", status: "Error", success: false });
     }
 };
 
-export {
-    getresult,
-    getbarcoderesult
-};
+export { getresult, getbarcoderesult };

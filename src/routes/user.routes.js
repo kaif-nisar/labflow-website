@@ -1,5 +1,5 @@
 // superAdminRoutes.js
-import { Router } from "express";
+import express, { Router } from "express";
 import { verifyJWT } from "../../middlewares/auth.middleware.js";
 import { verifySuperAdmin } from "../../middlewares/superAdminMiddleware.js";
 import { checkSubscriptionStatus } from "../../middlewares/cheakSubsription.middleware.js";
@@ -356,8 +356,16 @@ import {
     deleteMachineConnector,
     toggleMachineConnector,
     ingestMachineData,
+    bridgeHeartbeat,
     testMachineConnection,
-    getRecentMachineData
+    regenerateIngestKey,
+    downloadBridgePackage,
+    testMachineData,
+    getRecentMachineData,
+    requireMachineConnectorAccess,
+    getMachineConnectorAccessState,
+    startMachineConnectorTrialHandler,
+    requestPremiumUpgrade
 } from "../controllers/machineConnector.controller.js"
 import { addvideo, getAllVideos, deletevideo } from "../controllers/videos.controller.js";
 import { subscribe } from "../controllers/sunscribe.controller.js";
@@ -1333,21 +1341,39 @@ router.route("/uploadDoctorsSign").post(upload.fields([
 router.route("/getDoctorsSign").get(verifyJWT, getDoctorsSign);
 router.route("/findbookingId").get(verifyJWT, findbookingId);
 router.route("/editBookingBarcodes").post(verifyJWT, editBookingBarcodes);
-router.route("/get-result").post(getresult);
-router.route("/getbarcoderesult").post(getbarcoderesult);
+// Analyzers and bridges may post raw ASTM / HL7 / CSV text instead of JSON
+const machineTextBody = express.text({
+    type: (req) => !req.is("application/json") && !req.is("application/x-www-form-urlencoded") && !req.is("multipart/form-data"),
+    limit: "10mb",
+});
+
+router.route("/get-result").post(machineTextBody, getresult);
+// Lab Report "Get LIS": only the signed-in lab's own analyzer results
+router.route("/getbarcoderesult").post(verifyJWT, getbarcoderesult);
 
 // ─── Machine Connector Routes ─────────────────────────────────────────────────
-// Public ingest endpoint — no JWT required (machine pushes data directly)
-router.route("/machine-connectors/ingest/:connectorId").post(ingestMachineData);
+// Public endpoints for the bridge / analyzer, secured by the connector's key
+router.route("/machine-connectors/ingest/:connectorId").post(machineTextBody, ingestMachineData);
+router.route("/machine-connectors/ingest/:connectorId/ping").post(bridgeHeartbeat);
 
-// Protected CRUD endpoints (lab admin / staff only)
+// LabFlow Premium: plan state, free trial, upgrade request (before "/:id")
+router.route("/machine-connectors/access")
+    .get(verifyJWT, getMachineConnectorAccessState);
+router.route("/machine-connectors/access/start-trial")
+    .post(verifyJWT, checkStaffPermission("canManageTest"), startMachineConnectorTrialHandler);
+router.route("/machine-connectors/access/request-upgrade")
+    .post(verifyJWT, requestPremiumUpgrade);
+
+// Protected CRUD endpoints (lab admin / staff only). Setting up and using a
+// machine needs Premium or the free trial (402 otherwise); viewing, turning off
+// and deleting always work.
 router.route("/machine-connectors")
     .get(verifyJWT, checkStaffPermission("canManageTest"), listMachineConnectors)
-    .post(verifyJWT, checkStaffPermission("canManageTest"), createMachineConnector);
+    .post(verifyJWT, checkStaffPermission("canManageTest"), requireMachineConnectorAccess, createMachineConnector);
 
 router.route("/machine-connectors/:id")
     .get(verifyJWT, checkStaffPermission("canManageTest"), getMachineConnectorById)
-    .put(verifyJWT, checkStaffPermission("canManageTest"), updateMachineConnector)
+    .put(verifyJWT, checkStaffPermission("canManageTest"), requireMachineConnectorAccess, updateMachineConnector)
     .delete(verifyJWT, checkStaffPermission("canManageTest"), deleteMachineConnector);
 
 router.route("/machine-connectors/:id/toggle")
@@ -1355,6 +1381,16 @@ router.route("/machine-connectors/:id/toggle")
 
 router.route("/machine-connectors/:id/test-connection")
     .post(verifyJWT, checkStaffPermission("canManageTest"), testMachineConnection);
+
+router.route("/machine-connectors/:id/regenerate-key")
+    .post(verifyJWT, checkStaffPermission("canManageTest"), requireMachineConnectorAccess, regenerateIngestKey);
+
+// :id may be "all" for one bridge that serves every enabled machine
+router.route("/machine-connectors/:id/bridge-package")
+    .get(verifyJWT, checkStaffPermission("canManageTest"), requireMachineConnectorAccess, downloadBridgePackage);
+
+router.route("/machine-connectors/:id/test")
+    .post(verifyJWT, checkStaffPermission("canManageTest"), requireMachineConnectorAccess, testMachineData);
 
 router.route("/machine-connectors/:id/recent-data")
     .get(verifyJWT, checkStaffPermission("canViewReports"), getRecentMachineData);

@@ -17,6 +17,7 @@ import offlineReportRouter from "./src/routes/offlineReport.routes.js";
 import marketingRouter from "./src/routes/marketing.routes.js";
 import offlineMigrationRouter from "./src/routes/offlineMigration.routes.js";
 import dataRetentionRouter from "./src/routes/dataRetention.routes.js";
+import userAdminRouter from "./src/routes/userAdmin.routes.js";
 import {
     verifyJWT,
     verifySuperAdmin,
@@ -566,6 +567,7 @@ app.use("/api/v1/qr-reports", qrReportRouter);
 app.use("/api/v1/offline-reports", offlineReportRouter);
 app.use("/api/v1/offline-migration", offlineMigrationRouter);
 app.use("/api/v1/data-retention", dataRetentionRouter);
+app.use("/api/v1/super-users", userAdminRouter);
 app.use("/r", qrReportRouter);
 app.use("/api/v1/target", targetRouter);
 app.use("/", marketingRouter);

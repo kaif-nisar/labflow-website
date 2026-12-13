@@ -1,4 +1,432 @@
-<!doctype html>
-<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LabFlow | User management</title><link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css"><style>
-#user-management{--ink:#172b4d;--muted:#70809a;--line:#e7ecf3;--blue:#315efb;color:var(--ink);font:14px/1.45 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;max-width:1480px;margin:auto;padding:28px 30px 40px}#user-management *{box-sizing:border-box}#user-management button,#user-management input,#user-management select{font:inherit}.um-head{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;margin-bottom:24px}.um-eyebrow{text-transform:uppercase;letter-spacing:.11em;font-size:10px;font-weight:800;color:#7182a0}.um-head h1{font-size:27px;letter-spacing:-.04em;margin:5px 0;color:#152744}.um-head p{margin:0;color:var(--muted)}.um-actions{display:flex;gap:9px}.um-btn{border:1px solid var(--line);background:#fff;color:#42536f;padding:9px 13px;border-radius:9px;cursor:pointer;font-weight:650}.um-btn:hover{border-color:#b9c7dd;background:#fbfcff}.um-btn.primary{background:var(--blue);border-color:var(--blue);color:white}.um-btn:disabled{opacity:.5;cursor:not-allowed}.um-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;margin-bottom:18px}.um-stat{background:#fff;border:1px solid var(--line);border-radius:12px;padding:15px 17px;box-shadow:0 3px 12px #223b6508}.um-stat-top{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-weight:600;font-size:12px}.um-stat-icon{width:30px;height:30px;border-radius:9px;background:#eef3ff;color:var(--blue);display:grid;place-items:center}.um-stat strong{display:block;font-size:24px;letter-spacing:-.04em;margin-top:7px}.um-panel{background:#fff;border:1px solid var(--line);border-radius:13px;overflow:hidden;box-shadow:0 4px 18px #263d6208}.um-toolbar{padding:15px;border-bottom:1px solid var(--line)}.um-topfilters{display:grid;grid-template-columns:minmax(240px,1.6fr) minmax(180px,1fr) repeat(2,minmax(140px,.75fr)) auto;gap:9px;align-items:center}.um-input,.um-select{height:39px;border:1px solid #dfe5ef;background:#fff;border-radius:8px;padding:0 11px;color:#263854;outline:none;min-width:0}.um-input:focus,.um-select:focus{border-color:#8da8ff;box-shadow:0 0 0 3px #315efb16}.um-search{position:relative}.um-search i{position:absolute;left:12px;top:13px;color:#8997ad}.um-search input{width:100%;padding-left:35px}.um-search kbd{position:absolute;right:9px;top:9px;font-size:10px;color:#8492a8;border:1px solid #e4e9f1;padding:2px 5px;border-radius:4px}.um-advanced-toggle{white-space:nowrap}.um-advanced{display:none;grid-template-columns:repeat(4,minmax(130px,1fr));gap:9px;margin-top:10px;padding-top:12px;border-top:1px solid #eff2f7}.um-advanced.open{display:grid}.um-filter-label{font-size:10px;font-weight:750;color:#76849b;margin:0 0 5px 2px;text-transform:uppercase;letter-spacing:.06em}.um-date{display:flex;gap:7px}.um-date input{width:50%}.um-meta{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;color:var(--muted);font-size:12px}.um-meta strong{color:#354761}.um-table-wrap{overflow:auto}table.um-table{border-collapse:collapse;width:100%;min-width:950px}table.um-table th{text-align:left;background:#fbfcfe;color:#75839a;font-size:10px;text-transform:uppercase;letter-spacing:.07em;padding:11px 14px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-weight:750;white-space:nowrap}table.um-table td{padding:12px 14px;border-bottom:1px solid #eff2f6;vertical-align:middle}table.um-table tr:hover td{background:#fbfcff}.um-check{accent-color:var(--blue);width:15px;height:15px}.um-person{display:flex;align-items:center;gap:10px;min-width:180px}.um-avatar{width:34px;height:34px;border-radius:10px;background:#eef2ff;color:#3655b3;display:grid;place-items:center;font-weight:800;text-transform:uppercase;flex:none}.um-person strong{display:block;font-size:13px;color:#253752}.um-person small{display:block;color:#8794a8;font-size:11px;margin-top:2px}.um-sub{color:#62728b;font-size:12px}.um-pill{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:20px;font-size:10px;font-weight:750;background:#f0f3f8;color:#64738a;white-space:nowrap}.um-pill.good{background:#eaf8f0;color:#238253}.um-pill.bad{background:#fff0ef;color:#ba4a48}.um-pill.warn{background:#fff6e7;color:#aa7418}.um-icon-btn{width:29px;height:29px;border:1px solid transparent;border-radius:7px;background:transparent;color:#7988a0;cursor:pointer}.um-icon-btn:hover{background:#f2f5fa;color:#315efb}.um-empty,.um-state{padding:50px 20px;text-align:center;color:#71809a}.um-empty i,.um-state i{font-size:25px;color:#aab6c8;margin-bottom:10px}.um-pager{display:flex;justify-content:space-between;align-items:center;padding:11px 15px;color:var(--muted);font-size:12px}.um-pages{display:flex;gap:5px;align-items:center}.um-pages button{border:1px solid var(--line);background:white;border-radius:6px;padding:5px 9px;color:#52637d;cursor:pointer}.um-pages button.active{background:#eef3ff;color:#315efb;border-color:#d9e3ff}.um-pages button:disabled{opacity:.4}.um-bulk{display:none;background:#f0f4ff;padding:9px 15px;align-items:center;gap:10px;color:#3454a5;font-size:12px}.um-bulk.show{display:flex}.um-toast{position:fixed;right:22px;bottom:22px;padding:12px 16px;background:#1c2e4b;color:white;border-radius:10px;box-shadow:0 10px 30px #15274430;z-index:9999}.um-modal{position:fixed;inset:0;background:#12213d80;display:none;align-items:center;justify-content:center;padding:18px;z-index:9998}.um-modal.open{display:flex}.um-dialog{background:white;border-radius:14px;width:min(580px,100%);max-height:85vh;overflow:auto;box-shadow:0 24px 70px #10204040}.um-dialog-head{display:flex;justify-content:space-between;align-items:center;padding:18px 20px;border-bottom:1px solid var(--line)}.um-dialog-head h2{font-size:17px;margin:0}.um-dialog-body{padding:18px 20px;display:grid;grid-template-columns:1fr 1fr;gap:13px}.um-detail label{display:block;color:#8290a4;font-size:10px;text-transform:uppercase;letter-spacing:.07em;font-weight:750;margin-bottom:3px}.um-detail div{color:#273a57;overflow-wrap:anywhere}@media(max-width:900px){#user-management{padding:20px 16px}.um-topfilters{grid-template-columns:1fr 1fr}.um-search{grid-column:1/-1}.um-stats{grid-template-columns:repeat(2,1fr)}}@media(max-width:560px){.um-head{flex-direction:column}.um-head h1{font-size:24px}.um-topfilters{grid-template-columns:1fr}.um-search{grid-column:auto}.um-advanced.open{grid-template-columns:1fr 1fr}.um-actions{width:100%}.um-actions .um-btn{flex:1}.um-stats{gap:8px}.um-stat{padding:12px}.um-stat strong{font-size:21px}.um-dialog-body{grid-template-columns:1fr}}
-</style></head><body><main id="user-management"><header class="um-head"><div><div class="um-eyebrow">Workspace directory</div><h1>User management</h1><p>Find, review and organize the users in your workspace.</p></div><div class="um-actions"><button class="um-btn" id="umRefresh"><i class="fa-solid fa-rotate-right"></i> Refresh</button><button class="um-btn primary" id="umExport"><i class="fa-solid fa-download"></i> Export CSV</button></div></header><section class="um-stats"><article class="um-stat"><div class="um-stat-top">Visible users <span class="um-stat-icon"><i class="fa-solid fa-users"></i></span></div><strong id="statVisible">—</strong></article><article class="um-stat"><div class="um-stat-top">Active accounts <span class="um-stat-icon"><i class="fa-solid fa-circle-check"></i></span></div><strong id="statActive">—</strong></article><article class="um-stat"><div class="um-stat-top">Expiring soon <span class="um-stat-icon"><i class="fa-regular fa-clock"></i></span></div><strong id="statExpiring">—</strong></article><article class="um-stat"><div class="um-stat-top">Roles represented <span class="um-stat-icon"><i class="fa-solid fa-layer-group"></i></span></div><strong id="statRoles">—</strong></article></section><section class="um-panel"><div class="um-toolbar"><div class="um-topfilters"><div class="um-search"><i class="fa-solid fa-magnifying-glass"></i><input class="um-input" id="umSearch" type="search" placeholder="Search any user field…" aria-label="Search all user fields"><kbd>Ctrl K</kbd></div><select class="um-select" id="umCreator" aria-label="Created by"><option value="mine">Created by me</option><option value="all">All creators</option></select><select class="um-select" id="umRole"><option value="">All roles</option></select><select class="um-select" id="umStatus"><option value="">Any account status</option><option value="active">Active</option><option value="inactive">Inactive</option><option value="expiring">Expiring in 7 days</option><option value="expired">Expired</option></select><button class="um-btn um-advanced-toggle" id="umAdvanced"><i class="fa-solid fa-sliders"></i> Filters</button></div><div class="um-advanced" id="umAdvancedPanel"><div><div class="um-filter-label">Subscription plan</div><select class="um-select" id="umPlan" style="width:100%"><option value="">All plans</option></select></div><div><div class="um-filter-label">Account created</div><div class="um-date"><input class="um-input" type="date" id="umFrom" aria-label="Created from"><input class="um-input" type="date" id="umTo" aria-label="Created to"></div></div><div><div class="um-filter-label">Sort by</div><select class="um-select" id="umSort" style="width:100%"><option value="createdAt_desc">Newest created</option><option value="createdAt_asc">Oldest created</option><option value="name_asc">Name A–Z</option><option value="name_desc">Name Z–A</option><option value="expiry_asc">Subscription expiry</option><option value="lastLogin_desc">Last sign-in</option></select></div><div><div class="um-filter-label">Rows per page</div><select class="um-select" id="umPageSize" style="width:100%"><option>25</option><option>50</option><option>100</option></select></div></div></div><div class="um-bulk" id="umBulk"><strong id="umSelectedCount">0 selected</strong><button class="um-btn" id="umCopyIds">Copy IDs</button><button class="um-btn" id="umClearSelection">Clear selection</button></div><div class="um-meta"><span id="umResultCount">Loading users…</span><span id="umScopeLabel">Creator scope: my users</span></div><div class="um-table-wrap"><table class="um-table"><thead><tr><th><input class="um-check" type="checkbox" id="umSelectAll" aria-label="Select visible users"></th><th>User</th><th>Role</th><th>Contact</th><th>Plan</th><th>Subscription</th><th>Created by</th><th>Created</th><th></th></tr></thead><tbody id="umRows"><tr><td colspan="9"><div class="um-state"><i class="fa-solid fa-spinner fa-spin"></i><div>Loading workspace users…</div></div></td></tr></tbody></table></div><footer class="um-pager"><span id="umPageInfo">—</span><div class="um-pages"><button id="umPrev" aria-label="Previous page"><i class="fa-solid fa-chevron-left"></i></button><span id="umPageButtons"></span><button id="umNext" aria-label="Next page"><i class="fa-solid fa-chevron-right"></i></button></div></footer></section></main><div class="um-modal" id="umModal" role="dialog" aria-modal="true"><section class="um-dialog"><header class="um-dialog-head"><h2 id="umModalTitle">User details</h2><button class="um-icon-btn" id="umCloseModal" aria-label="Close"><i class="fa-solid fa-xmark"></i></button></header><div class="um-dialog-body" id="umDetails"></div></section></div><script src="main.js"></script><script src="models.js"></script></body></html>
+<div class="umx-app">
+    <style>
+        .umx-app {
+            --umx-ink: #0f172a;
+            --umx-ink-2: #475569;
+            --umx-ink-3: #94a3b8;
+            --umx-line: #e2e8f0;
+            --umx-line-2: #f1f5f9;
+            --umx-page: #f6f8fb;
+            --umx-card: #ffffff;
+            --umx-accent: #2563eb;
+            --umx-accent-2: #1d4ed8;
+            --umx-accent-wash: #eff6ff;
+            --umx-good: #15803d;
+            --umx-good-wash: #ecfdf3;
+            --umx-warn: #b45309;
+            --umx-warn-wash: #fff7e6;
+            --umx-bad: #dc2626;
+            --umx-bad-ink: #b91c1c;
+            --umx-bad-wash: #fef2f2;
+            --umx-radius: 10px;
+            color: var(--umx-ink);
+            font: 13.5px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+            background: var(--umx-page);
+            padding: 16px 20px 28px;
+            min-height: 100%;
+            box-sizing: border-box;
+        }
+        .umx-app *, .umx-app *::before, .umx-app *::after { box-sizing: border-box; }
+        .umx-app label { margin: 0; font-weight: inherit; }
+        .umx-app h1, .umx-app h2, .umx-app h3 { color: inherit; margin: 0; }
+        .umx-app p { margin: 0; }
+        .umx-app button { font: inherit; }
+        .umx-app input, .umx-app select, .umx-app textarea { font: inherit; color: inherit; }
+        .umx-app code { color: #1f2937; background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+        .umx-app [hidden] { display: none !important; }
+        .umx-app .umx-cap { text-transform: capitalize; }
+        .umx-app .umx-muted { color: var(--umx-ink-2); }
+        .umx-app .umx-faint { color: var(--umx-ink-3); }
+        .umx-app .umx-nowrap { white-space: nowrap; }
+
+        /* header */
+        .umx-app .umx-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+        .umx-app .umx-title { font-size: 20px; font-weight: 700; letter-spacing: -.01em; display: flex; align-items: center; gap: 9px; }
+        .umx-app .umx-title i { color: var(--umx-accent); font-size: 17px; }
+        .umx-app .umx-sub { color: var(--umx-ink-2); font-size: 12.5px; margin-top: 2px; }
+        .umx-app .umx-head-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+        /* buttons */
+        .umx-app .umx-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--umx-line); background: var(--umx-card); color: var(--umx-ink); font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; transition: background .15s, border-color .15s, color .15s; line-height: 1; }
+        .umx-app .umx-btn:hover:not(:disabled) { background: #f8fafc; border-color: #cbd5e1; }
+        .umx-app .umx-btn:disabled { opacity: .5; cursor: not-allowed; }
+        .umx-app .umx-btn:focus-visible, .umx-app .umx-icon-btn:focus-visible, .umx-app .umx-chip:focus-visible, .umx-app .umx-tab:focus-visible { outline: 2px solid var(--umx-accent); outline-offset: 2px; }
+        .umx-app .umx-btn-primary { background: var(--umx-accent); border-color: var(--umx-accent); color: #fff; }
+        .umx-app .umx-btn-primary:hover:not(:disabled) { background: var(--umx-accent-2); border-color: var(--umx-accent-2); }
+        .umx-app .umx-btn-danger { background: var(--umx-bad); border-color: var(--umx-bad); color: #fff; }
+        .umx-app .umx-btn-danger:hover:not(:disabled) { background: var(--umx-bad-ink); border-color: var(--umx-bad-ink); }
+        .umx-app .umx-btn-ghost-danger { color: var(--umx-bad-ink); }
+        .umx-app .umx-btn-ghost-danger:hover:not(:disabled) { background: var(--umx-bad-wash); border-color: #fecaca; }
+        .umx-app .umx-btn-sm { height: 28px; padding: 0 9px; font-size: 12px; border-radius: 7px; }
+        /* opens the separate Edit model page (pages/editModel) for the user's lab */
+        .umx-app .umx-btn.umx-model-btn { color: var(--umx-accent-2); background: var(--umx-accent-wash); border-color: transparent; }
+        .umx-app .umx-btn.umx-model-btn:hover:not(:disabled) { background: var(--umx-accent); border-color: var(--umx-accent); color: #fff; }
+        .umx-app .umx-icon-btn { width: 30px; height: 30px; display: inline-grid; place-items: center; border-radius: 7px; border: 1px solid transparent; background: transparent; color: var(--umx-ink-2); cursor: pointer; }
+        .umx-app .umx-icon-btn:hover { background: var(--umx-line-2); color: var(--umx-accent); }
+        .umx-app .umx-link { background: none; border: 0; padding: 0; color: var(--umx-accent); cursor: pointer; font-weight: 600; }
+        .umx-app .umx-link:hover { text-decoration: underline; }
+
+        /* stat chips */
+        .umx-app .umx-stats { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0 10px; }
+        .umx-app .umx-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--umx-line); background: var(--umx-card); font-size: 12.5px; color: var(--umx-ink-2); cursor: pointer; white-space: nowrap; }
+        .umx-app .umx-chip b { color: var(--umx-ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+        .umx-app .umx-chip:hover { border-color: #cbd5e1; }
+        .umx-app .umx-chip.is-on { border-color: var(--umx-accent); background: var(--umx-accent-wash); color: var(--umx-accent-2); }
+        .umx-app .umx-chip.is-static { cursor: default; }
+        .umx-app .umx-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--umx-ink-3); flex: none; }
+        .umx-app .umx-dot.is-good { background: #22c55e; }
+        .umx-app .umx-dot.is-warn { background: #f59e0b; }
+        .umx-app .umx-dot.is-bad { background: #ef4444; }
+        .umx-app .umx-dot.is-info { background: var(--umx-accent); }
+
+        /* toolbar */
+        .umx-app .umx-panel { background: var(--umx-card); border: 1px solid var(--umx-line); border-radius: 12px; container: umxpanel / inline-size; }
+        .umx-app .umx-toolbar { display: flex; gap: 8px; padding: 10px; flex-wrap: wrap; align-items: center; border-bottom: 1px solid var(--umx-line); }
+        .umx-app .umx-search { position: relative; flex: 1 1 260px; min-width: 200px; }
+        .umx-app .umx-search i { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--umx-ink-3); font-size: 13px; }
+        .umx-app .umx-search kbd { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); font: 600 10px/1 system-ui; color: var(--umx-ink-3); border: 1px solid var(--umx-line); border-radius: 4px; padding: 3px 5px; background: #fff; }
+        .umx-app .umx-input, .umx-app .umx-select, .umx-app .umx-textarea { width: 100%; height: 34px; border: 1px solid #d5dbe4; border-radius: 8px; background: #fff; padding: 0 10px; outline: none; font-size: 13px; color: var(--umx-ink); transition: border-color .15s, box-shadow .15s; min-width: 0; }
+        .umx-app .umx-search .umx-input { padding-left: 32px; padding-right: 44px; }
+        .umx-app .umx-select { padding-right: 26px; appearance: none; -webkit-appearance: none; background-image: linear-gradient(45deg, transparent 50%, #64748b 50%), linear-gradient(135deg, #64748b 50%, transparent 50%); background-position: calc(100% - 13px) 50%, calc(100% - 9px) 50%; background-size: 4px 4px; background-repeat: no-repeat; cursor: pointer; }
+        .umx-app .umx-input:focus, .umx-app .umx-select:focus, .umx-app .umx-textarea:focus { border-color: var(--umx-accent); box-shadow: 0 0 0 3px rgba(37, 99, 235, .14); }
+        .umx-app .umx-input:disabled, .umx-app .umx-select:disabled, .umx-app .umx-textarea:disabled { background: #f8fafc; color: var(--umx-ink-2); cursor: not-allowed; }
+        .umx-app .umx-toolbar .umx-select { width: auto; min-width: 118px; max-width: 180px; flex: 0 1 auto; }
+        .umx-app #umxMoreBtn { flex: none; }
+        .umx-app .umx-more { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; padding: 10px; border-bottom: 1px solid var(--umx-line); background: #fbfcfe; }
+        .umx-app .umx-more label { display: grid; gap: 4px; font-size: 11px; font-weight: 700; color: var(--umx-ink-2); text-transform: uppercase; letter-spacing: .04em; }
+        .umx-app .umx-tags { display: flex; gap: 6px; flex-wrap: wrap; padding: 8px 10px 0; }
+        .umx-app .umx-tag { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 4px 0 9px; border-radius: 999px; background: var(--umx-accent-wash); color: var(--umx-accent-2); font-size: 12px; font-weight: 600; }
+        .umx-app .umx-tag button { border: 0; background: transparent; color: inherit; width: 18px; height: 18px; border-radius: 50%; cursor: pointer; display: grid; place-items: center; font-size: 11px; }
+        .umx-app .umx-tag button:hover { background: rgba(37, 99, 235, .15); }
+
+        .umx-app .umx-meta { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 12px; font-size: 12.5px; color: var(--umx-ink-2); flex-wrap: wrap; }
+        .umx-app .umx-meta-right { display: flex; align-items: center; gap: 14px; margin-left: auto; }
+        .umx-app .umx-sort { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--umx-ink-2); white-space: nowrap; }
+        .umx-app .umx-sort .umx-select { width: auto; height: 28px; font-size: 12.5px; padding-left: 8px; font-weight: 600; color: var(--umx-ink); }
+        .umx-app .umx-bulk { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 7px 10px; margin: 0 10px 8px; border-radius: 9px; background: var(--umx-accent-wash); color: var(--umx-accent-2); font-size: 12.5px; font-weight: 600; }
+        .umx-app .umx-bulk .umx-spacer { flex: 1; }
+        .umx-app #umxSelectAllWrap { display: none; }
+
+        /* table */
+        .umx-app .umx-table-wrap { overflow-x: auto; }
+        .umx-app table.umx-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+        .umx-app .umx-table th { position: sticky; top: 0; z-index: 1; background: #f8fafc; text-align: left; font-size: 11px; font-weight: 700; color: var(--umx-ink-2); text-transform: uppercase; letter-spacing: .05em; padding: 8px 10px; border-top: 1px solid var(--umx-line); border-bottom: 1px solid var(--umx-line); white-space: nowrap; }
+        .umx-app .umx-table td { padding: 8px 10px; border-bottom: 1px solid var(--umx-line-2); vertical-align: middle; }
+        .umx-app .umx-table tbody tr { cursor: pointer; transition: background .1s; }
+        .umx-app .umx-table tbody tr:hover td { background: #f8fbff; }
+        .umx-app .umx-table tbody tr.is-selected td { background: var(--umx-accent-wash); }
+        .umx-app .umx-table tbody tr.is-inactive .umx-user b { color: var(--umx-ink-2); }
+        .umx-app .umx-table .c-check { width: 34px; padding-right: 0; }
+        .umx-app .umx-table .c-num { text-align: right; font-variant-numeric: tabular-nums; }
+        .umx-app .umx-table .c-actions { width: 1%; text-align: right; white-space: nowrap; }
+        .umx-app .umx-table .c-actions .umx-model-btn { margin-right: 4px; vertical-align: middle; }
+        .umx-app .umx-check { width: 15px; height: 15px; accent-color: var(--umx-accent); cursor: pointer; vertical-align: middle; margin: 0; }
+        .umx-app .umx-user { display: flex; align-items: center; gap: 10px; min-width: 190px; }
+        .umx-app .umx-user b { display: block; font-weight: 650; font-size: 13.5px; text-transform: capitalize; line-height: 1.25; }
+        .umx-app .umx-user small, .umx-app .umx-cell-sub { display: block; color: var(--umx-ink-2); font-size: 12px; line-height: 1.35; max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .umx-app .umx-table .c-role .umx-cell-sub { max-width: 160px; }
+        .umx-app .umx-avatar { position: relative; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; font-weight: 700; font-size: 12.5px; text-transform: uppercase; flex: none; color: hsl(var(--h, 220) 55% 32%); background: hsl(var(--h, 220) 70% 93%); }
+        .umx-app .umx-avatar.is-lg { width: 46px; height: 46px; border-radius: 13px; font-size: 16px; }
+        .umx-app .umx-avatar .umx-online { position: absolute; right: -2px; bottom: -2px; width: 11px; height: 11px; border-radius: 50%; background: #22c55e; border: 2px solid #fff; }
+        .umx-app .umx-pill { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 11.5px; font-weight: 650; background: #f1f5f9; color: #475569; white-space: nowrap; }
+        .umx-app .umx-pill.is-good { background: var(--umx-good-wash); color: var(--umx-good); }
+        .umx-app .umx-pill.is-warn { background: var(--umx-warn-wash); color: var(--umx-warn); }
+        .umx-app .umx-pill.is-bad { background: var(--umx-bad-wash); color: var(--umx-bad-ink); }
+        .umx-app .umx-pill.is-info { background: var(--umx-accent-wash); color: var(--umx-accent-2); }
+        .umx-app .umx-role { font-weight: 650; font-size: 12.5px; }
+        .umx-app .umx-lab-link { display: block; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: none; border: 0; padding: 0; color: inherit; font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
+        .umx-app .umx-lab-link:hover { color: var(--umx-accent); text-decoration: underline; }
+
+        /* on/off switch */
+        .umx-app .umx-switch { position: relative; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; }
+        .umx-app .umx-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+        .umx-app .umx-switch .umx-track { width: 34px; height: 20px; border-radius: 999px; background: #cbd5e1; position: relative; transition: background .15s; flex: none; }
+        .umx-app .umx-switch .umx-track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(15, 23, 42, .25); transition: transform .15s; }
+        .umx-app .umx-switch input:checked + .umx-track { background: #16a34a; }
+        .umx-app .umx-switch input:checked + .umx-track::after { transform: translateX(14px); }
+        .umx-app .umx-switch input:focus-visible + .umx-track { outline: 2px solid var(--umx-accent); outline-offset: 2px; }
+        .umx-app .umx-switch input:disabled + .umx-track { opacity: .5; }
+
+        /* mobile cards */
+        .umx-app .umx-cards { display: none; padding: 0 10px 10px; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); align-items: start; }
+        .umx-app .umx-card { border: 1px solid var(--umx-line); border-radius: 11px; padding: 11px; background: #fff; display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; min-width: 0; }
+        .umx-app .umx-card.is-selected { border-color: var(--umx-accent); background: var(--umx-accent-wash); }
+        .umx-app .umx-card-top { display: flex; align-items: center; gap: 10px; }
+        .umx-app .umx-card-top .umx-user { min-width: 0; flex: 1; }
+        .umx-app .umx-card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; font-size: 12.5px; }
+        .umx-app .umx-card-grid > div { min-width: 0; }
+        .umx-app .umx-card .umx-user small, .umx-app .umx-card .umx-cell-sub, .umx-app .umx-card .umx-lab-link { max-width: 100%; }
+        .umx-app .umx-card-grid .umx-k { display: block; color: var(--umx-ink-3); font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 1px; }
+        .umx-app .umx-card-grid .umx-pill { margin: 1px 0; }
+        .umx-app .umx-card-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+        .umx-app .umx-card-actions .umx-btn { flex: 1; }
+
+        /* pager / states */
+        .umx-app .umx-pager { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 12px; font-size: 12.5px; color: var(--umx-ink-2); flex-wrap: wrap; border-top: 1px solid var(--umx-line); }
+        .umx-app .umx-pages { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+        .umx-app .umx-pages button { min-width: 30px; height: 30px; padding: 0 8px; border: 1px solid var(--umx-line); background: #fff; border-radius: 7px; cursor: pointer; color: var(--umx-ink-2); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+        .umx-app .umx-pages button.is-on { background: var(--umx-accent); border-color: var(--umx-accent); color: #fff; }
+        .umx-app .umx-pages button:disabled { opacity: .4; cursor: default; }
+        .umx-app .umx-state { padding: 44px 16px; text-align: center; color: var(--umx-ink-2); }
+        .umx-app .umx-state i { font-size: 24px; color: var(--umx-ink-3); display: block; margin-bottom: 8px; }
+        .umx-app .umx-skel { height: 12px; border-radius: 6px; background: linear-gradient(90deg, #eef2f7 0%, #f8fafc 50%, #eef2f7 100%); background-size: 200% 100%; animation: umxShimmer 1.2s infinite linear; }
+        @keyframes umxShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
+        /* drawer */
+        .umx-app .umx-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, .38); z-index: 1200; opacity: 0; pointer-events: none; transition: opacity .2s; }
+        .umx-app .umx-backdrop.is-open { opacity: 1; pointer-events: auto; }
+        .umx-app .umx-drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(780px, 100vw); background: #fff; z-index: 1210; display: flex; flex-direction: column; box-shadow: -18px 0 50px rgba(15, 23, 42, .18); transform: translateX(104%); transition: transform .22s ease; }
+        .umx-app .umx-drawer.is-open { transform: none; }
+        .umx-app .umx-d-head { padding: 14px 16px 10px; border-bottom: 1px solid var(--umx-line); display: grid; gap: 10px; }
+        .umx-app .umx-d-id { display: flex; align-items: center; gap: 12px; }
+        .umx-app .umx-d-id .umx-d-name { font-size: 17px; font-weight: 700; text-transform: capitalize; line-height: 1.2; }
+        .umx-app .umx-d-id .umx-d-line { font-size: 12.5px; color: var(--umx-ink-2); display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 3px; }
+        .umx-app .umx-d-close { margin-left: auto; align-self: flex-start; }
+        .umx-app .umx-d-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+        .umx-app .umx-tabs { display: flex; gap: 2px; overflow-x: auto; padding: 0 12px; border-bottom: 1px solid var(--umx-line); scrollbar-width: thin; flex: none; }
+        .umx-app .umx-tab { background: none; border: 0; padding: 10px 11px; font-size: 13px; font-weight: 600; color: var(--umx-ink-2); border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+        .umx-app .umx-tab:hover { color: var(--umx-ink); }
+        .umx-app .umx-tab.is-on { color: var(--umx-accent-2); border-bottom-color: var(--umx-accent); }
+        .umx-app .umx-tab .umx-badge { min-width: 17px; height: 17px; padding: 0 5px; border-radius: 999px; background: var(--umx-accent); color: #fff; font-size: 10.5px; display: inline-grid; place-items: center; }
+        .umx-app .umx-d-body { flex: 1; overflow-y: auto; padding: 14px 16px 22px; background: #fbfcfe; }
+        .umx-app .umx-d-foot { border-top: 1px solid var(--umx-line); padding: 10px 16px; display: flex; align-items: center; gap: 8px; background: #fff; flex-wrap: wrap; }
+        .umx-app .umx-d-foot .umx-spacer { flex: 1; }
+        .umx-app .umx-d-error { color: var(--umx-bad-ink); font-size: 12.5px; font-weight: 600; flex-basis: 100%; }
+        .umx-app .umx-section { background: #fff; border: 1px solid var(--umx-line); border-radius: var(--umx-radius); padding: 14px; margin-bottom: 12px; }
+        .umx-app .umx-section-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+        .umx-app .umx-section-title { font-size: 13.5px; font-weight: 700; display: flex; align-items: center; gap: 7px; }
+        .umx-app .umx-section-title i { color: var(--umx-ink-3); }
+        .umx-app .umx-section-sub { font-size: 12px; color: var(--umx-ink-2); margin-top: 2px; }
+        .umx-app .umx-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; }
+        .umx-app .umx-form.is-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        .umx-app .umx-field { display: grid; gap: 5px; align-content: start; min-width: 0; }
+        .umx-app .umx-field.is-wide { grid-column: 1 / -1; }
+        .umx-app .umx-field > label, .umx-app .umx-field > .umx-label { font-size: 12px; font-weight: 650; color: var(--umx-ink-2); display: flex; align-items: center; gap: 6px; }
+        .umx-app .umx-field .umx-help { font-size: 11.5px; color: var(--umx-ink-3); line-height: 1.35; }
+        .umx-app .umx-field.is-changed .umx-input, .umx-app .umx-field.is-changed .umx-select, .umx-app .umx-field.is-changed .umx-textarea { border-color: var(--umx-accent); background: #f5f9ff; }
+        .umx-app .umx-field.is-changed > label::after, .umx-app .umx-field.is-changed > .umx-label::after { content: "changed"; font-size: 10px; font-weight: 700; color: var(--umx-accent-2); background: var(--umx-accent-wash); border-radius: 4px; padding: 1px 5px; text-transform: uppercase; letter-spacing: .03em; }
+        .umx-app .umx-field .umx-switch { min-height: 34px; }
+        .umx-app .umx-textarea { height: auto; min-height: 70px; padding: 8px 10px; resize: vertical; }
+        .umx-app .umx-json { font: 12.5px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; min-height: 420px; white-space: pre; tab-size: 2; }
+        .umx-app .umx-inline { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+        .umx-app .umx-kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+        .umx-app .umx-kv div span { display: block; font-size: 11px; color: var(--umx-ink-3); font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+        .umx-app .umx-kv div b { font-size: 15px; font-variant-numeric: tabular-nums; }
+        .umx-app .umx-note { font-size: 12.5px; padding: 9px 11px; border-radius: 8px; background: var(--umx-accent-wash); color: #1e3a8a; line-height: 1.45; }
+        .umx-app .umx-note.is-warn { background: var(--umx-warn-wash); color: #7c4a03; }
+        .umx-app .umx-note.is-bad { background: var(--umx-bad-wash); color: var(--umx-bad-ink); }
+        .umx-app .umx-note.is-good { background: var(--umx-good-wash); color: var(--umx-good); }
+        .umx-app .umx-note + .umx-note { margin-top: 6px; }
+        .umx-app .umx-mini { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+        .umx-app .umx-mini th { text-align: left; font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--umx-ink-3); padding: 6px 8px; border-bottom: 1px solid var(--umx-line); font-weight: 700; white-space: nowrap; }
+        .umx-app .umx-mini td { padding: 7px 8px; border-bottom: 1px solid var(--umx-line-2); vertical-align: top; }
+        .umx-app .umx-mini .c-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .umx-app .umx-scroll-x { overflow-x: auto; }
+        .umx-app .umx-picker { position: relative; }
+        .umx-app .umx-picker-list { position: absolute; left: 0; right: 0; top: calc(100% + 4px); background: #fff; border: 1px solid var(--umx-line); border-radius: 9px; box-shadow: 0 12px 30px rgba(15, 23, 42, .14); z-index: 5; max-height: 260px; overflow-y: auto; }
+        .umx-app .umx-picker-list button { display: flex; width: 100%; gap: 9px; align-items: center; padding: 8px 10px; border: 0; background: #fff; text-align: left; cursor: pointer; font-size: 12.5px; }
+        .umx-app .umx-picker-list button:hover { background: var(--umx-accent-wash); }
+        .umx-app .umx-picked { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 4px 8px; border: 1px solid #d5dbe4; border-radius: 8px; background: #fff; font-size: 12.5px; }
+        .umx-app .umx-picked .umx-spacer { flex: 1; }
+        .umx-app .umx-timeline { display: grid; gap: 8px; }
+        .umx-app .umx-event { border: 1px solid var(--umx-line); border-radius: 9px; padding: 9px 11px; background: #fff; font-size: 12.5px; }
+        .umx-app .umx-event-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+        .umx-app .umx-event-head .umx-spacer { flex: 1; }
+        .umx-app .umx-change { display: grid; grid-template-columns: minmax(120px, 200px) 1fr; gap: 3px 10px; margin-top: 6px; font-size: 12px; }
+        .umx-app .umx-change code { word-break: break-all; }
+        .umx-app .umx-change .umx-from { color: var(--umx-bad-ink); text-decoration: line-through; text-decoration-color: rgba(185, 28, 28, .4); word-break: break-word; }
+        .umx-app .umx-change .umx-to { color: var(--umx-good); word-break: break-word; }
+
+        /* dialog / menu / toast */
+        .umx-app .umx-dialog-wrap { position: fixed; inset: 0; z-index: 1300; background: rgba(15, 23, 42, .45); display: none; align-items: center; justify-content: center; padding: 16px; }
+        .umx-app .umx-dialog-wrap.is-open { display: flex; }
+        .umx-app .umx-dialog { background: #fff; border-radius: 14px; width: min(540px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; box-shadow: 0 24px 70px rgba(15, 23, 42, .3); }
+        .umx-app .umx-dialog.is-wide { width: min(820px, 100%); }
+        .umx-app .umx-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--umx-line); }
+        .umx-app .umx-dialog-head h3 { font-size: 15.5px; font-weight: 700; }
+        .umx-app .umx-dialog-body { padding: 14px 16px; overflow-y: auto; display: grid; gap: 12px; font-size: 13px; }
+        .umx-app .umx-dialog-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--umx-line); flex-wrap: wrap; }
+        .umx-app .umx-menu { position: fixed; z-index: 1250; min-width: 210px; background: #fff; border: 1px solid var(--umx-line); border-radius: 10px; box-shadow: 0 14px 36px rgba(15, 23, 42, .18); padding: 5px; display: none; }
+        .umx-app .umx-menu.is-open { display: block; }
+        .umx-app .umx-menu button { display: flex; align-items: center; gap: 9px; width: 100%; padding: 8px 10px; border: 0; background: transparent; border-radius: 7px; cursor: pointer; font-size: 13px; color: var(--umx-ink); text-align: left; }
+        .umx-app .umx-menu button i { width: 16px; color: var(--umx-ink-2); text-align: center; }
+        .umx-app .umx-menu button:hover { background: var(--umx-line-2); }
+        .umx-app .umx-menu button.is-danger, .umx-app .umx-menu button.is-danger i { color: var(--umx-bad-ink); }
+        .umx-app .umx-menu hr { border: 0; border-top: 1px solid var(--umx-line); margin: 4px 0; }
+        .umx-app .umx-toast { position: fixed; right: 18px; bottom: 18px; z-index: 1400; max-width: min(420px, calc(100vw - 36px)); padding: 11px 14px; border-radius: 10px; background: #0f172a; color: #fff; font-size: 13px; box-shadow: 0 12px 30px rgba(15, 23, 42, .3); opacity: 0; transform: translateY(8px); pointer-events: none; transition: opacity .2s, transform .2s; }
+        .umx-app .umx-toast.is-on { opacity: 1; transform: none; }
+        .umx-app .umx-drawer.is-open ~ .umx-toast { bottom: 74px; } /* keep the drawer's Save / Close visible */
+        .umx-app .umx-toast.is-error { background: var(--umx-bad-ink); }
+        .umx-app .umx-pw { display: flex; gap: 6px; }
+        .umx-app .umx-pw .umx-input { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+        .umx-app .umx-check-row { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; cursor: pointer; }
+        .umx-app .umx-check-row input { margin-top: 2px; }
+
+        /* responsive */
+        /* the table follows the panel's own width (the shell sidebar may be open or closed) */
+        @container umxpanel (max-width: 1240px) {
+            .umx-app .umx-table .c-phone { display: none; }
+            .umx-app .umx-table .umx-user small { max-width: 220px; }
+        }
+        @container umxpanel (max-width: 1080px) { .umx-app .umx-table .c-wallet { display: none; } }
+        @container umxpanel (max-width: 1000px) {
+            .umx-app .umx-table .c-seen { display: none; }
+            .umx-app .umx-table .umx-user small { max-width: 180px; }
+            .umx-app .umx-table .umx-lab-link, .umx-app .umx-table .umx-cell-sub { max-width: 150px; }
+        }
+        @container umxpanel (max-width: 900px) {
+            .umx-app .umx-table-wrap { display: none; }
+            .umx-app .umx-cards { display: grid; }
+            .umx-app #umxSelectAllWrap { display: flex; }
+            .umx-app .umx-search { order: -2; flex: 1 1 55%; min-width: 0; }
+            .umx-app #umxMoreBtn { order: -1; }
+            .umx-app .umx-toolbar .umx-select { flex: 1 1 calc(50% - 4px); min-width: 0; max-width: none; }
+        }
+        @container umxpanel (max-width: 420px) {
+            .umx-app .umx-sort > span, .umx-app #umxMoreBtn span { display: none; }
+            .umx-app .umx-search kbd { display: none; }
+            .umx-app .umx-search .umx-input { padding-right: 10px; }
+        }
+        @media (max-width: 900px) {
+            .umx-app { padding: 12px 12px 22px; }
+            .umx-app .umx-form.is-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+        @media (max-width: 760px) {
+            .umx-app .umx-stats { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; margin-right: -12px; padding-right: 12px; }
+            .umx-app .umx-stats::-webkit-scrollbar { display: none; }
+            .umx-app .umx-head { flex-wrap: nowrap; align-items: flex-start; }
+            .umx-app .umx-head > div:first-child { flex: 1 1 0; min-width: 0; }
+            .umx-app .umx-head-actions { flex: none; flex-wrap: nowrap; }
+            .umx-app .umx-head-actions .umx-btn { width: 34px; padding: 0; }
+            .umx-app .umx-head-actions .umx-btn span { display: none; }
+            .umx-app .umx-d-actions { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px 2px; }
+            .umx-app .umx-d-actions::-webkit-scrollbar { display: none; }
+            .umx-app .umx-d-actions .umx-btn { flex: none; }
+            .umx-app .umx-change { grid-template-columns: 1fr; }
+        }
+        @media (max-width: 560px) {
+            .umx-app .umx-form, .umx-app .umx-form.is-3 { grid-template-columns: 1fr; }
+            .umx-app .umx-drawer { width: 100vw; }
+            .umx-app .umx-d-body { padding: 12px; }
+            .umx-app .umx-title { font-size: 18px; }
+        }
+    </style>
+
+    <header class="umx-head">
+        <div>
+            <h1 class="umx-title"><i class="fa-solid fa-users-gear"></i> User management</h1>
+            <p class="umx-sub">Every user of every lab - search, edit any field, reset passwords, sign out, activate or delete.</p>
+        </div>
+        <div class="umx-head-actions">
+            <button class="umx-btn" type="button" id="umxRefresh" title="Refresh"><i class="fa-solid fa-rotate-right"></i> <span>Refresh</span></button>
+            <button class="umx-btn" type="button" id="umxDeleted" title="Recently deleted"><i class="fa-solid fa-trash-arrow-up"></i> <span>Recently deleted</span></button>
+            <button class="umx-btn" type="button" id="umxExport" title="Export CSV"><i class="fa-solid fa-file-arrow-down"></i> <span>Export CSV</span></button>
+        </div>
+    </header>
+
+    <div class="umx-stats" id="umxStats" aria-label="Summary"></div>
+
+    <section class="umx-panel">
+        <div class="umx-toolbar">
+            <div class="umx-search">
+                <i class="fa-solid fa-magnifying-glass"></i>
+                <input class="umx-input" id="umxSearch" type="search" autocomplete="off" placeholder="Search name, username, email, phone, lab, city, ID…" aria-label="Search users">
+                <kbd>Ctrl K</kbd>
+            </div>
+            <select class="umx-select" id="umxRole" aria-label="Role"><option value="">All roles</option></select>
+            <select class="umx-select" id="umxStatus" aria-label="Status">
+                <option value="">Any status</option>
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+                <option value="online">Online now</option>
+                <option value="expiring">Expiring in 7 days</option>
+                <option value="expired">Subscription expired</option>
+                <option value="never">Never signed in</option>
+            </select>
+            <select class="umx-select" id="umxLab" aria-label="Lab"><option value="">All labs</option></select>
+            <select class="umx-select" id="umxModel" aria-label="Model"><option value="">All models</option></select>
+            <button class="umx-btn" type="button" id="umxMoreBtn" aria-expanded="false"><i class="fa-solid fa-sliders"></i> <span>More</span></button>
+        </div>
+        <div class="umx-more" id="umxMore" hidden>
+            <label>Plan<select class="umx-select" id="umxPlan"><option value="">All plans</option></select></label>
+            <label>Layer<select class="umx-select" id="umxLayer"><option value="">All layers</option></select></label>
+            <label>Created from<input class="umx-input" id="umxFrom" type="date"></label>
+            <label>Created to<input class="umx-input" id="umxTo" type="date"></label>
+            <label>Rows per page<select class="umx-select" id="umxLimit"><option>25</option><option>50</option><option>100</option><option>200</option></select></label>
+        </div>
+        <div class="umx-tags" id="umxTags" hidden></div>
+        <div class="umx-meta">
+            <span id="umxCount">Loading users…</span>
+            <div class="umx-meta-right">
+                <label class="umx-check-row" id="umxSelectAllWrap"><input type="checkbox" class="umx-check" id="umxSelectAllMobile"> Select page</label>
+                <label class="umx-sort"><span>Sort</span>
+                    <select class="umx-select" id="umxSort" aria-label="Sort users">
+                        <option value="newest">Newest first</option>
+                        <option value="oldest">Oldest first</option>
+                        <option value="name">Name A-Z</option>
+                        <option value="lastSeen">Recently active</option>
+                        <option value="lastLogin">Last sign-in</option>
+                        <option value="expiry">Subscription ending</option>
+                        <option value="wallet">Highest wallet</option>
+                        <option value="role">Role</option>
+                    </select>
+                </label>
+            </div>
+        </div>
+        <div class="umx-bulk" id="umxBulk" hidden>
+            <span id="umxBulkCount">0 selected</span>
+            <span class="umx-spacer"></span>
+            <button class="umx-btn umx-btn-sm" type="button" data-bulk="activate"><i class="fa-solid fa-circle-check"></i> Activate</button>
+            <button class="umx-btn umx-btn-sm" type="button" data-bulk="deactivate"><i class="fa-solid fa-circle-pause"></i> Deactivate</button>
+            <button class="umx-btn umx-btn-sm" type="button" data-bulk="signOut"><i class="fa-solid fa-right-from-bracket"></i> Sign out</button>
+            <button class="umx-btn umx-btn-sm" type="button" id="umxCopyIds"><i class="fa-regular fa-copy"></i> Copy IDs</button>
+            <button class="umx-btn umx-btn-sm" type="button" id="umxClearSel">Clear</button>
+        </div>
+        <div class="umx-table-wrap">
+            <table class="umx-table">
+                <thead>
+                    <tr>
+                        <th class="c-check"><input type="checkbox" class="umx-check" id="umxSelectAll" aria-label="Select all users on this page"></th>
+                        <th>User</th>
+                        <th class="c-role">Role</th>
+                        <th>Lab &amp; model</th>
+                        <th class="c-phone">Phone</th>
+                        <th>Subscription</th>
+                        <th class="c-wallet c-num">Wallet</th>
+                        <th class="c-seen">Last active</th>
+                        <th>Active</th>
+                        <th class="c-actions"><span class="umx-faint">Actions</span></th>
+                    </tr>
+                </thead>
+                <tbody id="umxRows"></tbody>
+            </table>
+        </div>
+        <div class="umx-cards" id="umxCards"></div>
+        <footer class="umx-pager">
+            <span id="umxPageInfo"></span>
+            <div class="umx-pages" id="umxPages"></div>
+        </footer>
+    </section>
+
+    <div class="umx-backdrop" id="umxBackdrop"></div>
+    <aside class="umx-drawer" id="umxDrawer" role="dialog" aria-modal="true" aria-labelledby="umxDrawerName" aria-hidden="true">
+        <div class="umx-d-head" id="umxDrawerHead"></div>
+        <nav class="umx-tabs" id="umxTabs" role="tablist"></nav>
+        <div class="umx-d-body" id="umxDrawerBody"></div>
+        <div class="umx-d-foot" id="umxDrawerFoot"></div>
+    </aside>
+
+    <div class="umx-dialog-wrap" id="umxDialogWrap">
+        <div class="umx-dialog" id="umxDialog" role="dialog" aria-modal="true" aria-labelledby="umxDialogTitle">
+            <div class="umx-dialog-head">
+                <h3 id="umxDialogTitle">Confirm</h3>
+                <button class="umx-icon-btn" type="button" data-umx-close aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="umx-dialog-body" id="umxDialogBody"></div>
+            <div class="umx-dialog-foot" id="umxDialogFoot"></div>
+        </div>
+    </div>
+
+    <div class="umx-menu" id="umxMenu" role="menu"></div>
+    <div class="umx-toast" id="umxToast" role="status" aria-live="polite"></div>
+</div>

@@ -160,6 +160,35 @@ const tenantSchema = new Schema(
       isEnabled: { type: Boolean, default: true },
       maxAllowedDevices: { type: Number, default: 1, min: 1, max: 4 },
     },
+    // LabFlow Premium (₹699 / month) - unlocks premium features such as the
+    // Machine Connector. Changed by the Super Admin (User management) only.
+    // The rest of the software never depends on this.
+    premium: {
+      plan: { type: String, enum: ["basic", "premium"], default: "basic" },
+      startedAt: { type: Date, default: null }, // first activation (kept after a downgrade)
+      endsAt: { type: Date, default: null }, // null = no end date
+      endedAt: { type: Date, default: null }, // when it was switched back to Basic
+      pricePerMonth: { type: Number, default: 699, min: 0 },
+      note: { type: String, default: "", trim: true, maxlength: 500 },
+      updatedAt: { type: Date, default: null },
+      updatedBy: { type: String, default: "" },
+      // Last "Request upgrade" from the lab (cleared when Premium is activated)
+      request: {
+        requestedAt: { type: Date, default: null },
+        byUserId: { type: Schema.Types.ObjectId, ref: "User", default: null },
+        byName: { type: String, default: "" },
+        phone: { type: String, default: "" },
+        message: { type: String, default: "", maxlength: 500 },
+      },
+    },
+    // Free trials of premium features, one per feature and lab.
+    featureTrials: {
+      machineConnector: {
+        startedAt: { type: Date, default: null },
+        endsAt: { type: Date, default: null },
+        startedBy: { type: String, default: "" }, // "lab", "auto" or the Super Admin's name
+      },
+    },
     analytics: {
       totalUsers: { type: Number, default: 0 },
       totalTests: { type: Number, default: 0 },

@@ -4189,6 +4189,7 @@ function teardownPageState(pageState, { clearLiveDom = false } = {}) {
       "body > #detailModal",
       "body > #simulatorModal",
       "body > .mc-modal-overlay",
+      "body > .mcx-layer",
       "body > #sampleTypeModal",
       "body > #invoiceCustomizerModal",
       "body > #excelExportModal",
