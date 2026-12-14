@@ -37,7 +37,8 @@
       color: var(--oh5-ink);
       background: var(--oh5-canvas-bg);
       min-height: 100vh;
-      padding-bottom: 56px;
+      /* Room for the floating dock: one row (56px) or more when it folds. */
+      padding-bottom: max(56px, calc(var(--lf-dock-h, 0px) + 22px));
       box-sizing: border-box;
       color-scheme: light;
       -webkit-print-color-adjust: exact !important;
@@ -934,6 +935,39 @@
         left: calc(50% + (var(--sidebar-width, 260px) / 2));
         max-width: calc(100vw - var(--sidebar-width, 260px) - 24px);
       }
+    }
+
+    /* mountReportActionDock (reportAction.shared.js) measures the page column:
+       centre the dock on it, whatever the portal sidebar is doing. */
+    .download-pdf-div.oh5-dock[data-lf-placed] {
+      left: calc(var(--lf-dock-left, 0px) + var(--lf-dock-width, 100vw) / 2) !important;
+      max-width: calc(var(--lf-dock-width, 100vw) - 16px) !important;
+    }
+
+    /* Not every button fits in one row: equal icon tiles in balanced rows
+       (--lf-dock-cols); each button keeps its title as a tooltip. */
+    .download-pdf-div.oh5-dock[data-mode="tile"] {
+      display: grid;
+      grid-template-columns: repeat(var(--lf-dock-cols, 5), minmax(0, 1fr));
+      width: calc(var(--lf-dock-width, 100vw) - 16px);
+      gap: 5px;
+      padding: 6px;
+      border-radius: 18px;
+    }
+    .download-pdf-div.oh5-dock[data-mode="tile"] .downloadDiv { min-width: 0; }
+    .download-pdf-div.oh5-dock[data-mode="tile"] .downloadDiv > a { width: 100%; }
+    .download-pdf-div.oh5-dock[data-mode="tile"] button {
+      width: 100%;
+      min-width: 0;
+      height: 34px;
+      min-height: 34px;
+      max-height: 34px;
+      padding: 0 6px;
+      gap: 3px;
+    }
+    .download-pdf-div.oh5-dock[data-mode="tile"] .oh5-btn-label,
+    .download-pdf-div.oh5-dock[data-mode="tile"] .lf-filter-trigger-btn > span:not(.lf-filter-badge) {
+      display: none;
     }
 
     .oh5-dock .downloadDiv {

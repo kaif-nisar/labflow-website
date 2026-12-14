@@ -41,6 +41,10 @@
     }
 
     await ensureReportActionHelpersLoaded();
+    // Bottom action dock: on screen at every width, over the content column.
+    window.ReportActionHelpers?.mountReportActionDock?.({
+        dock: document.querySelector('.download-pdf-div'),
+    });
     const urlParams = await new URLSearchParams(window.location.search);
     let value1 = await urlParams.get('value1');
     const [rawReport] = await Promise.all([
@@ -461,12 +465,14 @@
 
         const patientdetails = document.createElement("div");
         patientdetails.classList.add("report-details-innerDiv2");
+        const resolvedAgeSex = [report.year || report.age || booking?.year || booking?.age || '', report.gender || booking?.gender || ''].filter(Boolean).join(' / ');
+        const resolvedLabName = report.labName || report.resolvedLabName || booking?.labName || booking?.savedLab || booking?.subFranchisee || booking?.franchisee || report.createdbyuser || booking?.createdbyuser || user?.tenantId?.name || '';
         patientdetails.innerHTML = `<div class="format1left2">
-                <div class="format1-infor-div fixedheightdiv"><div class="format1-tags"><strong>Patient Name:</strong></div><div class="value"><strong>${report.patientName}</strong></div></div>
-                <div class="format1-infor-div fixedheightdiv"><div class="format1-tags"><strong>Age / Sex:</strong></div> <div class="value"><strong>${report.year} / ${report.gender}</strong></div></div>
-                <div class="format1-infor-div fixedheightdiv"><div class="format1-tags"><strong>Referred By:</strong></div> <div class="value"><strong>${report.doctorName}</strong></div></div>
-                <div class="format1-infor-div fixedheightdiv"><div class="format1-tags"><strong>Reg. no:</strong></div> <div class="value"><strong>${report.bookingId}</strong></div></div>
-                <div class="format1-infor-div forhide fixedheightdiv"><div class="format1-tags"><strong>Lab Name:</strong></div> <div class="value"><strong>${report.labName}</strong></div></div>
+                <div class="format1-infor-div fixedheightdiv"><div class="format1-tags"><strong>Patient Name:</strong></div><div class="value"><strong>${report.patientName || booking?.patientName || ''}</strong></div></div>
+                <div class="format1-infor-div fixedheightdiv"><div class="format1-tags"><strong>Age / Sex:</strong></div> <div class="value"><strong>${resolvedAgeSex}</strong></div></div>
+                <div class="format1-infor-div fixedheightdiv"><div class="format1-tags"><strong>Referred By:</strong></div> <div class="value"><strong>${report.doctorName || booking?.doctorName || ''}</strong></div></div>
+                <div class="format1-infor-div fixedheightdiv"><div class="format1-tags"><strong>Reg. no:</strong></div> <div class="value"><strong>${report.bookingId || booking?.bookingId || ''}</strong></div></div>
+                <div class="format1-infor-div fixedheightdiv"><div class="format1-tags"><strong>Lab Name:</strong></div> <div class="value"><strong>${resolvedLabName}</strong></div></div>
                 <div class="format1-infor-div forhide" id="investDiv"><div class="format1-tags"><strong>Investigations:</strong></div> <div class="value"><span id="investigationarray">
                 ${report?.uniquetestArray} </span></div></div>
             </div>

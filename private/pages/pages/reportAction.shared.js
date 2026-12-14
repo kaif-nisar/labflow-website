@@ -1767,9 +1767,12 @@
         triggerWrap.appendChild(triggerBtn);
 
         if (targetDock) {
+            // Buttons may sit in an inner row of the dock (.lf-dock-inner): join
+            // them there, just before Settings when the page has one.
             const anchorSetting = targetDock.querySelector("#printsettingbutton");
-            if (anchorSetting) targetDock.insertBefore(triggerWrap, anchorSetting);
-            else targetDock.appendChild(triggerWrap);
+            const buttonRow = targetDock.querySelector(".lf-dock-inner") || targetDock;
+            if (anchorSetting?.parentNode) anchorSetting.parentNode.insertBefore(triggerWrap, anchorSetting);
+            else buttonRow.appendChild(triggerWrap);
         }
 
         // Build portal modal
@@ -2110,6 +2113,95 @@
             }
         }
         return "";
+    }
+
+    function cleanHeaderMetaValue(value) {
+        if (value === null || value === undefined || typeof value === "object") return "";
+        const text = String(value).replace(/\s+/g, " ").trim();
+        if (!text) return "";
+        if (/^(?:undefined|null|none|n\/a|na|-+|--\s*(?:no\s+lab\s+selected|select\s+lab|select\s+franchisee|no\s+franchisee\s+available|no\s+franchisee\s+selected|select\s+doctor)\s*--|select\s+lab|select\s+franchisee)$/i.test(text)) {
+            return "";
+        }
+        return text;
+    }
+
+    function formatDisplayMetaName(value) {
+        const cleaned = cleanHeaderMetaValue(value);
+        if (!cleaned) return "";
+        if (/[A-Z]/.test(cleaned)) return cleaned;
+        return cleaned
+            .split(" ")
+            .map((w) => (w ? w.charAt(0).toUpperCase() + w.slice(1) : ""))
+            .join(" ");
+    }
+
+    function resolveHeaderAgeSex(reportData = {}, bookingData = null, { appendUnit = true } = {}) {
+        const unwrappedBooking = bookingData?.data && typeof bookingData.data === "object"
+            ? bookingData.data
+            : (bookingData || {});
+        const r = reportData && typeof reportData === "object" ? reportData : {};
+
+        const rawAge =
+            cleanHeaderMetaValue(r.year) ||
+            cleanHeaderMetaValue(r.age) ||
+            cleanHeaderMetaValue(unwrappedBooking?.year) ||
+            cleanHeaderMetaValue(unwrappedBooking?.age) ||
+            "";
+        const rawGender =
+            cleanHeaderMetaValue(r.gender) ||
+            cleanHeaderMetaValue(unwrappedBooking?.gender) ||
+            "";
+        const ageLabel = rawAge && appendUnit && !/[a-zA-Z]/.test(rawAge)
+            ? `${rawAge} Years`
+            : rawAge;
+
+        if (ageLabel && rawGender) return `${ageLabel} / ${rawGender}`;
+        return ageLabel || rawGender || "";
+    }
+
+    function extractHeaderOwnerLabName(userObj, tenantObj = null) {
+        if (!userObj || typeof userObj !== "object") return "";
+        const role = cleanHeaderMetaValue(userObj.role).toLowerCase();
+        const heading = cleanHeaderMetaValue(userObj.branding?.labHeading);
+        const full = formatDisplayMetaName(userObj.fullName || userObj.name);
+        const handle = formatDisplayMetaName(userObj.username);
+        if (role && role !== "admin" && role !== "staff") {
+            return heading || full || handle;
+        }
+        const tenantHeading = cleanHeaderMetaValue(tenantObj?.branding?.labHeading || tenantObj?.name);
+        return tenantHeading || heading || full || handle;
+    }
+
+    function resolveHeaderLabName(reportData = {}, bookingData = null, user = null) {
+        const unwrappedBooking = bookingData?.data && typeof bookingData.data === "object"
+            ? bookingData.data
+            : (bookingData || {});
+        const r = reportData && typeof reportData === "object" ? reportData : {};
+        const u = user || (typeof window !== "undefined" ? window.user : null) || null;
+        const tenantObj = (u && typeof u.tenantId === "object" ? u.tenantId : null) ||
+            (r && typeof r.tenantId === "object" ? r.tenantId : null);
+
+        const candidates = [
+            cleanHeaderMetaValue(r.labName),
+            cleanHeaderMetaValue(r.resolvedLabName),
+            cleanHeaderMetaValue(r.savedLab),
+            cleanHeaderMetaValue(unwrappedBooking?.labName),
+            cleanHeaderMetaValue(unwrappedBooking?.resolvedLabName),
+            cleanHeaderMetaValue(unwrappedBooking?.savedLab),
+            cleanHeaderMetaValue(r.subFranchisee),
+            cleanHeaderMetaValue(r.franchisee),
+            cleanHeaderMetaValue(unwrappedBooking?.subFranchisee),
+            cleanHeaderMetaValue(unwrappedBooking?.franchisee),
+            extractHeaderOwnerLabName(unwrappedBooking?.createdBy, tenantObj),
+            extractHeaderOwnerLabName(r.createdBy, tenantObj),
+            formatDisplayMetaName(r.createdbyuser),
+            formatDisplayMetaName(unwrappedBooking?.createdbyuser),
+            cleanHeaderMetaValue(tenantObj?.branding?.labHeading || tenantObj?.name),
+            cleanHeaderMetaValue(u?.labName),
+            formatDisplayMetaName(u?.fullName),
+        ];
+
+        return candidates.find(Boolean) || "";
     }
 
     function resolveHeaderInvestigationsText({ report = {}, bookingData = null, barcodeMeta = null } = {}) {
@@ -2606,7 +2698,397 @@
         };
     }
 
+    // ─── Bottom action dock ──────────────────────────────────────────────────
+    // Every report format docks its action buttons at the bottom of the
+    // screen. A plain `position: fixed; width: 100%` bar ignores the portal
+    // sidebar: its right end ran off screen, or its left end hid under the
+    // sidebar. mountReportActionDock keeps every button on screen:
+    //   • the dock's box follows the content column (--lf-dock-left/-width),
+    //     frame by frame while the sidebar opens or closes;
+    //   • data-mode="pill" when every visible button fits in one row, else
+    //     data-mode="tile": equal columns in balanced rows (--lf-dock-cols),
+    //     so 8 buttons become 4 + 4, never 7 + 1;
+    //   • --lf-dock-h on the host lets the page pad past the dock.
+    // Formats 1–4 draw it with the styles below (#lfReportActionDock with a
+    // .lf-dock-inner row); Format 5 draws its own dock from the same data.
+    const REPORT_DOCK_STYLE_ID = "lfReportActionDockStyles";
+
+    function ensureReportDockStyles() {
+        if (typeof document === "undefined") return;
+        if (document.getElementById(REPORT_DOCK_STYLE_ID)) return;
+        const style = document.createElement("style");
+        style.id = REPORT_DOCK_STYLE_ID;
+        style.textContent = `
+            /* .spa-page-canvas zeroes its padding with !important: outrank it. */
+            .lf-dock-host.lf-dock-host {
+                padding-bottom: calc(var(--lf-dock-h, 72px) + 8px) !important;
+            }
+            #lfReportActionDock {
+                position: fixed;
+                left: var(--lf-dock-left, 0px);
+                right: auto;
+                top: auto;
+                bottom: 0;
+                z-index: 100;
+                display: block;
+                width: var(--lf-dock-width, 100%);
+                max-width: 100vw;
+                margin: 0;
+                padding: 8px 8px max(10px, env(safe-area-inset-bottom, 0px));
+                box-sizing: border-box;
+                background: transparent;
+                box-shadow: none;
+                border: 0;
+                pointer-events: none;
+            }
+            #lfReportActionDock .lf-dock-inner {
+                pointer-events: auto;
+                display: flex;
+                flex-wrap: wrap;
+                align-items: stretch;
+                justify-content: center;
+                gap: 6px;
+                width: fit-content;
+                max-width: 100%;
+                margin: 0 auto;
+                padding: 6px;
+                border: 1px solid #e2e8f0;
+                border-radius: 14px;
+                background: rgba(255, 255, 255, 0.97);
+                -webkit-backdrop-filter: saturate(180%) blur(14px);
+                backdrop-filter: saturate(180%) blur(14px);
+                box-shadow: 0 10px 30px rgba(15, 23, 42, 0.12), 0 1px 3px rgba(15, 23, 42, 0.06);
+                box-sizing: border-box;
+            }
+            #lfReportActionDock[data-mode="pill"] .lf-dock-inner {
+                flex-wrap: nowrap;
+            }
+            #lfReportActionDock .lf-dock-inner > .downloadDiv {
+                position: relative;
+                display: flex;
+                margin: 0;
+                width: auto;
+                border-radius: 10px;
+                overflow: visible;
+            }
+            /* A wrapper whose button waits for sign-off (or is switched off) takes no space. */
+            #lfReportActionDock .lf-dock-inner > .downloadDiv:has(> button.sign),
+            #lfReportActionDock .lf-dock-inner > .downloadDiv:has(> a > button.sign),
+            #lfReportActionDock .lf-dock-inner > .downloadDiv[style*="display: none"],
+            #lfReportActionDock .lf-dock-inner > .downloadDiv[style*="display:none"] {
+                display: none !important;
+            }
+            #lfReportActionDock .lf-dock-inner > .downloadDiv > a {
+                display: flex;
+                width: 100%;
+                text-decoration: none;
+            }
+            #lfReportActionDock .lf-dock-inner .downloadDiv button,
+            #lfReportActionDock .lf-dock-inner .lf-filter-trigger-btn {
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                gap: 6px;
+                min-height: 38px;
+                height: auto !important;
+                margin: 0 !important;
+                border-radius: 10px !important;
+                white-space: nowrap;
+                box-sizing: border-box;
+            }
+            /* Labels stay readable: the dock picks tiles before it would crop them. */
+            #lfReportActionDock .lf-dock-inner .downloadDiv button > span {
+                display: inline !important;
+            }
+            #lfReportActionDock .lf-dock-inner .downloadDiv button i {
+                margin: 0 !important;
+            }
+            #lfReportActionDock .lf-dock-inner .lf-filter-trigger-btn {
+                padding: 6px 12px !important;
+            }
+            /* Neutral count chip; a format's own badge colours still win. */
+            :where(#lfReportActionDock) .button-count-badge {
+                background: #e2e8f0;
+                color: #0f172a;
+            }
+            html[data-theme="dark"] :where(#lfReportActionDock) .button-count-badge {
+                background: rgba(148, 163, 184, 0.25);
+                color: #e2e8f0;
+            }
+            /* Feedback toast floats just above the dock, centred on the column. */
+            #lfReportActionDock > .action-feedback-message {
+                position: absolute;
+                left: 50%;
+                bottom: calc(100% - 2px);
+                transform: translateX(-50%);
+                width: max-content;
+                min-width: 0;
+                max-width: calc(100% - 16px);
+                text-align: center;
+                pointer-events: auto;
+            }
+
+            /* ── Tile mode: icon over label, equal columns, balanced rows ── */
+            #lfReportActionDock[data-mode="tile"] .lf-dock-inner {
+                display: grid;
+                grid-template-columns: repeat(var(--lf-dock-cols, 4), minmax(0, 1fr));
+                width: 100%;
+                padding: 5px;
+                gap: 4px;
+            }
+            #lfReportActionDock[data-mode="tile"] .lf-dock-inner > .downloadDiv {
+                min-width: 0;
+            }
+            #lfReportActionDock[data-mode="tile"] .downloadDiv button,
+            #lfReportActionDock[data-mode="tile"] .lf-filter-trigger-btn {
+                width: 100%;
+                min-width: 0;
+                min-height: 54px;
+                flex-direction: column !important;
+                justify-content: center;
+                align-items: center;
+                gap: 4px !important;
+                padding: 7px 4px 6px !important;
+                border: 0 !important;
+                background-color: transparent;
+                box-shadow: none !important;
+                color: #334155;
+                font-size: 10.5px !important;
+                font-weight: 600;
+                line-height: 1.15 !important;
+                letter-spacing: 0.01em;
+                -webkit-tap-highlight-color: transparent;
+                touch-action: manipulation;
+            }
+            #lfReportActionDock[data-mode="tile"] .downloadDiv button i,
+            #lfReportActionDock[data-mode="tile"] .lf-filter-trigger-btn i {
+                font-size: 18px !important;
+                line-height: 1;
+                margin: 0 !important;
+            }
+            #lfReportActionDock[data-mode="tile"] .downloadDiv button > i + span {
+                display: block !important;
+                max-width: 100%;
+                white-space: normal;
+                text-align: center;
+                overflow-wrap: anywhere;
+            }
+            #lfReportActionDock[data-mode="tile"] .downloadDiv button .lf-lh-caret {
+                display: none !important;
+            }
+            #lfReportActionDock[data-mode="tile"] .downloadDiv button .button-count-badge,
+            #lfReportActionDock[data-mode="tile"] .lf-filter-trigger-btn .lf-filter-badge {
+                position: absolute;
+                top: 3px;
+                right: 3px;
+                min-width: 17px;
+                height: 17px;
+                margin: 0;
+                padding: 0 5px;
+                border-radius: 999px;
+                font-size: 9.5px;
+                line-height: 17px;
+                box-shadow: 0 0 0 2px #ffffff;
+            }
+            #lfReportActionDock[data-mode="tile"] #signOff {
+                background-color: #e0f2fe;
+                color: #075985;
+            }
+            #lfReportActionDock[data-mode="tile"] .lf-filter-trigger-btn {
+                background: #eef2ff !important;
+                color: #3730a3 !important;
+            }
+            #lfReportActionDock[data-mode="tile"] .lf-filter-trigger-btn.is-selective {
+                background: #ecfdf5 !important;
+                color: #047857 !important;
+            }
+            #lfReportActionDock[data-mode="tile"] .lf-filter-trigger-btn .lf-filter-badge {
+                background: #4f46e5;
+                color: #ffffff;
+            }
+            #lfReportActionDock[data-mode="tile"] .downloadDiv button:active:not(:disabled) {
+                transform: scale(0.96);
+                background-color: #f1f5f9;
+            }
+            html[data-theme="dark"] #lfReportActionDock .lf-dock-inner {
+                background: rgba(15, 23, 42, 0.94);
+                border-color: rgba(148, 163, 184, 0.28);
+                box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+            }
+            html[data-theme="dark"] #lfReportActionDock[data-mode="tile"] .downloadDiv button {
+                color: #e2e8f0;
+            }
+            html[data-theme="dark"] #lfReportActionDock[data-mode="tile"] .downloadDiv button .button-count-badge,
+            html[data-theme="dark"] #lfReportActionDock[data-mode="tile"] .lf-filter-trigger-btn .lf-filter-badge {
+                box-shadow: 0 0 0 2px #0f172a;
+            }
+            html[data-theme="dark"] #lfReportActionDock[data-mode="tile"] #signOff {
+                background-color: rgba(14, 165, 233, 0.18);
+                color: #7dd3fc;
+            }
+            html[data-theme="dark"] #lfReportActionDock[data-mode="tile"] .lf-filter-trigger-btn {
+                background: rgba(99, 102, 241, 0.22) !important;
+                color: #c7d2fe !important;
+            }
+            html[data-theme="dark"] #lfReportActionDock[data-mode="tile"] .lf-filter-trigger-btn.is-selective {
+                background: rgba(16, 185, 129, 0.2) !important;
+                color: #6ee7b7 !important;
+            }
+            @media (hover: none) {
+                #lfReportActionDock .lf-dock-inner .downloadDiv button:hover,
+                #lfReportActionDock .lf-dock-inner .lf-filter-trigger-btn:hover {
+                    transform: none;
+                }
+            }
+            @media print {
+                #lfReportActionDock {
+                    display: none !important;
+                }
+                .lf-dock-host.lf-dock-host {
+                    padding-bottom: 0 !important;
+                }
+            }
+        `;
+        document.head.appendChild(style);
+    }
+
+    // padHost: false → only publish --lf-dock-h on the host; the page pads itself.
+    function mountReportActionDock({ dock, inner, column, reserveOn, padHost = true, minTilePx = 70 } = {}) {
+        if (typeof window === "undefined" || !(dock instanceof Element)) return null;
+        if (dock._lfReportDock) {
+            dock._lfReportDock.update();
+            return dock._lfReportDock;
+        }
+        ensureReportDockStyles();
+
+        const row = inner || dock.querySelector(".lf-dock-inner") || dock;
+        const col = column || dock.closest(".spa-page-canvas") || dock.parentElement || document.body;
+        const host = reserveOn === false ? null : (reserveOn || col);
+        let frame = 0;
+        let burstUntil = 0;
+        let bursting = false;
+        let resizeObserver = null;
+        let mutationObserver = null;
+        let intersectionObserver = null;
+
+        const visibleItems = () => Array.from(row.children)
+            .filter((el) => !el.classList.contains("action-feedback-message") && el.getClientRects().length > 0);
+        const px = (value) => parseFloat(value || "0") || 0;
+
+        // Over the content column, whatever the sidebar does.
+        const place = () => {
+            const rect = col.getBoundingClientRect();
+            if (rect.width <= 0) return;
+            dock.style.setProperty("--lf-dock-left", `${Math.round(rect.left)}px`);
+            dock.style.setProperty("--lf-dock-width", `${Math.round(rect.width)}px`);
+            dock.dataset.lfPlaced = "1";
+        };
+
+        // Space below the content so the dock never covers its last lines.
+        const reserve = () => {
+            if (!host) return;
+            if (padHost) host.classList.add("lf-dock-host");
+            host.style.setProperty("--lf-dock-h", `${Math.ceil(dock.getBoundingClientRect().height)}px`);
+        };
+
+        const layout = () => {
+            dock.dataset.mode = "pill";
+            const count = visibleItems().length;
+            // The row is shrink-wrapped and capped at the dock: it overflows
+            // exactly when one line of buttons no longer fits.
+            if (count <= 1 || row.scrollWidth <= row.clientWidth + 0.5) return;
+
+            const dockStyle = getComputedStyle(dock);
+            let usable = dock.clientWidth - px(dockStyle.paddingLeft) - px(dockStyle.paddingRight);
+            if (row !== dock) {
+                const rowStyle = getComputedStyle(row);
+                usable -= px(rowStyle.paddingLeft) + px(rowStyle.paddingRight)
+                    + px(rowStyle.borderLeftWidth) + px(rowStyle.borderRightWidth);
+            }
+            if (usable <= 0) return;
+            let rows = 1;
+            while (rows < count && usable / Math.ceil(count / rows) < minTilePx) rows += 1;
+            dock.style.setProperty("--lf-dock-cols", String(Math.ceil(count / rows)));
+            dock.dataset.mode = "tile";
+        };
+
+        const cleanup = () => {
+            resizeObserver?.disconnect();
+            mutationObserver?.disconnect();
+            intersectionObserver?.disconnect();
+            window.removeEventListener("resize", schedule);
+            document.removeEventListener("transitionrun", onTransition, true);
+            document.removeEventListener("transitionend", onTransition, true);
+            host?.classList.remove("lf-dock-host");
+            host?.style.removeProperty("--lf-dock-h");
+            delete dock._lfReportDock;
+        };
+
+        const update = () => {
+            frame = 0;
+            // The portal shell swaps pages without reloading: stop once gone.
+            if (!dock.isConnected) { cleanup(); return; }
+            place();
+            layout();
+            reserve();
+        };
+
+        function schedule() {
+            if (!frame) frame = requestAnimationFrame(update);
+        }
+
+        // Sidebar open/close animates the column's box: follow it frame by frame.
+        const tick = () => {
+            update();
+            if (performance.now() < burstUntil && dock.isConnected) requestAnimationFrame(tick);
+            else bursting = false;
+        };
+        function onTransition(event) {
+            if (!(event.target instanceof Element) || !event.target.contains(col)) return;
+            burstUntil = performance.now() + 700;
+            if (!bursting) { bursting = true; requestAnimationFrame(tick); }
+        }
+
+        update();
+        window.addEventListener("resize", schedule);
+        document.addEventListener("transitionrun", onTransition, true);
+        document.addEventListener("transitionend", onTransition, true);
+        if (typeof ResizeObserver === "function") {
+            resizeObserver = new ResizeObserver(schedule);
+            resizeObserver.observe(col);
+            resizeObserver.observe(dock);
+            if (row !== dock) resizeObserver.observe(row);
+        }
+        // The portal shell builds a page off screen (left: -200vw) and then
+        // moves it into view without any resize: catch the column arriving.
+        if (typeof IntersectionObserver === "function") {
+            intersectionObserver = new IntersectionObserver(schedule);
+            intersectionObserver.observe(col);
+        }
+        // Buttons appear after sign-off, the tests filter is added later,
+        // count badges change: re-measure on any of these. The dock's own
+        // attributes are written here (variables, mode), so they don't count.
+        mutationObserver = new MutationObserver((records) => {
+            if (records.some((record) => !(record.type === "attributes" && record.target === dock))) schedule();
+        });
+        mutationObserver.observe(row, {
+            subtree: true,
+            childList: true,
+            characterData: true,
+            attributes: true,
+            attributeFilter: ["class", "style", "hidden"],
+        });
+        document.fonts?.ready?.then(schedule).catch(() => {});
+
+        const api = { update: schedule, destroy: cleanup };
+        dock._lfReportDock = api;
+        return api;
+    }
+
+    ensureReportDockStyles();
+
     window.ReportActionHelpers = {
+        mountReportActionDock,
         normalizeCounters,
         normalizeActionHistory,
         setStatus,
@@ -2634,6 +3116,8 @@
         isSelectivePrintActive,
         setActiveSelectiveState,
         resolveHeaderDoctorName,
+        resolveHeaderAgeSex,
+        resolveHeaderLabName,
         resolveHeaderInvestigationsText,
         loadSignatureLayoutEngine,
         applySignatureLayoutToFooterContainer,

@@ -17,6 +17,10 @@ import {
     generateFormat1PagePdf,
     isReportFormat1,
 } from '../utils/pdfFormat1Helpers.js';
+import {
+    generateFormat0PdfBuffer,
+    isReportFormat0,
+} from '../utils/pdfReportFormatHelpers.js';
 import { applySignatureLayoutToFooterHtml } from '../utils/pdfSignatureLayout.js';
 import {
     computeSignatureStageHeightPx,
@@ -369,6 +373,43 @@ const offlinePdfGeneratorController = async (params) => {
             res.setHeader('Content-Disposition', 'attachment; filename="offline_report.pdf"');
             res.setHeader('Content-Length', format5Buffer.length);
             res.end(format5Buffer);
+            return;
+        }
+
+        if (isReportFormat0({ pdfformat, format3, header, htmlContent, cssContent })) {
+            const format0Buffer = await generateFormat0PdfBuffer({
+                htmlContent,
+                cssContent,
+                header,
+                footer,
+                selectedFontSize: selectedFontSize ?? 11.5,
+                selectedFontFamily,
+                RowSpacing: RowSpacing ?? 6,
+                HighLow: HighLow ?? true,
+                HLinred: HLinred ?? true,
+                BoldRow: BoldRow ?? true,
+                showInvest,
+                hideCategories,
+                hideTableHeadings,
+                headermargin,
+                footermarginPx,
+                marginLeftPx,
+                marginRightPx,
+                layerone,
+                signatureLayout: params?.signatureLayout || null,
+                showlab: params?.showlab,
+                showdoctorfirst: params?.showdoctorfirst,
+                showdoctorsecond: params?.showdoctorsecond,
+            }, {
+                launchPdfBrowser,
+                addBackgroundToPdf: effectiveBgUrl ? addBackgroundToPdf : null,
+                backgroundImageUrl: effectiveBgUrl,
+            });
+
+            res.setHeader('Content-Type', 'application/pdf');
+            res.setHeader('Content-Disposition', 'attachment; filename="offline_report.pdf"');
+            res.setHeader('Content-Length', format0Buffer.length);
+            res.end(format0Buffer);
             return;
         }
 

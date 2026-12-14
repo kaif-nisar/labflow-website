@@ -145,14 +145,10 @@
     .deletion, .wrong, .delete-btn { display: none !important; }
 
     /* Action bar */
-    .download-pdf-div {
-        position: fixed; bottom: 0; left: 0; right: 0;
-        display: flex; flex-wrap: wrap; background: #fff;
-        border-top: 1px solid #e5e7eb; padding: 6px 8px;
-        z-index: 120; gap: 6px;
-    }
+    /* Bottom action dock: drawn by mountReportActionDock (reportAction.shared.js). */
     .downloadDiv { position: relative; }
-    .downloadDiv button { padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 6px; background: #f8fafc; font-size: 12px; font-weight: 600; display: flex; align-items: center; gap: 6px; cursor: pointer; }
+    /* Light chips carry their own dark text: inherited text turns light in the portal's dark theme. */
+    .downloadDiv button { padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 6px; background: #f8fafc; color: #1e293b; font-size: 12px; font-weight: 600; display: flex; align-items: center; gap: 6px; cursor: pointer; }
     #loadingOverlay { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,.15); }
     .format-loader { width: 18px; height: 18px; border: 3px solid #fff; border-top: 3px solid #2563eb; border-radius: 50%; animation: spin 1s linear infinite; }
     @keyframes spin { to { transform: rotate(360deg); } }
@@ -209,32 +205,34 @@
 
     <div class="signed-off-div"></div>
 
-    <div class="download-pdf-div">
-        <div class="downloadDiv">
-            <button id="signOff"><i class="fas fa-signature"></i><span>Sign</span></button>
-            <div id="loadingOverlay"><div class="format-loader"></div></div>
-        </div>
-        <div class="downloadDiv">
-            <button id="viewPDF" class="click"><i class="fas fa-file-pdf"></i><span>PDF</span></button>
-            <div id="loadingOverlay"><div class="format-loader"></div></div>
-        </div>
-        <div class="downloadDiv">
-            <button id="downloadPDF" class="click"><i class="fas fa-download"></i><span>Download</span></button>
-            <div id="loadingOverlay"><div class="format-loader"></div></div>
-        </div>
-        <div class="downloadDiv">
-            <button id="sendReport" class="click"><i class="fas fa-paper-plane"></i><span>Email Report</span></button>
-            <div id="loadingOverlay"><div class="format-loader"></div></div>
-        </div>
-        <div class="downloadDiv">
-            <button id="BrowserPrint" class="click"><i class="fas fa-print"></i><span>Browser</span></button>
-            <div id="loadingOverlay"><div class="format-loader"></div></div>
-        </div>
-        <div class="downloadDiv" id="printsettingbutton">
-            <a href="pages/pages/printsetting.html" id="PDFsettinganchr">
-                <button id="PDFsetting" class="click"><i class="fas fa-gear"></i><span>Setting</span></button>
-            </a>
-            <div id="loadingOverlay"><div class="format-loader"></div></div>
+    <div class="download-pdf-div" id="lfReportActionDock" role="toolbar" aria-label="Report actions">
+        <div class="lf-dock-inner">
+            <div class="downloadDiv">
+                <button id="signOff"><i class="fas fa-signature"></i><span>Sign</span></button>
+                <div id="loadingOverlay"><div class="format-loader"></div></div>
+            </div>
+            <div class="downloadDiv">
+                <button id="viewPDF" class="click"><i class="fas fa-file-pdf"></i><span>PDF</span></button>
+                <div id="loadingOverlay"><div class="format-loader"></div></div>
+            </div>
+            <div class="downloadDiv">
+                <button id="downloadPDF" class="click"><i class="fas fa-download"></i><span>Download</span></button>
+                <div id="loadingOverlay"><div class="format-loader"></div></div>
+            </div>
+            <div class="downloadDiv">
+                <button id="sendReport" class="click"><i class="fas fa-paper-plane"></i><span>Email Report</span></button>
+                <div id="loadingOverlay"><div class="format-loader"></div></div>
+            </div>
+            <div class="downloadDiv">
+                <button id="BrowserPrint" class="click"><i class="fas fa-print"></i><span>Browser</span></button>
+                <div id="loadingOverlay"><div class="format-loader"></div></div>
+            </div>
+            <div class="downloadDiv" id="printsettingbutton">
+                <a href="pages/pages/printsetting.html" id="PDFsettinganchr">
+                    <button id="PDFsetting" class="click"><i class="fas fa-gear"></i><span>Setting</span></button>
+                </a>
+                <div id="loadingOverlay"><div class="format-loader"></div></div>
+            </div>
         </div>
     </div>
 

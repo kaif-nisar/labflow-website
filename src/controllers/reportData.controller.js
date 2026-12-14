@@ -9,6 +9,7 @@ import { User } from "../models/user.model.js";
 import { Tenant } from "../models/tenant.model.js";
 import { getDoctorDisplayName } from "../utils/doctorPricing.js";
 import { getReportAccessDenial } from "../utils/reportAccess.js";
+import { resolvePrincipal } from "../utils/franchiseHierarchy.js";
 import {
     isBlankOrDotOnlyValue,
     normalizeCompletionMeta,
@@ -16,6 +17,11 @@ import {
 } from "../utils/reportCompletion.js";
 import { syncBookingStatusFromReport } from "../utils/bookingStatus.js";
 import { buildPaymentDuePayload, checkReportAccess, resolveDueContact } from "../utils/reportPaymentGate.js";
+import {
+    cleanHeaderText,
+    normalizeAgeText,
+    resolveBookingLabName,
+} from "../utils/bookingHeaderMetadata.js";
 import {
     buildReportActionPayload,
     buildReportActionSummary,
@@ -167,21 +173,72 @@ const loadBookingDoctorFallback = async ({ bookingId, tenantId }) => {
     }
 
     return newBooking.findOne(filter)
-        .select("savedDoctorId savedDoctor savedDoctorEmail savedDoctorMeta doctorName patientPhone selectedItems")
+        .select(
+            "savedDoctorId savedDoctor savedDoctorEmail savedDoctorMeta doctorName patientName year gender patientPhone selectedItems labName savedLab savedLabId franchisee subFranchisee subFranchiseeId createdBy createdbyuser"
+        )
         .populate("savedDoctorId", "displayName firstName lastName email")
+        .populate("createdBy", "fullName username role branding.labHeading")
+        .populate("subFranchiseeId", "fullName username name")
+        .populate("savedLabId", "LabName name")
         .lean();
 };
 
-const hydrateReportForResponse = async (reportDoc, { tenantId, pdfFormat, layerOne } = {}) => {
+const hydrateReportForResponse = async (reportDoc, { tenantId, pdfFormat, layerOne, tenant = null } = {}) => {
     if (!reportDoc) {
         return null;
     }
 
     const reportPayload = reportDoc.toObject ? reportDoc.toObject() : { ...reportDoc };
-    const bookingFallback = await loadBookingDoctorFallback({
-        bookingId: reportPayload.bookingId,
-        tenantId,
+    const [bookingFallback, resolvedTenantDoc] = await Promise.all([
+        loadBookingDoctorFallback({
+            bookingId: reportPayload.bookingId,
+            tenantId,
+        }),
+        tenant
+            ? Promise.resolve(tenant)
+            : tenantId
+            ? Tenant.findById(tenantId).select("name branding.labHeading modelType").lean().catch(() => null)
+            : Promise.resolve(null),
+    ]);
+
+    let creatorUser =
+        (bookingFallback?.createdBy && typeof bookingFallback.createdBy === "object" && !bookingFallback.createdBy._bsontype
+            ? bookingFallback.createdBy
+            : null) ||
+        (reportPayload.createdBy && typeof reportPayload.createdBy === "object" && !reportPayload.createdBy._bsontype
+            ? reportPayload.createdBy
+            : null);
+
+    let resolvedLabName = resolveBookingLabName(reportPayload, {
+        booking: bookingFallback,
+        ownerUser: creatorUser,
+        tenant: resolvedTenantDoc,
     });
+
+    if (!creatorUser && reportPayload.createdBy && mongoose.Types.ObjectId.isValid(String(reportPayload.createdBy))) {
+        creatorUser = await User.findById(reportPayload.createdBy)
+            .select("fullName username role branding.labHeading")
+            .lean()
+            .catch(() => null);
+        if (creatorUser) {
+            resolvedLabName = resolveBookingLabName(reportPayload, {
+                booking: bookingFallback,
+                ownerUser: creatorUser,
+                tenant: resolvedTenantDoc,
+            });
+        }
+    }
+
+    const resolvedYear =
+        normalizeAgeText(reportPayload.year) ||
+        normalizeAgeText(reportPayload.age) ||
+        normalizeAgeText(bookingFallback?.year) ||
+        normalizeAgeText(bookingFallback?.age) ||
+        "";
+    const resolvedGender =
+        cleanHeaderText(reportPayload.gender) || cleanHeaderText(bookingFallback?.gender) || "";
+    const resolvedPatientName =
+        cleanHeaderText(reportPayload.patientName) || cleanHeaderText(bookingFallback?.patientName) || "";
 
     const bookingPopulatedDoc = bookingFallback?.savedDoctorId && typeof bookingFallback.savedDoctorId === "object" && !bookingFallback.savedDoctorId._bsontype
         ? bookingFallback.savedDoctorId
@@ -250,6 +307,16 @@ const hydrateReportForResponse = async (reportDoc, { tenantId, pdfFormat, layerO
 
     return {
         ...reportPayload,
+        patientName: resolvedPatientName || reportPayload.patientName || "",
+        year: resolvedYear,
+        gender: resolvedGender || reportPayload.gender || "",
+        labName: resolvedLabName,
+        resolvedLabName,
+        savedLab: cleanHeaderText(reportPayload.savedLab) || cleanHeaderText(bookingFallback?.savedLab) || "",
+        franchisee: cleanHeaderText(reportPayload.franchisee) || cleanHeaderText(bookingFallback?.franchisee) || "",
+        subFranchisee: cleanHeaderText(reportPayload.subFranchisee) || cleanHeaderText(bookingFallback?.subFranchisee) || "",
+        createdbyuser: cleanHeaderText(reportPayload.createdbyuser) || cleanHeaderText(bookingFallback?.createdbyuser) || "",
+        ...(creatorUser ? { createdBy: creatorUser } : {}),
         savedDoctorId: snapshotDoctorId,
         savedDoctor: pickPreferredDoctorName(snapshotDoctorName, reportPayload.savedDoctor, bookingFallback?.savedDoctor, bookingPopulatedDoctorName),
         savedDoctorEmail: doctorEmail,
@@ -341,6 +408,35 @@ const SaveReportController = asyncHandler(async (req, res) => {
     const effectiveReceivedOn = receivedOn || booking?.receivedOn;
     const effectiveReportedOn = reportedOn || booking?.reportedOn;
 
+    const existingBooking = booking?.bookingId
+        ? await newBooking
+              .findOne({ bookingId: booking.bookingId, tenantId })
+              .select("year gender patientName labName savedLab savedLabId franchisee subFranchisee subFranchiseeId createdBy createdbyuser")
+              .populate("createdBy", "fullName username role branding.labHeading")
+              .populate("subFranchiseeId", "fullName username name")
+              .populate("savedLabId", "LabName name")
+              .lean()
+              .catch(() => null)
+        : null;
+
+    const resolvedSaveYear =
+        normalizeAgeText(booking?.year) ||
+        normalizeAgeText(booking?.age) ||
+        normalizeAgeText(existingBooking?.year) ||
+        "";
+    const resolvedSaveLabName = resolveBookingLabName(booking, {
+        booking: existingBooking,
+        ownerUser: existingBooking?.createdBy,
+        tenant: req.user?.tenantId,
+    });
+
+    const sanitizedBookingFields = { ...booking };
+    if (resolvedSaveYear) sanitizedBookingFields.year = resolvedSaveYear;
+    if (resolvedSaveLabName) sanitizedBookingFields.labName = cleanHeaderText(booking?.labName) || resolvedSaveLabName;
+    if (!cleanHeaderText(sanitizedBookingFields.createdbyuser) && cleanHeaderText(existingBooking?.createdbyuser)) {
+        sanitizedBookingFields.createdbyuser = existingBooking.createdbyuser;
+    }
+
     const savedREport = await reports.findOneAndUpdate(
         {
             bookingId: booking.bookingId,
@@ -348,7 +444,7 @@ const SaveReportController = asyncHandler(async (req, res) => {
         },
         {
             reg_id,
-            ...booking,
+            ...sanitizedBookingFields,
             registeredOn: effectiveRegisteredOn,
             collectedOn: effectiveCollectedOn,
             receivedOn: effectiveReceivedOn,
@@ -461,16 +557,26 @@ const editReportsignofffieldController = asyncHandler(async (req, res) => {
     const { value1, signoff } = req.body;
 
     if (!value1) {
-        throw new ApiError(500, "value1 is not recieved for edit report sign off field");
+        throw new ApiError(400, "value1 is not recieved for edit report sign off field");
+    }
+
+    // Sign-off releases the report to the collection centres, so only the lab
+    // (admin or its staff) may change it, and only on its own reports.
+    if (!resolvePrincipal(req.user).isLabSide) {
+        throw new ApiError(403, "Only the lab can sign off a report.");
+    }
+    const tenantId = req.user?.tenantId?._id || req.user?.tenantId;
+    if (!tenantId) {
+        throw new ApiError(403, "Lab account not found for this user.");
     }
 
     const filter = mongoose.Types.ObjectId.isValid(String(value1))
-        ? { _id: value1 }
-        : { bookingId: value1 };
+        ? { _id: value1, tenantId }
+        : { bookingId: value1, tenantId };
 
     const savedREport = await reports.findOneAndUpdate(
         filter,
-        { signOff: signoff },
+        { signOff: signoff === true || signoff === "true" },
         { returnDocument: "after" }
     );
 

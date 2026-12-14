@@ -2030,6 +2030,14 @@ async function loadfunction() {
 
     const urlParams = new URLSearchParams(window.location.search);
     const urlBookingValue = (urlParams.get("value1") || "").trim();
+    const cleanHeaderMetaText = (value) => {
+        if (value === null || value === undefined || typeof value === "object") return "";
+        const text = String(value).replace(/\s+/g, " ").trim();
+        if (!text || /^(?:undefined|null|none|n\/a|na|-+|--\s*(?:no\s+lab\s+selected|select\s+lab|select\s+franchisee)\s*--)$/i.test(text)) {
+            return "";
+        }
+        return text;
+    };
     let booking = null;
     try {
         booking = JSON.parse(localStorage.getItem("booking") || "null")
@@ -2038,25 +2046,56 @@ async function loadfunction() {
         booking = null;
     }
 
-    if (urlBookingValue && (!booking || String(booking.bookingId || "") !== urlBookingValue)) {
+    let storedRegId = "";
+    try {
+        const rawReg = localStorage.getItem("regId") || sessionStorage.getItem("regId") || "";
+        storedRegId = cleanHeaderMetaText(rawReg.replace(/^"+|"+$/g, ""));
+    } catch {
+        storedRegId = "";
+    }
+
+    const effectiveBookingLookupKey = urlBookingValue || String(booking?.bookingId || booking?._id || "").trim() || storedRegId;
+    const needsFreshBookingLookup = Boolean(
+        effectiveBookingLookupKey && (
+            !booking ||
+            (urlBookingValue && String(booking.bookingId || "") !== urlBookingValue && String(booking._id || "") !== urlBookingValue) ||
+            !cleanHeaderMetaText(booking?.year) && !cleanHeaderMetaText(booking?.age) ||
+            (!cleanHeaderMetaText(booking?.labName) && !cleanHeaderMetaText(booking?.savedLab) && !cleanHeaderMetaText(booking?.subFranchisee) && !cleanHeaderMetaText(booking?.franchisee) && typeof booking?.createdBy !== "object")
+        )
+    );
+
+    if (needsFreshBookingLookup) {
         try {
             const bRes = await fetch(`${BASE_URL}/api/v1/user/getbooking`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 credentials: "include",
-                body: JSON.stringify({ value1: urlBookingValue }),
+                body: JSON.stringify({ value1: effectiveBookingLookupKey }),
             });
             if (bRes.ok) {
-                const fetchedBooking = await bRes.json();
+                const rawBookingPayload = await bRes.json();
+                const fetchedBooking = (rawBookingPayload?.data && typeof rawBookingPayload.data === "object")
+                    ? rawBookingPayload.data
+                    : rawBookingPayload;
                 if (fetchedBooking && (fetchedBooking.bookingId || fetchedBooking._id)) {
-                    booking = fetchedBooking;
+                    const existing = (booking && (!urlBookingValue || String(booking.bookingId || "") === String(fetchedBooking.bookingId || "")))
+                        ? booking
+                        : {};
+                    booking = {
+                        ...existing,
+                        ...fetchedBooking,
+                        year: cleanHeaderMetaText(fetchedBooking.year) || cleanHeaderMetaText(fetchedBooking.age) || cleanHeaderMetaText(existing.year) || cleanHeaderMetaText(existing.age),
+                        labName: cleanHeaderMetaText(fetchedBooking.labName) || cleanHeaderMetaText(fetchedBooking.resolvedLabName) || cleanHeaderMetaText(existing.labName),
+                        createdBy: fetchedBooking.createdBy || existing.createdBy,
+                    };
                     try {
                         localStorage.setItem("booking", JSON.stringify(booking));
+                        sessionStorage.setItem("booking", JSON.stringify(booking));
                     } catch { /* ignore */ }
                 }
             }
         } catch (err) {
-            console.warn("[LabReport] Fallback getbooking lookup failed:", err?.message || err);
+            console.warn("[LabReport] Booking lookup failed:", err?.message || err);
         }
     }
 
@@ -2067,7 +2106,7 @@ async function loadfunction() {
     // after the booking object is re-serialised for a save).
     const bookingDbId = booking?._id || "";
     // for getting individual parameter lower and upper value
-    const patient = { age: booking.year, gender: booking.gender };
+    const patient = { age: booking.year || booking.age || "", gender: booking.gender || "" };
     // ✅ Restore "Print Categories from new Page" checkbox from saved booking data
     // booking.categorizedPDF is set by the server (SaveReportController saves it, 
     // NewBooking.controller.js restores it via getbooking API)
@@ -6847,6 +6886,41 @@ async function loadfunction() {
         reportedOnManuallyEdited = false;
     }
 
+    function resolveLabReportDisplayLabName(b = {}) {
+        const formatOwner = (u) => {
+            if (!u || typeof u !== "object") return "";
+            const heading = cleanHeaderMetaText(u.branding?.labHeading);
+            if (heading) return heading;
+            const role = cleanHeaderMetaText(u.role).toLowerCase();
+            if (role && role !== "admin" && role !== "staff") {
+                const rawName = cleanHeaderMetaText(u.fullName || u.name || u.username);
+                if (!rawName) return "";
+                return /[A-Z]/.test(rawName)
+                    ? rawName
+                    : rawName.split(" ").map((w) => (w ? w[0].toUpperCase() + w.slice(1) : "")).join(" ");
+            }
+            return "";
+        };
+        const rawFallback = (val) => {
+            const c = cleanHeaderMetaText(val);
+            if (!c) return "";
+            return /[A-Z]/.test(c) ? c : c.split(" ").map((w) => (w ? w[0].toUpperCase() + w.slice(1) : "")).join(" ");
+        };
+        const candidates = [
+            cleanHeaderMetaText(b.labName),
+            cleanHeaderMetaText(b.resolvedLabName),
+            cleanHeaderMetaText(b.savedLab),
+            cleanHeaderMetaText(b.subFranchisee),
+            cleanHeaderMetaText(b.franchisee),
+            formatOwner(b.createdBy),
+            rawFallback(b.createdbyuser),
+            cleanHeaderMetaText(user?.tenantId?.branding?.labHeading || user?.tenantId?.name),
+            cleanHeaderMetaText(user?.labName),
+            rawFallback(user?.fullName),
+        ];
+        return candidates.find(Boolean) || "";
+    }
+
     // for populating patient information
     function populateHea() {
 
@@ -6856,9 +6930,18 @@ async function loadfunction() {
             return text && !/^(undefined|null)$/i.test(text) ? text : "—";
         };
         const investigations = Array.isArray(uniquetestArray2) ? uniquetestArray2.join(", ") : String(uniquetestArray2 || "");
-        const ageText = show(booking.year);
+        const rawAge = cleanHeaderMetaText(booking.year) || cleanHeaderMetaText(booking.age);
+        const formattedAge = rawAge && !/[a-zA-Z]/.test(rawAge) ? `${rawAge} Years` : rawAge;
+        const ageText = show(formattedAge);
         const genderText = show(booking.gender);
         const bookingIdText = show(booking.bookingId);
+        const resolvedLabName = resolveLabReportDisplayLabName(booking);
+        if (resolvedLabName && !cleanHeaderMetaText(booking.labName)) {
+            booking.labName = resolvedLabName;
+        }
+        if (rawAge && !cleanHeaderMetaText(booking.year)) {
+            booking.year = rawAge;
+        }
 
         const patientdetails = document.createElement("div");
         patientdetails.className = "lr-pt";
@@ -6870,8 +6953,8 @@ async function loadfunction() {
                 </div>
                 <dl class="lr-pt__meta">
                     <dt>Age / Sex</dt><dd class="lr-pt__agesex">${esc(ageText)}<span class="lr-pt__sep">/</span>${esc(genderText)}</dd>
-                    <dt>Referred by</dt><dd title="${esc(show(booking.doctorName))}">${esc(show(booking.doctorName))}</dd>
-                    <dt>Lab</dt><dd title="${esc(show(booking.labName))}">${esc(show(booking.labName))}</dd>
+                    <dt>Referred by</dt><dd title="${esc(show(booking.doctorName || booking.savedDoctor))}">${esc(show(booking.doctorName || booking.savedDoctor))}</dd>
+                    <dt>Lab</dt><dd class="lr-pt__lab" title="${esc(show(resolvedLabName))}">${esc(show(resolvedLabName))}</dd>
                     <dt>Investigations</dt><dd class="lr-pt__inv" title="${esc(investigations)}">${esc(investigations || "—")}</dd>
                 </dl>
             </div>

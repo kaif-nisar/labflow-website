@@ -253,7 +253,7 @@ function lfBookedBy(booking) {
                 })
             });
 
-            if (!response.ok) throw new Error('PDF generation failed');
+            if (!response.ok) { const failure = await response.json().catch(() => null); throw Object.assign(new Error('PDF generation failed'), { serverMessage: failure?.message }); }
 
             const pdfBlob = await response.blob();
             const pdfUrl = URL.createObjectURL(pdfBlob);
@@ -267,7 +267,7 @@ function lfBookedBy(booking) {
             URL.revokeObjectURL(pdfUrl);
         } catch (error) {
             console.error('Error generating PDF:', error);
-            alert('Failed to generate PDF. Please try again.');
+            alert(error?.serverMessage || 'Failed to generate PDF. Please try again.');
         } finally {
             loader.style.display = 'none';
         }
@@ -411,7 +411,7 @@ function lfBookedBy(booking) {
                 })
             });
 
-            if (!response.ok) throw new Error('PDF merge failed');
+            if (!response.ok) { const failure = await response.json().catch(() => null); throw Object.assign(new Error('PDF merge failed'), { serverMessage: failure?.message }); }
 
             const pdfBlob = await response.blob();
             const pdfUrl = URL.createObjectURL(pdfBlob);
@@ -426,7 +426,7 @@ function lfBookedBy(booking) {
 
         } catch (error) {
             console.error('Error merging PDFs:', error);
-            alert('Failed to merge PDFs. Please try again.');
+            alert(error?.serverMessage || 'Failed to merge PDFs. Please try again.');
         } finally {
             loader.style.display = 'none';
         }

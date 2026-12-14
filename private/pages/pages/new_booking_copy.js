@@ -657,6 +657,29 @@ async function bookingload() {
 
         submitButton.addEventListener('click', async function () {
 
+            // Patient name, age and at least one test, panel or package are
+            // required. The server enforces the same rule, so it still holds if
+            // an open tab has an older copy of the helpers without this check.
+            const patientNameInput = document.getElementById('patient-name');
+            const ageInput = document.getElementById('ageValue');
+            const requiredError = bookingHelpers.validateBookingRequiredFields?.(
+                {
+                    patientName: patientNameInput?.value,
+                    ageValue: ageInput?.value,
+                    selectedCount: document.querySelectorAll('#test-selected .realSelectedTests').length,
+                },
+                {
+                    patientName: patientNameInput,
+                    ageValue: ageInput,
+                    testSearch: document.getElementById('selectTestDivforSearch'),
+                }
+            );
+            if (requiredError) {
+                alert(requiredError.message);
+                requiredError.field?.focus?.();
+                return;
+            }
+
             const tablerows = document.querySelectorAll(".details-section table tbody tr")
             const array = [];
 
@@ -747,7 +770,7 @@ async function bookingload() {
                 // Get the selected test/package IDs
                 const selectedTestIds = []; // Initialize an array to store selected test IDs
                 if (selectedTestsDropdown) {
-                    const allselectedoptions = selectedTestsDropdown.querySelectorAll('div');
+                    const allselectedoptions = selectedTestsDropdown.querySelectorAll('.realSelectedTests');
                     Array.from(allselectedoptions).forEach(option => {
                         const testId = option.getAttribute('data-id');
                         if (testId) {

@@ -11,6 +11,7 @@ import { User } from "../models/user.model.js";
 import { sampleSchema } from "../models/sampletype.model.js";
 import { unitdb } from "../models/category.model.js";
 import { getNextBookingCodeForScope } from "../utils/bookingCode.js";
+import { getPatientAgeError } from "../utils/bookingHeaderMetadata.js";
 import { Formula } from "../models/formula.model.js";
 import {
   evaluateFormulaExpression,
@@ -1711,7 +1712,7 @@ export async function executeCreateBooking({ bookingData, tenantId, userId, role
   const {
     patientName,
     gender = "Male",
-    year = "30",
+    year,
     patientPhone = "",
     doctorName = "Self",
     items = []
@@ -1721,8 +1722,19 @@ export async function executeCreateBooking({ bookingData, tenantId, userId, role
     throw new Error("Patient Name is required");
   }
 
+  // Never guess the age: a booking without one must be refused, as on the
+  // booking pages.
+  const rawYear = String(year ?? "").trim();
+  const patientAgeError = getPatientAgeError(rawYear);
+  if (patientAgeError) {
+    throw new Error(patientAgeError);
+  }
+
+  if (!Array.isArray(items) || !items.some((item) => String(item?.name || item?.itemName || "").trim())) {
+    throw new Error("At least one test, panel or package is required");
+  }
+
   const cleanPatientName = patientName.trim();
-  const rawYear = String(year || "30").trim();
   const cleanYear = rawYear.includes(" ") ? rawYear : `${rawYear} Years`;
   const cleanPhone = String(patientPhone || "").trim();
 

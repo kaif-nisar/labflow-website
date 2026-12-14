@@ -296,6 +296,7 @@ CRITICAL RULE: You MUST ALWAYS specify "packageName" matching the current packag
 }
 
 7. CREATE_BOOKING:
+CRITICAL RULE: "patientName", "year" (the patient's age, e.g. "32" or "6 Months") and at least one entry in "items" are REQUIRED. If the user has not given any of them, ask for it (type "NONE") instead of proposing the booking. NEVER guess or default the age.
 {
   "patientName": "Rahul Sharma",
   "gender": "Male",

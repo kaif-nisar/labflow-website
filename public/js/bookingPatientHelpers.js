@@ -382,6 +382,39 @@
         return null;
     }
 
+    // The same rule is enforced by the server (getPatientAgeError in
+    // src/utils/bookingHeaderMetadata.js): keep the two in step.
+    function getPatientAgeError(rawAgeValue) {
+        const text = String(rawAgeValue ?? '').trim();
+        const match = text.match(/^\d+(?:\.\d+)?/);
+        if (!match) {
+            return 'Patient age is required.';
+        }
+        if (!(Number(match[0]) > 0)) {
+            return 'Patient age must be greater than 0. For a newborn, enter the age in days.';
+        }
+        return '';
+    }
+
+    // Every booking needs a patient name, an age and at least one test, panel
+    // or package. Leave selectedCount undefined on pages that do not select tests.
+    function validateBookingRequiredFields(values = {}, refs = {}) {
+        if (!String(values.patientName || '').trim()) {
+            return { message: 'Patient name is required.', field: refs.patientName || null };
+        }
+
+        const ageError = getPatientAgeError(values.ageValue);
+        if (ageError) {
+            return { message: ageError, field: refs.ageValue || null };
+        }
+
+        if (values.selectedCount !== undefined && !(Number(values.selectedCount) > 0)) {
+            return { message: 'Select at least one test, panel or package.', field: refs.testSearch || null };
+        }
+
+        return null;
+    }
+
     function updateGenderIconState(genderValue, iconEl) {
         if (!iconEl) return;
         const normalized = normalizePatientGenderValue(genderValue, 'Other');
@@ -564,6 +597,8 @@
         combinePatientTitleAndName,
         splitPatientTitleAndName,
         validateDoctorFormPayload,
+        getPatientAgeError,
+        validateBookingRequiredFields,
         updateGenderIconState,
         bindPatientTitleGenderSync,
     });

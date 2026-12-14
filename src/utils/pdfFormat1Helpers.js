@@ -131,7 +131,7 @@ export const isReportFormat1 = ({
     return false;
   }
   const combined = `${header || ""}\n${htmlContent || ""}\n${cssContent || ""}`;
-  if (/oh5-|sec-tbl|sec-hdr|format1-right3/i.test(combined)) {
+  if (/oh5-|sec-tbl|sec-hdr|format1-right3|rf0-header-card|rf0-doc|rf0-sheet|rf0-section/i.test(combined)) {
     return false;
   }
   return /rf1-header-card|container-format1|format1left2|format1-right2/i.test(combined);
@@ -228,11 +228,18 @@ export const normalizeFormat1HeaderMarkup = (rawHeader = "") => {
     $rightCover.remove();
   }
 
-  // Ensure Patient Name carries `.rf1-patient-name` styling class
+  // Ensure Patient Name carries `.rf1-patient-name` and Lab Name never gets hidden by `.forhide`
   const $patientValue = $(".format1left2 .format1-infor-div").first().find(".value").first();
   if ($patientValue.length) {
     $patientValue.addClass("rf1-patient-name");
   }
+  $(".format1-infor-div").each((_, rowEl) => {
+    const $row = $(rowEl);
+    const labelText = $row.find(".format1-tags").first().text().replace(/\s+/g, " ").trim().toLowerCase();
+    if (labelText.startsWith("lab name")) {
+      $row.removeClass("forhide").addClass("rf1-lab-row");
+    }
+  });
 
   // Ensure `#investDiv` is the last row of the patient-details column `.format1left2`
   // (older saved headers kept it under the timestamps in `.format1-right2`) and clear any
@@ -378,16 +385,16 @@ export const buildFormat1PdfHeaderTemplate = async ({
     ".report-details-innerDiv2 { width: 100% !important; display: flex !important; align-items: stretch !important; justify-content: space-between !important; border: 1px solid #cbd5e1 !important; border-top: 2.5px solid #1e3a5f !important; border-radius: 4px !important; background: #f8fafc !important; overflow: hidden !important; }",
     // Patient details = label/value grid: label column sized to the longest label ("Investigations:")
     // in the chosen font, fixed 10px gap, every value starting on one line.
-    ".format1left2 { flex: 1.05 1 0 !important; min-width: 0 !important; width: auto !important; padding: 5px 12px !important; display: grid !important; grid-template-columns: max-content minmax(0, 1fr) !important; column-gap: 10px !important; row-gap: 1.5px !important; align-items: baseline !important; align-content: center !important; }",
+    ".format1left2 { flex: 1 1 0 !important; min-width: 0 !important; width: auto !important; padding: 5px 12px !important; display: grid !important; grid-template-columns: max-content minmax(0, 1fr) !important; column-gap: 10px !important; row-gap: 1.5px !important; align-items: baseline !important; align-content: center !important; }",
     ".format1left2 > .format1-infor-div, .format1left2 > .rf1-header-invest { display: contents !important; }",
-    ".format1-infor-div { display: flex !important; align-items: flex-start !important; gap: 6px !important; padding: 0 !important; margin: 0 !important; max-width: 100% !important; width: 100% !important; }",
-    ".fixedheightdiv { max-width: 100% !important; width: 100% !important; }",
+    ".format1-infor-div { display: flex !important; align-items: flex-start !important; gap: 6px !important; padding: 0 !important; margin: 0 !important; max-width: 100% !important; width: 100% !important; height: auto !important; min-height: 0 !important; }",
+    ".fixedheightdiv { max-width: 100% !important; width: 100% !important; height: auto !important; min-height: 0 !important; }",
     ".format1-tags { width: 80px !important; min-width: 80px !important; flex-shrink: 0 !important; font-weight: 600 !important; color: #475569 !important; white-space: nowrap !important; }",
-    ".format1-infor-div .value { flex: 1 1 auto !important; min-width: 0 !important; color: #0f172a !important; font-weight: 500 !important; word-break: break-word !important; overflow-wrap: anywhere !important; }",
+    ".format1-infor-div .value { flex: 1 1 auto !important; min-width: 0 !important; color: #0f172a !important; font-weight: 500 !important; word-break: normal !important; overflow-wrap: break-word !important; }",
     ".rf1-patient-name { font-weight: 700 !important; color: #0f172a !important; text-transform: uppercase; }",
     // Patient name is the anchor of the header: a touch larger, heavier and deep navy
     ".report-details-innerDiv2 .format1left2 .rf1-patient-name { font-size: 11px !important; font-weight: 800 !important; color: #0b1f3a !important; letter-spacing: 0.02em !important; }",
-    ".format1-right2 { position: static !important; transform: none !important; left: auto !important; top: auto !important; height: auto !important; flex: 1.08 0 282px !important; width: auto !important; border-left: 1px solid #cbd5e1 !important; padding: 5px 12px !important; display: grid !important; grid-template-columns: max-content minmax(0, 1fr) !important; column-gap: 10px !important; row-gap: 1.5px !important; align-items: baseline !important; align-content: center !important; background: #ffffff !important; }",
+    ".format1-right2 { position: static !important; transform: none !important; left: auto !important; top: auto !important; height: auto !important; flex: 0 0 242px !important; width: 242px !important; border-left: 1px solid #cbd5e1 !important; padding: 5px 12px !important; display: grid !important; grid-template-columns: max-content minmax(0, 1fr) !important; column-gap: 10px !important; row-gap: 1.5px !important; align-items: baseline !important; align-content: center !important; background: #ffffff !important; }",
     // Timestamp rows share one label column (fixed 10px gap in any font); anything else spans the card.
     ".format1-right2 > .format1-registered-div2 { display: contents !important; }",
     ".format1-right2 > :not(.format1-registered-div2) { grid-column: 1 / -1 !important; }",

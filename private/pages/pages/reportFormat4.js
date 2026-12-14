@@ -107,6 +107,11 @@
 
     try {
         await ensureReportActionHelpersLoaded();
+        // Bottom action dock: on screen at every width, over the content column.
+        window.ReportActionHelpers?.mountReportActionDock?.({
+            dock: document.querySelector('.download-pdf-div'),
+            reserveOn: pageRootEl,
+        });
         // ── 1. URL params ──
         const urlParams = new URLSearchParams(window.location.search);
         let value1 = urlParams.get('value1');
@@ -876,16 +881,18 @@
             };
 
             const persist = async signoff => {
+                // Saved header/footer must already show the new sign-off state.
+                syncUI(signoff);
                 const upd = await collectPdfPayload({ bookingId: report.bookingId, isdocumented: report.isdocumented });
                 try {
                     const d = doctorsSignCache || await fetch(`${BASE_URL}/api/v1/user/getDoctorsSign`).then(r => r.json());
                     doctorsSignCache = d;
                     if (signoff) Object.assign(upd, { showlab: d.showlabinchargesign, showdoctorfirst: d.showfirstdoctorsign, showdoctorsecond: d.showseconddoctorsign, fileInputLab: d.labinchargesign, fileInputDoctorleft: d.firstdoctorsign, fileInputDoctorright: d.seconddoctorsign, fileInputLabtext: d.labinchargeinfo, fileInputDoctorlefttext: d.firstdoctorsigninfo, fileInputDoctorrighttext: d.seconddoctorsigninfo });
                 } catch (e) { console.log(e.message); }
-                await Promise.all([
-                    fetch(`/api/v1/user/editReportsignofffield`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ value1, signoff }) }),
-                    fetch(`/api/v1/user/adding-pdf-data`,        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(upd) })
-                ]);
+                const saved = await fetch(`/api/v1/user/adding-pdf-data`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(upd) });
+                if (!saved.ok) throw new Error('Report copy could not be saved');
+                const signed = await fetch(`/api/v1/user/editReportsignofffield`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ value1, signoff }) });
+                if (!signed.ok) throw new Error('Sign off could not be saved');
                 isSignedOff = signoff; report.signOff = signoff;
                 await updateBooking(report.bookingId);
                 setTimeout(() => prewarmPdfInBackground(), 0);

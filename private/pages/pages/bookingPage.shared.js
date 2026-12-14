@@ -2401,12 +2401,14 @@
         }
 
         function buildPatientAgeText() {
-            const ageValue = String(refs.ageValue?.value || '').trim();
+            const ageInput = document.getElementById('ageValue') || refs.ageValue;
+            const unitInput = document.getElementById('ageUnit') || refs.ageUnit;
+            const ageValue = String(ageInput?.value ?? '').trim();
             if (!ageValue) {
                 return '';
             }
 
-            return `${ageValue} ${refs.ageUnit?.value || 'years'}`.trim();
+            return `${ageValue} ${unitInput?.value || 'years'}`.trim();
         }
 
         function getFormCommonFields() {
@@ -2486,18 +2488,30 @@
                 formData.append('file', refs.fileInput.files[0]);
             }
         }
+        // Patient name, age and at least one test, panel or package are required.
+        // The server enforces the same rule, so it still holds if an open tab
+        // has an older copy of the helpers without this check.
+        function getRequiredFieldsError(selectedCount) {
+            const ageInput = document.getElementById('ageValue') || refs.ageValue;
+            return bookingHelpers.validateBookingRequiredFields?.(
+                { patientName: refs.patientName?.value, ageValue: ageInput?.value, selectedCount },
+                { patientName: refs.patientName, ageValue: ageInput, testSearch: refs.availableSearch }
+            ) || null;
+        }
+
+        function reportRequiredFieldsError(selectedCount) {
+            const requiredError = getRequiredFieldsError(selectedCount);
+            if (!requiredError) return false;
+            showMessage(requiredError.message, 'error');
+            requiredError.field?.focus?.();
+            return true;
+        }
+
         async function submitNewBooking(submitOpts = {}) {
             const shouldPrint = Boolean(submitOpts?.printAfterSave || state.autoPromptAfterBooking);
             hideMessage();
 
-            if (!refs.patientName?.value.trim()) {
-                showMessage('Patient name required hai.', 'error');
-                refs.patientName?.focus();
-                return;
-            }
-
-            if (state.newSelectedItems.size === 0) {
-                showMessage('At least ek test, panel ya package select kariye.', 'error');
+            if (reportRequiredFieldsError(state.newSelectedItems.size)) {
                 return;
             }
 
@@ -2560,14 +2574,7 @@
             const shouldPrint = Boolean(submitOpts?.printAfterSave);
             hideMessage();
 
-            if (!refs.patientName?.value.trim()) {
-                showMessage('Patient name required hai.', 'error');
-                refs.patientName?.focus();
-                return;
-            }
-
-            if (getCurrentSelectionSize() === 0) {
-                showMessage('Kam se kam ek test, panel ya package select kariye.', 'error');
+            if (reportRequiredFieldsError(getCurrentSelectionSize())) {
                 return;
             }
 

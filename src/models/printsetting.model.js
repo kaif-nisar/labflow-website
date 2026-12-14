@@ -141,6 +141,10 @@ const customizationSchema = new mongoose.Schema({
         type: Date,
         default: Date.now,
     },
+    pdfformat: {
+        type: String,
+        default: ""
+    },
     isdocumented: {
         type: Boolean,
         default: false

@@ -26,6 +26,10 @@ import {
     isReportFormat1,
 } from '../utils/pdfFormat1Helpers.js';
 import {
+    generateFormat0PdfBuffer,
+    isReportFormat0,
+} from '../utils/pdfReportFormatHelpers.js';
+import {
     applySignatureLayoutToFooterHtml,
     resolveEffectiveSignatureLayout,
 } from '../utils/pdfSignatureLayout.js';
@@ -38,6 +42,15 @@ import mongoose from 'mongoose';
 import { reports } from '../models/reportData.model.js';
 import { buildPaymentDuePayload, checkReportAccess } from '../utils/reportPaymentGate.js';
 import { getReportAccessDenial } from '../utils/reportAccess.js';
+import { resolvePrincipal } from '../utils/franchiseHierarchy.js';
+import {
+    applySignOffToPdfValues,
+    buildNotSignedOffPayload,
+    isEffectivelySignedOff,
+    loadReportForSignOff,
+    requestOrigin,
+    resolveTenantModelType,
+} from '../utils/reportSignOff.js';
 
 /**
  * Payment gate for the public PDF route. The tenant and booking always come
@@ -599,6 +612,41 @@ const pdfgeneratorcontroller2 = async ({ pdfformat, layerone, showInvest, showIn
                     launchPdfBrowser,
                     addBackgroundToPdf,
                 });
+            } else if (isReportFormat0({
+                pdfformat,
+                format3,
+                header,
+                htmlContent,
+                cssContent,
+            })) {
+                finalpdfbufferwithmargin = await generateFormat0PdfBuffer({
+                    htmlContent,
+                    cssContent,
+                    header,
+                    footer,
+                    selectedFontSize,
+                    selectedFontFamily,
+                    RowSpacing,
+                    HighLow,
+                    HLinred,
+                    BoldRow,
+                    hideCategories,
+                    hideTableHeadings,
+                    headermargin,
+                    footermarginPx,
+                    marginLeftPx,
+                    marginRightPx,
+                    showInvest,
+                    layerone,
+                    signatureLayout,
+                    showlab,
+                    showdoctorfirst,
+                    showdoctorsecond,
+                }, {
+                    launchPdfBrowser,
+                    addBackgroundToPdf,
+                    backgroundImageUrl,
+                });
             } else {
                 browser = await launchPdfBrowser();
                 const page = await browser.newPage();
@@ -723,6 +771,7 @@ const pdfgeneratorcontroller2 = async ({ pdfformat, layerone, showInvest, showIn
             if (!shouldSkipCustomizationSave) {
                 // Dynamically build the update object
                 const updateData = {
+                    pdfformat: pdfformat || "",
                     showInvest: showInvest,
                     showInvestExplicit: Boolean(explicitPrintSettingsSave || showInvestExplicit),
                     BoldRow: BoldRow,
@@ -823,6 +872,26 @@ const getpdfcontroller = async (req, res) => {
 
     const requestedFormat = String(req.body.pdfformat || req.body.pdfFormat || "").trim();
     const tid = req.user.tenantId._id;
+    const tenantModelType = String(req.user.tenantId?.modelType || "");
+    // The lab prints any report. A franchise only downloads: it never changes
+    // the lab's print settings, and it gets a report only once it is signed off.
+    const isLabSide = resolvePrincipal(req.user).isLabSide;
+    let signOffReport = null;
+    try {
+        signOffReport = await loadReportForSignOff(effectiveReportId, tid)
+            || (bookingId ? await loadReportForSignOff(bookingId, tid) : null);
+    } catch (error) {
+        console.error('Report sign-off lookup failed:', error?.message || error);
+        return res.status(500).json({ message: 'Could not check the report. Please try again.' });
+    }
+    if (!isLabSide) {
+        if (!signOffReport) {
+            return res.status(404).json({ message: 'Report not found.' });
+        }
+        if (!isEffectivelySignedOff(signOffReport, tenantModelType)) {
+            return res.status(403).json(buildNotSignedOffPayload([signOffReport]));
+        }
+    }
     let userId;
     if (req.user.role === 'staff') {
         userId = req.user.parentUser
@@ -833,8 +902,8 @@ const getpdfcontroller = async (req, res) => {
     const assignedFormat = req.user.role === "admin"
         ? req.user.pdfFormat
         : (req.user.createdBy?.pdfFormat || req.user.tenantId?.adminDetails?.userId?.pdfFormat || req.user.pdfFormat);
-    const pdfformat = requestedFormat === "reportFormat5"
-        ? "reportFormat5"
+    const pdfformat = (requestedFormat === "reportFormat5" || requestedFormat === "reportFormat")
+        ? requestedFormat
         : (assignedFormat || requestedFormat || "reportFormat1");
 
     try {
@@ -850,7 +919,7 @@ const getpdfcontroller = async (req, res) => {
             req.body.skipCustomizationSave || req.body.isSelectivePrint
         );
         const shouldPersistDefaultSettings =
-            !isSelectivePrintRequest && (pdfformat !== "reportFormat5" || explicitPrintSettingsSave);
+            isLabSide && !isSelectivePrintRequest && (pdfformat !== "reportFormat5" || explicitPrintSettingsSave);
 
         const defaultSettingDoc = shouldPersistDefaultSettings
             ? await saveOrUpdatePdfSetting({
@@ -912,14 +981,14 @@ const getpdfcontroller = async (req, res) => {
             fileInputDoctorlefttext: fileInputDoctorlefttext || gettingcustomization?.fileInputDoctorlefttext || "",
             fileInputDoctorrighttext: fileInputDoctorrighttext || gettingcustomization?.fileInputDoctorrighttext || "",
             explicitPrintSettingsSave,
-            skipCustomizationSave: isSelectivePrintRequest,
+            skipCustomizationSave: isSelectivePrintRequest || !isLabSide,
             isSelectivePrint: isSelectivePrintRequest,
             res
         };
 
         if (req.user.tenantId.modelType === "1layer") {
             mergedValues.layerone = true;
-            if (!["reportFormat1", "reportFormat5"].includes(pdfformat)) {
+            if (!["reportFormat", "reportFormat1", "reportFormat5"].includes(pdfformat)) {
                 mergedValues.showInvest = false;
             } else if (!mergedValues.showInvestExplicit && req.body.showInvest === undefined) {
                 mergedValues.showInvest = true;
@@ -933,6 +1002,13 @@ const getpdfcontroller = async (req, res) => {
                 tid,
                 mergedValues.backgroundImageUrl
             );
+
+        // QR code follows the report's real sign-off state, not the saved HTML.
+        await applySignOffToPdfValues(mergedValues, {
+            reportDoc: signOffReport,
+            modelType: tenantModelType,
+            origin: requestOrigin(req),
+        });
 
         // Generate the PDF with merged values
         await pdfgeneratorcontroller2(mergedValues);
@@ -1073,6 +1149,28 @@ const mergePdfsController = async (req, res) => {
         }
     }
 
+    const tenantModelType = String(req.user.tenantId?.modelType || "");
+    const origin = requestOrigin(req);
+    const signOffReports = new Map();
+    try {
+        for (const reportKey of reportIds) {
+            signOffReports.set(String(reportKey), await loadReportForSignOff(reportKey, req.user.tenantId._id));
+        }
+    } catch (error) {
+        console.error('Report sign-off lookup failed:', error?.message || error);
+        return res.status(500).json({ message: 'Could not check the reports. Please try again.' });
+    }
+    // A franchise gets only reports the lab has signed off; the whole merge is
+    // refused so a missing report is never silently left out of the PDF.
+    if (!resolvePrincipal(req.user).isLabSide) {
+        const pending = [...signOffReports.entries()]
+            .filter(([, doc]) => !isEffectivelySignedOff(doc, tenantModelType))
+            .map(([key, doc]) => doc || { bookingId: key });
+        if (pending.length) {
+            return res.status(403).json(buildNotSignedOffPayload(pending));
+        }
+    }
+
     try {
         // Create a new PDF document
         const mergedPdf = await PDFDocument.create();
@@ -1106,6 +1204,7 @@ const mergePdfsController = async (req, res) => {
 
                 // Prepare merged values
                 const mergedValues = {
+                    pdfformat: gettingcustomization?.pdfformat || gettingcustomization?.pdfFormat || "",
                     showInvest: defaultpdfsetting?.showInvest ?? gettingcustomization?.showInvest ?? DEFAULT_PDF_PREFERENCES.showInvest,
                     BoldRow: defaultpdfsetting?.BoldRow ?? gettingcustomization?.BoldRow ?? DEFAULT_PDF_PREFERENCES.BoldRow,
                     HLinred: defaultpdfsetting?.HLinred ?? gettingcustomization?.HLinred ?? DEFAULT_PDF_PREFERENCES.HLinred,
@@ -1139,6 +1238,12 @@ const mergePdfsController = async (req, res) => {
                     fileInputDoctorlefttext: gettingcustomization?.fileInputDoctorlefttext || "",
                     fileInputDoctorrighttext: gettingcustomization?.fileInputDoctorrighttext || "",
                 };
+
+                await applySignOffToPdfValues(mergedValues, {
+                    reportDoc: signOffReports.get(String(reportId)),
+                    modelType: tenantModelType,
+                    origin,
+                });
 
                 // Generate individual PDF buffer
                 const pdfBuffer = await generateSinglePdfBuffer(mergedValues, req.user);
@@ -1186,14 +1291,15 @@ async function generateSinglePdfBuffer(mergedValues, user) {
         pdfformat = user.createdBy?.pdfFormat || user.tenantId?.adminDetails?.userId?.pdfFormat || user.pdfFormat;
     }
 
-    const format3 = pdfformat === "reportFormat3" ? true : false;
+    const resolvedSingleFormat = mergedValues.pdfformat || pdfformat;
+    const format3 = resolvedSingleFormat === "reportFormat3" ? true : false;
     const layerone = user.tenantId.modelType === "1layer";
 
-    if (layerone && !["reportFormat1", "reportFormat5"].includes(pdfformat)) {
+    if (layerone && !["reportFormat", "reportFormat1", "reportFormat5"].includes(resolvedSingleFormat)) {
         mergedValues.showInvest = false;
     }
 
-    if (pdfformat === "reportFormat5") {
+    if (resolvedSingleFormat === "reportFormat5") {
         return generateFormat5PdfBuffer({
             ...mergedValues,
             layerone,
@@ -1209,6 +1315,26 @@ async function generateSinglePdfBuffer(mergedValues, user) {
     const footermarginPx = cmToPx(parseNumericValue(mergedValues.footermargin, 1));
     const marginRightPx = mergedValues.marginRight ? cmToPx(parseNumericValue(mergedValues.marginRight, 0)) : 0;
     const marginLeftPx = mergedValues.marginLeft ? cmToPx(parseNumericValue(mergedValues.marginLeft, 0)) : 0;
+
+    if (isReportFormat0({
+        pdfformat: resolvedSingleFormat,
+        format3,
+        header: mergedValues.header,
+        htmlContent: mergedValues.htmlContent,
+        cssContent: mergedValues.cssContent,
+    })) {
+        return generateFormat0PdfBuffer({
+            ...mergedValues,
+            footermarginPx,
+            marginLeftPx,
+            marginRightPx,
+            layerone,
+        }, {
+            launchPdfBrowser,
+            addBackgroundToPdf,
+            backgroundImageUrl: mergedValues.backgroundImageUrl,
+        });
+    }
 
     const browser = await launchPdfBrowser();
     const page = await browser.newPage();
@@ -1521,7 +1647,7 @@ const getpdfcontrolleruser = async (req, res) => {
 
         if (layerOne === "1layer") {
             mergedValues.layerone = true;
-            if (!["reportFormat1", "reportFormat5"].includes(resolvedPdfFormat)) {
+            if (!["reportFormat", "reportFormat1", "reportFormat5"].includes(resolvedPdfFormat)) {
                 mergedValues.showInvest = false;
             } else if (!explicitInvestChoice && showInvest === undefined) {
                 mergedValues.showInvest = true;
@@ -1535,6 +1661,16 @@ const getpdfcontrolleruser = async (req, res) => {
                 gettingcustomization?.tenantId,
                 mergedValues.backgroundImageUrl
             );
+
+        // QR code follows the report's real sign-off state, not the saved HTML.
+        const signOffReport = await loadReportForSignOff(effectiveReportId, gettingcustomization?.tenantId || null);
+        if (signOffReport) {
+            await applySignOffToPdfValues(mergedValues, {
+                reportDoc: signOffReport,
+                modelType: await resolveTenantModelType({ tenantId: signOffReport.tenantId }),
+                origin: requestOrigin(req),
+            });
+        }
 
         // Generate the PDF with merged values
         await pdfgeneratorcontroller2(mergedValues);
@@ -1561,7 +1697,7 @@ const savingPdfDatacontroller = async (req, res) => {
     const { reportId, htmlContent, cssContent, header, footer, backgroundImageUrl,
         headermargin, footermargin, investigationmargin, showlab, showdoctorfirst,
         showdoctorsecond, fileInputLab, fileInputDoctorleft, fileInputDoctorright, fileInputLabtext,
-        fileInputDoctorlefttext, fileInputDoctorrighttext, bookingId } = req.body;
+        fileInputDoctorlefttext, fileInputDoctorrighttext, bookingId, pdfformat, pdfFormat } = req.body;
 
     // Best balance of safety + simplicity
     const vars = {
@@ -1569,7 +1705,8 @@ const savingPdfDatacontroller = async (req, res) => {
         backgroundImageUrl: normalizeStoredUploadUrl(backgroundImageUrl) || backgroundImageUrl,
         headermargin, footermargin, investigationmargin, showlab, showdoctorfirst,
         showdoctorsecond, fileInputLab, fileInputDoctorleft, fileInputDoctorright, fileInputLabtext,
-        fileInputDoctorlefttext, fileInputDoctorrighttext, bookingId
+        fileInputDoctorlefttext, fileInputDoctorrighttext, bookingId,
+        pdfformat: pdfformat || pdfFormat || undefined
     };
 
     const updateFields = {};

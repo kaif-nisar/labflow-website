@@ -1017,14 +1017,16 @@
       ? `${activeSpecimen.sampleType}${activeSpecimen.barcodeId ? ` (${activeSpecimen.barcodeId})` : ""}`
       : (activeSpecimen?.barcodeId ? `Barcode: ${activeSpecimen.barcodeId}` : "Standard Specimen");
 
-    const ageText = report.year ? `${report.year} Y` : "";
+    const rawAgeText = String(report.year || report.age || "").trim();
+    const ageText = rawAgeText ? (/[a-zA-Z]/.test(rawAgeText) ? rawAgeText : `${rawAgeText} Y`) : "";
     const genderText = report.gender ? String(report.gender) : "";
     const ageGenderBadge = [ageText, genderText].filter(Boolean).join(" / ") || "N/A";
     const contactText = report.patientPhone || report.phone || report.contactDefaults?.phone || report.address || "—";
+    const resolvedLabDisplay = report.labName || report.resolvedLabName || report.savedLab || report.subFranchisee || report.franchisee || report.createdbyuser || window.user?.tenantId?.name || "—";
 
     const leftRows = [
       { label: "Ref. By", val: report.doctorName || "Self" },
-      ...(!isLayerOneTenant ? [{ label: "Lab / Client", val: report.labName || "Direct" }] : []),
+      { label: "Lab / Client", val: resolvedLabDisplay },
       { label: "Contact", val: contactText },
       { label: "Specimen", val: sampleDisplay, id: "oh5HeaderSpecimenVal" },
     ];
@@ -2645,6 +2647,16 @@
 
     try {
       await ensureReportActionHelpersLoaded();
+      // Dock centred on the page column; on narrow screens its buttons
+      // fold into balanced rows instead of running off screen.
+      const pageRootEl = document.getElementById("oh5PageRoot");
+      global.ReportActionHelpers?.mountReportActionDock?.({
+        dock: document.querySelector(".oh5-dock"),
+        column: pageRootEl,
+        reserveOn: pageRootEl,
+        padHost: false,
+        minTilePx: 56,
+      });
       if (!state.value1) {
         throw new Error("No booking/report identifier (`value1`) provided.");
       }

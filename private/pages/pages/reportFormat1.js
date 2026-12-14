@@ -283,6 +283,12 @@
 
     try {
         await ensureReportActionHelpersLoaded();
+        // Bottom action dock: on screen at every width, over the report column.
+        window.ReportActionHelpers?.mountReportActionDock?.({
+            dock: actionBarEl,
+            column: pageRootEl,
+            reserveOn: pageRootEl,
+        });
     // ─── 1. URL PARAMS ───────────────────────────────────────────────────────
     const urlParams = new URLSearchParams(window.location.search);
     let value1 = urlParams.get('value1');
@@ -700,7 +706,7 @@
         fullReport,
         initialManifest: selectiveCtx?.initialManifest || null,
         barcodeMeta: selectiveCtx?.barcodeMeta || null,
-        dockEl: document.querySelector('.download-pdf-div'),
+        dockEl: document.querySelector('.download-pdf-div .lf-dock-inner') || document.querySelector('.download-pdf-div'),
         onSelectionApplied: async ({ filteredReport, isSelective }) => {
             report = filteredReport;
             const investEl = document.getElementById('investigationarray') || document.querySelector('#investDiv .rf1-invest-value');
@@ -1750,6 +1756,21 @@
             ? (reportActionHelpers.resolveHeaderDoctorName(report, bookingData) || 'Self')
             : (report.doctorName || report.savedDoctor || bookingData?.doctorName || bookingData?.savedDoctor || 'Self');
 
+        const resolvedAgeSex = reportActionHelpers.resolveHeaderAgeSex
+            ? reportActionHelpers.resolveHeaderAgeSex(report, bookingData)
+            : ([report.year || report.age || bookingData?.year || bookingData?.age || '', report.gender || bookingData?.gender || ''].filter(Boolean).join(' / '));
+
+        const resolvedLabName = reportActionHelpers.resolveHeaderLabName
+            ? reportActionHelpers.resolveHeaderLabName(report, bookingData, user)
+            : (report.labName || report.resolvedLabName || bookingData?.labName || bookingData?.resolvedLabName || bookingData?.savedLab || bookingData?.subFranchisee || bookingData?.franchisee || bookingData?.createdbyuser || user?.tenantId?.name || '');
+
+        const escHeader = (v) => String(v ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+
         const investigationsText = reportActionHelpers.resolveHeaderInvestigationsText
             ? (reportActionHelpers.resolveHeaderInvestigationsText({
                 report,
@@ -1773,12 +1794,12 @@
         <div class="format1left2">
             <div class="format1-infor-div fixedheightdiv">
                 <div class="format1-tags">Patient Name:</div>
-                <div class="value rf1-patient-name">${report.patientName || ''}</div>
+                <div class="value rf1-patient-name">${escHeader(report.patientName || bookingData?.patientName || '')}</div>
             </div>
-            <div class="format1-infor-div fixedheightdiv"><div class="format1-tags">Age / Sex:</div><div class="value">${report.year || ''} / ${report.gender || ''}</div></div>
-            <div class="format1-infor-div fixedheightdiv"><div class="format1-tags">Referred By:</div><div class="value">${resolvedDoctorName}</div></div>
-            <div class="format1-infor-div fixedheightdiv"><div class="format1-tags">Reg. no:</div><div class="value">${regDisplayValue}</div></div>
-            <div class="format1-infor-div forhide fixedheightdiv"><div class="format1-tags">Lab Name:</div><div class="value">${report.labName || bookingData?.labName || ''}</div></div>
+            <div class="format1-infor-div fixedheightdiv"><div class="format1-tags">Age / Sex:</div><div class="value">${escHeader(resolvedAgeSex)}</div></div>
+            <div class="format1-infor-div fixedheightdiv"><div class="format1-tags">Referred By:</div><div class="value">${escHeader(resolvedDoctorName)}</div></div>
+            <div class="format1-infor-div fixedheightdiv"><div class="format1-tags">Reg. no:</div><div class="value">${escHeader(regDisplayValue)}</div></div>
+            <div class="format1-infor-div fixedheightdiv rf1-lab-row"><div class="format1-tags">Lab Name:</div><div class="value rf1-lab-value">${escHeader(resolvedLabName)}</div></div>
             <div class="rf1-header-invest" id="investDiv">
                 <span class="rf1-invest-label">Investigations:</span>
                 <span class="rf1-invest-value" id="investigationarray">${investigationsText}</span>
@@ -2295,6 +2316,10 @@
         };
 
         const persistSignoff = async (signoff) => {
+            // The saved header/footer must show the NEW state: the QR block
+            // (.qr-div) is visible only on a signed-off report. Capturing before
+            // this switch saved a QR-less header that franchise downloads reused.
+            syncSignoffUi(signoff);
             const updateData = await collectPdfPayload({ bookingId: report.bookingId, isdocumented: report.isdocumented });
 
             try {
@@ -2320,18 +2345,24 @@
                 console.log(error.message);
             }
 
-            await Promise.all([
-                fetchWithTopLoaderControl(`/api/v1/user/editReportsignofffield`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ value1, signoff }),
-                }, { silent: isBootPhase }),
-                fetchWithTopLoaderControl(`/api/v1/user/adding-pdf-data`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(updateData),
-                }, { silent: isBootPhase })
-            ]);
+            // Saved PDF copy first, then the sign-off flag: the flag is what
+            // releases the report, so it changes only after its copy is stored.
+            const pdfDataResponse = await fetchWithTopLoaderControl(`/api/v1/user/adding-pdf-data`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(updateData),
+            }, { silent: isBootPhase });
+            if (!pdfDataResponse.ok) throw new Error('Report copy could not be saved');
+
+            const signResponse = await fetchWithTopLoaderControl(`/api/v1/user/editReportsignofffield`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ value1, signoff }),
+            }, { silent: isBootPhase });
+            if (!signResponse.ok) {
+                const failure = await signResponse.json().catch(() => null);
+                throw new Error(failure?.message || 'Sign off could not be saved');
+            }
 
             isSignedOff = signoff;
             report.signOff = signoff;
@@ -2575,7 +2606,7 @@
 
                 /* Patient details: label/value grid (label column = longest label, fixed 10px gap) */
                 .format1left2 {
-                    flex: 1.4 1 0 !important;
+                    flex: 1 1 0 !important;
                     min-width: 0 !important;
                     width: auto !important;
                     padding: 5px 12px !important;
@@ -2633,8 +2664,8 @@
                     flex: 1 1 auto !important;
                     min-width: 0 !important;
                     color: #0f172a !important;
-                    word-break: break-word !important;
-                    overflow-wrap: anywhere !important;
+                    word-break: normal !important;
+                    overflow-wrap: break-word !important;
                 }
 
                 .rf1-patient-name {
@@ -2645,7 +2676,8 @@
                 .format1-right2 {
                     position: static !important;
                     transform: none !important;
-                    flex: 0.9 0 220px !important;
+                    flex: 0 0 242px !important;
+                    width: 242px !important;
                     max-width: 44% !important;
                     border-left: 1px solid #cbd5e1 !important;
                     padding: 5px 12px !important;

@@ -151,7 +151,7 @@ async function autogeneratingpdf({
             })
         });
 
-        if (!response.ok) throw new Error('PDF generation failed');
+        if (!response.ok) { const failure = await response.json().catch(() => null); throw Object.assign(new Error('PDF generation failed'), { serverMessage: failure?.message }); }
 
         // Create a Blob from the response
         const pdfBlob = await response.blob();
@@ -168,6 +168,7 @@ async function autogeneratingpdf({
 
     } catch (error) {
         console.error('Error generating PDF:', error);
+        alert(error?.serverMessage || 'Failed to generate PDF. Please try again.');
     } finally {
         hideLoader(); // ✅ PDF download hone ke baad loader band karein
     }

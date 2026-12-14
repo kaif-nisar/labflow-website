@@ -247,7 +247,7 @@
                 })
             });
 
-            if (!response.ok) throw new Error('PDF generation failed');
+            if (!response.ok) { const failure = await response.json().catch(() => null); throw Object.assign(new Error('PDF generation failed'), { serverMessage: failure?.message }); }
 
             const pdfBlob = await response.blob();
             const pdfUrl = URL.createObjectURL(pdfBlob);
@@ -261,7 +261,7 @@
             URL.revokeObjectURL(pdfUrl);
         } catch (error) {
             console.error('Error generating PDF:', error);
-            alert('Failed to generate PDF. Please try again.');
+            alert(error?.serverMessage || 'Failed to generate PDF. Please try again.');
         } finally {
             // ✅ Hide loader after PDF generation
             loader.style.display = 'none';
@@ -410,7 +410,7 @@
                 })
             });
 
-            if (!response.ok) throw new Error('PDF merge failed');
+            if (!response.ok) { const failure = await response.json().catch(() => null); throw Object.assign(new Error('PDF merge failed'), { serverMessage: failure?.message }); }
 
             const pdfBlob = await response.blob();
             const pdfUrl = URL.createObjectURL(pdfBlob);
@@ -425,7 +425,7 @@
 
         } catch (error) {
             console.error('Error merging PDFs:', error);
-            alert('Failed to merge PDFs. Please try again.');
+            alert(error?.serverMessage || 'Failed to merge PDFs. Please try again.');
         } finally {
             // ✅ Hide loader after merging
             loader.style.display = 'none';

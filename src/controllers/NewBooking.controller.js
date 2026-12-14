@@ -5,6 +5,7 @@ import { ApiResponse } from "../utils/ApiResponse.js";
 import { storeLocalFile } from "../utils/localStorage.js";
 import { testSchema } from "../models/newTest.model.js";
 import { User } from "../models/user.model.js";
+import { Tenant } from "../models/tenant.model.js";
 import { addPannel } from "../models/AddPannel.model.js";
 import { Package } from "../models/addPackage.model.js";
 import { Ledger } from "../models/ledger.model.js";
@@ -61,6 +62,13 @@ import {
     resolveBookedInvestigationsForLabReport,
     resolveExpandedItemsForBookingRows,
 } from "../utils/bookingPackageResolver.js";
+import {
+    cleanHeaderText,
+    enrichBookingsWithHeaderMeta,
+    getPatientAgeError,
+    normalizeAgeText,
+    resolveBookingLabName,
+} from "../utils/bookingHeaderMetadata.js";
 
 const bookingCatalogResolvers = createBookingCatalogResolvers({
     testSchema,
@@ -618,10 +626,15 @@ const NewBookingcontroller = asyncHandler(async (req, res) => {
             (req.user.role === "admin" || (req.user.role === "staff" && req.user.parentRole === "admin"));
 
         const cleanPatientName = typeof patientName === "string" ? patientName.trim() : "";
-        const cleanYear = typeof year === "string" ? year.trim() : "";
+        const cleanYear = normalizeAgeText(year) || normalizeAgeText(req.body.age);
 
         if (!cleanPatientName) {
             return res.status(400).json({ message: "Patient Name is required" });
+        }
+
+        const patientAgeError = getPatientAgeError(cleanYear);
+        if (patientAgeError) {
+            return res.status(400).json({ message: patientAgeError });
         }
 
         // Parse tableData
@@ -855,6 +868,30 @@ const NewBookingcontroller = asyncHandler(async (req, res) => {
             }
         }
 
+        // Resolve originating lab / franchisee name so bookings always retain their centre name
+        let bookingOwnerMeta = walletPlan?.bookingUser || null;
+        if (!bookingOwnerMeta && bookingOwnerId) {
+            bookingOwnerMeta = await User.findOne({ _id: bookingOwnerId, tenantId: tenantId._id })
+                .select("fullName username role branding.labHeading")
+                .lean();
+        }
+        const bookingTenantMeta = tenantId?.name
+            ? tenantId
+            : await Tenant.findById(tenantId._id).select("name branding.labHeading").lean().catch(() => null);
+        const resolvedBookingLabName = resolveBookingLabName(
+            {
+                labName,
+                savedLab,
+                subFranchisee,
+                franchisee,
+                createdbyuser,
+            },
+            {
+                ownerUser: bookingOwnerMeta,
+                tenant: bookingTenantMeta,
+            }
+        );
+
         // ============================================================
         // Create booking object
         // ============================================================
@@ -869,7 +906,7 @@ const NewBookingcontroller = asyncHandler(async (req, res) => {
             gender,
             patientPhone,
             doctorName: resolvedDoctorText,
-            labName,
+            labName: cleanHeaderText(labName) || resolvedBookingLabName,
             franchisee,
             clinicalHistory,
             file: fileLink?.url || "",
@@ -1337,7 +1374,7 @@ const editbookingbookedtests = async (req, res) => {
         }
 
 
-        if (!patientName) {
+        if (!String(patientName || "").trim()) {
             return res.status(400).json({ message: "Patient Name is required" });
         }
 
@@ -1359,6 +1396,12 @@ const editbookingbookedtests = async (req, res) => {
 
         if (isCancelledStatus(existingBooking.status)) {
             return res.status(404).json({ message: 'Booking has been Cancelled' });
+        }
+
+        // The edited booking must keep an age: the one sent, else the saved one.
+        const editAgeError = getPatientAgeError(year !== undefined ? year : existingBooking.year);
+        if (editAgeError) {
+            return res.status(400).json({ message: editAgeError });
         }
 
         const previousBarcodeIds = (existingBooking.tableData || [])
@@ -1771,15 +1814,30 @@ const editbookingbookedtests = async (req, res) => {
         }
 
         // === Update Booking Document ===
+        const incomingEditYear = year !== undefined ? normalizeAgeText(year) : "";
+        const editYear = year !== undefined ? incomingEditYear : normalizeAgeText(existingBooking.year);
+        const editLabName = resolveBookingLabName(
+            {
+                labName,
+                savedLab,
+                subFranchisee,
+                franchisee,
+                createdbyuser,
+            },
+            {
+                booking: existingBooking,
+                tenant: tenantId,
+            }
+        );
         const updateObject = {
             courierName,
             courierId,
             patientName,
-            year,
+            year: editYear,
             gender,
             patientPhone,
             doctorName: resolvedDoctorText,
-            labName: labName || existingBooking.labName || "",
+            labName: cleanHeaderText(labName) || cleanHeaderText(existingBooking.labName) || editLabName,
             franchisee: franchisee || existingBooking.franchisee || "",
             clinicalHistory,
             file: fileLink?.url || existingBooking.file,
@@ -2340,7 +2398,12 @@ const getAllBookingsController = asyncHandler(async (req, res) => {
     ]);
 
     const total = aggregationResults[0]?.metadata[0]?.total || 0;
-    const bookings = aggregationResults[0]?.bookings || [];
+    const rawBookings = aggregationResults[0]?.bookings || [];
+    const bookings = await enrichBookingsWithHeaderMeta(rawBookings, {
+        UserModel: User,
+        TenantModel: Tenant,
+        tenantId: query.tenantId,
+    });
     const summaryRow = aggregationResults[0]?.paymentSummary?.[0] || {};
     const paymentSummary = {
         billed: roundMoney(summaryRow.billed),
@@ -3726,11 +3789,17 @@ const loadBooking = asyncHandler(async (req, res) => {
             query.createdAt = { $gte: new Date(now.getTime() - 24 * 60 * 60 * 1000), $lte: now };
         }
 
-        const bookings = await newBooking.find(query)
-            .populate('createdBy', 'fullName username role')
+        const rawBookings = await newBooking.find(query)
+            .populate('createdBy', 'fullName username role branding.labHeading')
             .sort({ createdAt: -1 })
             .limit(5000)
             .lean();
+
+        const bookings = await enrichBookingsWithHeaderMeta(rawBookings, {
+            UserModel: User,
+            TenantModel: Tenant,
+            tenantId: req.user.tenantId._id,
+        });
 
         return res.status(200).json({
             success: true,
@@ -3766,11 +3835,17 @@ const loadAllBooking = asyncHandler(async (req, res) => {
             }
         }
 
-        const bookings = await newBooking.find(query)
-            .populate('createdBy', 'fullName username role')
+        const rawBookings = await newBooking.find(query)
+            .populate('createdBy', 'fullName username role branding.labHeading')
             .sort({ createdAt: -1 })
             .limit(5000)
             .lean();
+
+        const bookings = await enrichBookingsWithHeaderMeta(rawBookings, {
+            UserModel: User,
+            TenantModel: Tenant,
+            tenantId: req.user.tenantId._id,
+        });
 
         return res.status(200).json({
             success: true,
@@ -3824,26 +3899,49 @@ const getBookingcontroller = async (req, res) => {
             return res.status(404).json({ message: "Booking not found or cancelled" });
         }
 
+        const tenantId = req.user.tenantId?._id || req.user.tenantId;
+        const bookingObj = booking.toObject ? booking.toObject() : { ...booking };
+
         try {
-            const tenantId = req.user.tenantId?._id || req.user.tenantId;
             const linkedReport = await reports.findOne(
-                { bookingId: booking.bookingId, ...(tenantId ? { tenantId } : {}) },
-                { categorizedPDF: 1, registeredOn: 1, collectedOn: 1, receivedOn: 1, reportedOn: 1 }
+                { bookingId: bookingObj.bookingId, ...(tenantId ? { tenantId } : {}) },
+                {
+                    categorizedPDF: 1,
+                    registeredOn: 1,
+                    collectedOn: 1,
+                    receivedOn: 1,
+                    reportedOn: 1,
+                    year: 1,
+                    gender: 1,
+                    patientName: 1,
+                    labName: 1,
+                    savedLab: 1,
+                    franchisee: 1,
+                    subFranchisee: 1,
+                    createdbyuser: 1,
+                }
             ).lean();
             if (linkedReport) {
-                const bookingObj = booking.toObject ? booking.toObject() : { ...booking };
                 if (!bookingObj.registeredOn && linkedReport.registeredOn) bookingObj.registeredOn = linkedReport.registeredOn;
                 if (!bookingObj.collectedOn && linkedReport.collectedOn) bookingObj.collectedOn = linkedReport.collectedOn;
                 if (!bookingObj.receivedOn && linkedReport.receivedOn) bookingObj.receivedOn = linkedReport.receivedOn;
                 if (!bookingObj.reportedOn && linkedReport.reportedOn) bookingObj.reportedOn = linkedReport.reportedOn;
+                if (!normalizeAgeText(bookingObj.year) && normalizeAgeText(linkedReport.year)) bookingObj.year = normalizeAgeText(linkedReport.year);
+                if (!bookingObj.gender && linkedReport.gender) bookingObj.gender = linkedReport.gender;
+                if (!cleanHeaderText(bookingObj.labName) && cleanHeaderText(linkedReport.labName)) bookingObj.labName = linkedReport.labName;
                 if (typeof bookingObj.categorizedPDF !== "boolean" && typeof linkedReport.categorizedPDF === "boolean") {
                     bookingObj.categorizedPDF = linkedReport.categorizedPDF;
                 }
-                return res.status(200).json(bookingObj);
             }
         } catch (e) {}
 
-        return res.status(200).json(booking);
+        const [enrichedBooking] = await enrichBookingsWithHeaderMeta([bookingObj], {
+            UserModel: User,
+            TenantModel: Tenant,
+            tenantId,
+        });
+
+        return res.status(200).json(enrichedBooking || bookingObj);
     } catch (error) {
         console.error("Error fetching booking:", error);
         return res.status(500).json({ message: "Something went wrong while fetching booking" });
@@ -3878,6 +3976,17 @@ const editBookingController = async (req, res) => {
             return res.status(400).json({ message: "Cancelled booking cannot be updated" });
         }
 
+        // The edited booking must keep a patient name and an age: the ones
+        // sent, else the saved ones.
+        const nextPatientName = patientName !== undefined ? patientName : booking.patientName;
+        if (!String(nextPatientName || "").trim()) {
+            return res.status(400).json({ message: "Patient Name is required" });
+        }
+        const editAgeError = getPatientAgeError(year !== undefined ? year : booking.year);
+        if (editAgeError) {
+            return res.status(400).json({ message: editAgeError });
+        }
+
         let filelink;
         if (req.files && req.files.file && req.files.file.length > 0) {
             const uploadableFilepath = req.files.file[0].path;
@@ -3888,17 +3997,18 @@ const editBookingController = async (req, res) => {
         }
 
         // 🆕 New values object
+        const nextEditYear = year !== undefined ? normalizeAgeText(year) : normalizeAgeText(booking.year);
         const updates = {
             courierName,
             courierId,
             patientName,
             date,
             time,
-            year,
+            year: nextEditYear,
             gender,
             patientPhone,
             doctorName,
-            labName,
+            labName: cleanHeaderText(labName) || resolveBookingLabName({ labName, savedLab, subFranchisee, franchisee }, { booking, tenant: req.user?.tenantId }),
             franchisee,
             clinicalHistory,
             file: filelink?.url ?? booking.file,

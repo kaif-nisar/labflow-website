@@ -268,7 +268,7 @@ function lfBookedBy(booking) {
           })
         });
 
-        if (!response.ok) throw new Error('PDF generation failed');
+        if (!response.ok) { const failure = await response.json().catch(() => null); throw Object.assign(new Error('PDF generation failed'), { serverMessage: failure?.message }); }
 
         const pdfBlob = await response.blob();
         const pdfUrl = URL.createObjectURL(pdfBlob);
@@ -283,7 +283,7 @@ function lfBookedBy(booking) {
 
       } catch (error) {
         console.error('Error generating PDF:', error);
-        alert('Failed to generate PDF. Please try again.');
+        alert(error?.serverMessage || 'Failed to generate PDF. Please try again.');
       } finally {
         hideLoader();
       }

@@ -387,7 +387,21 @@ async function submitNewBooking() {
             console.log('Submit already in progress...');
             return;
         }
-        
+
+        // Patient name and age are required (this page does not change tests).
+        // The server enforces the same rule.
+        const patientNameInput = document.getElementById('patient-name');
+        const ageInput = document.getElementById('ageValue');
+        const requiredError = window.LabflowBookingHelpers?.validateBookingRequiredFields?.(
+            { patientName: patientNameInput?.value, ageValue: ageInput?.value },
+            { patientName: patientNameInput, ageValue: ageInput }
+        );
+        if (requiredError) {
+            alert(requiredError.message);
+            requiredError.field?.focus?.();
+            return;
+        }
+
         submitButton.disabled = true;
         submitButton.style.opacity = '0.6';
         submitButton.style.cursor = 'not-allowed';

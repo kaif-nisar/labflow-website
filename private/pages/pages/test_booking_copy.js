@@ -233,7 +233,7 @@ document.querySelector(".table-container").addEventListener("click", async funct
                 })
             });
 
-            if (!pdfResponse.ok) throw new Error('PDF generation failed');
+            if (!pdfResponse.ok) { const failure = await pdfResponse.json().catch(() => null); throw Object.assign(new Error('PDF generation failed'), { serverMessage: failure?.message }); }
 
             const pdfBlob = await pdfResponse.blob();
             const pdfUrl = URL.createObjectURL(pdfBlob);
@@ -248,7 +248,7 @@ document.querySelector(".table-container").addEventListener("click", async funct
 
         } catch (error) {
             console.error('Error downloading report:', error);
-            alert('Failed to download report. Please try again.');
+            alert(error?.serverMessage || 'Failed to download report. Please try again.');
         } finally {
             loader.style.display = 'none';
         }
