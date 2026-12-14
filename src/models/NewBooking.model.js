@@ -162,6 +162,31 @@ const paymentEntrySchema = new Schema(
     { _id: true }
 )
 
+// Franchise bookings: what the lab earns over its own price. Per item, the
+// lab keeps the booker's rate minus the commissions paid up the network; its
+// commission is that minus the item's own price (final_price) at booking time.
+// Written once with the booking (src/utils/labCommission.js), never recomputed.
+const labCommissionItemSchema = new Schema(
+    {
+        itemId: { type: Schema.Types.ObjectId },
+        itemType: { type: String, default: "" },
+        itemName: { type: String, default: "" },
+        franchiseRate: { type: Number, default: 0 },
+        labReceives: { type: Number, default: 0 },
+        labPrice: { type: Number, default: null },
+        commission: { type: Number, default: 0 },
+    },
+    { _id: false }
+)
+
+const labCommissionSchema = new Schema(
+    {
+        total: { type: Number, default: 0 },
+        items: { type: [labCommissionItemSchema], default: [] },
+    },
+    { _id: false }
+)
+
 const TestBookingSchema = new Schema({
     bookingId: {
         type: String,
@@ -336,6 +361,11 @@ const TestBookingSchema = new Schema({
     ],
     cancellation: {
         type: bookingCancellationSchema,
+        default: undefined
+    },
+    // franchise bookings only (see labCommissionSchema)
+    labCommission: {
+        type: labCommissionSchema,
         default: undefined
     },
     cancellationLog: {

@@ -26,6 +26,7 @@ import {
     releasePrePrintedBarcodesForBooking,
 } from "./barcode.controller.js";
 import { hydrateCategoriesOnBarcodeResult } from "../utils/categorySnapshot.js";
+import { buildLabCommission, labCommissionLine } from "../utils/labCommission.js";
 import {
     escapeRegex,
     getDownlineIds,
@@ -751,11 +752,12 @@ const NewBookingcontroller = asyncHandler(async (req, res) => {
             const commissionRows = [];
             const testDetailsForCurrentUser = [];
             const parentUserCache = new Map();
+            const labCommissionLines = [];
 
             for (const selectedItem of selectionSnapshot.selectedItems) {
                 const model = BOOKING_ITEM_MODEL_BY_TYPE[selectedItem.itemType];
                 const testOrPackage = model
-                    ? await model.findOne({ _id: selectedItem.itemId, tenantId: tenantId._id }).select("assignedPrices").lean()
+                    ? await model.findOne({ _id: selectedItem.itemId, tenantId: tenantId._id }).select("assignedPrices final_price").lean()
                     : null;
 
                 if (!testOrPackage) {
@@ -764,6 +766,8 @@ const NewBookingcontroller = asyncHandler(async (req, res) => {
 
                 const assignedPrices = testOrPackage.assignedPrices || [];
                 let currentPrice = Number(selectedItem.price || 0);
+                const chargedPrice = currentPrice;
+                let paidToNetwork = 0;
 
                 testDetailsForCurrentUser.push({
                     testName: selectedItem.itemName,
@@ -803,6 +807,7 @@ const NewBookingcontroller = asyncHandler(async (req, res) => {
 
                     const commissionForParent = Math.round((currentPrice - Number(parentPrice)) * 100) / 100;
                     if (commissionForParent > 0) {
+                        paidToNetwork += commissionForParent;
                         commissionRows.push({
                             parentId: parentUser._id,
                             parentUsername: parentUser.username,
@@ -818,9 +823,22 @@ const NewBookingcontroller = asyncHandler(async (req, res) => {
                     childUsername = parentUser.username;
                     currentPrice = Number(parentPrice);
                 }
+
+                // what the lab keeps of this item, over its own price
+                labCommissionLines.push(labCommissionLine({
+                    item: selectedItem,
+                    chargedPrice,
+                    paidToNetwork,
+                    labPrice: testOrPackage.final_price,
+                }));
             }
 
-            walletPlan = { bookingUser, commissionRows, testDetailsForCurrentUser };
+            walletPlan = {
+                bookingUser,
+                commissionRows,
+                testDetailsForCurrentUser,
+                labCommission: buildLabCommission(labCommissionLines),
+            };
         }
 
         // Lab bookings accept their samples at once: refuse before any write
@@ -875,6 +893,7 @@ const NewBookingcontroller = asyncHandler(async (req, res) => {
             tenantId: tenantId._id,
             createdbyuser: createdbyuser
         };
+        if (walletPlan) object.labCommission = walletPlan.labCommission;
 
         // Patient payment at booking time — the remainder stays as due.
         // Clients that don't send amountPaid (older pages / integrations) stay untracked
@@ -1636,6 +1655,7 @@ const editbookingbookedtests = async (req, res) => {
         }
 
         // === Wallet and Ledger Logic (Non-Admin) ===
+        let addedLabCommissionLines = null;
         if (!canManageAcrossTenant && !shouldReplaceSelection) {
             const bookingUser = await User.findById(userId);
             if (!bookingUser) {
@@ -1646,6 +1666,7 @@ const editbookingbookedtests = async (req, res) => {
             const testDetailsForCurrentUser = [];
             const transactionId = `#CR${Date.now()}${Math.floor(Math.random() * 1000)}`;
             const parentUserCache = new Map();
+            addedLabCommissionLines = [];
 
             for (const selectedItem of selectionSnapshot.selectedItems) {
                 const model = BOOKING_ITEM_MODEL_BY_TYPE[selectedItem.itemType];
@@ -1659,6 +1680,8 @@ const editbookingbookedtests = async (req, res) => {
 
                 const assignedPrices = testOrPackage.assignedPrices || [];
                 let currentPrice = Number(selectedItem.price || 0);
+                const chargedPrice = currentPrice;
+                let paidToNetwork = 0;
 
                 testDetailsForCurrentUser.push({
                     testName: selectedItem.itemName,
@@ -1692,6 +1715,7 @@ const editbookingbookedtests = async (req, res) => {
                         continue;
                     }
 
+                    paidToNetwork += commissionForParent;
                     const parentLedgerEntry = new Ledger({
                         userId: parentUser._id,
                         username: parentUser.username,
@@ -1719,6 +1743,13 @@ const editbookingbookedtests = async (req, res) => {
                     childUsername = parentUser.username;
                     currentPrice = parentPrice;
                 }
+
+                addedLabCommissionLines.push(labCommissionLine({
+                    item: selectedItem,
+                    chargedPrice,
+                    paidToNetwork,
+                    labPrice: testOrPackage.final_price,
+                }));
             }
 
             const bookingLedgerEntry = new Ledger({
@@ -1769,6 +1800,10 @@ const editbookingbookedtests = async (req, res) => {
             status: BOOKING_STATUS.pending,
             isreportready: false,
         };
+        // tests a franchise added (and paid for) join the lab's commission
+        if (addedLabCommissionLines) {
+            updateObject.labCommission = buildLabCommission(addedLabCommissionLines, existingBooking.labCommission);
+        }
 
         // Editing a booking must not throw away an already-saved report's status.
         // Same tests  -> keep status from report (completed / Partially Completed).
@@ -2727,6 +2762,31 @@ const getDashboardDataController = asyncHandler(async (req, res) => {
                                             0
                                         ]
                                     }
+                                },
+                                // what the lab earned over its own prices on franchise
+                                // bookings (labCommission, written with each booking)
+                                franchiseCommission: {
+                                    $sum: {
+                                        $cond: [
+                                            { $in: ["$status", ["cancelled", "Cancelled", "canceled", "Canceled", "rejected", "Rejected"]] },
+                                            0,
+                                            { $ifNull: ["$labCommission.total", 0] }
+                                        ]
+                                    }
+                                },
+                                commissionBookings: {
+                                    $sum: {
+                                        $cond: [
+                                            {
+                                                $and: [
+                                                    { $not: [{ $in: ["$status", ["cancelled", "Cancelled", "canceled", "Canceled", "rejected", "Rejected"]] }] },
+                                                    { $eq: [{ $type: "$labCommission" }, "object"] }
+                                                ]
+                                            },
+                                            1,
+                                            0
+                                        ]
+                                    }
                                 }
                             }
                         }
@@ -2770,6 +2830,7 @@ const getDashboardDataController = asyncHandler(async (req, res) => {
                                     }
                                 },
                                 revenue: { $sum: { $ifNull: ["$total", 0] } },
+                                commission: { $sum: { $ifNull: ["$labCommission.total", 0] } },
                                 count: { $sum: 1 }
                             }
                         },
@@ -2793,6 +2854,7 @@ const getDashboardDataController = asyncHandler(async (req, res) => {
                                     }
                                 },
                                 revenue: { $sum: { $ifNull: ["$total", 0] } },
+                                commission: { $sum: { $ifNull: ["$labCommission.total", 0] } },
                                 count: { $sum: 1 }
                             }
                         },
@@ -2866,6 +2928,7 @@ const getDashboardDataController = asyncHandler(async (req, res) => {
     let dailyChartLabels = [];
     let dailyChartData = [];
     let dailyChartCounts = [];
+    let dailyChartCommission = [];
     let dailyMode = isTodayMode ? "hourly" : "daily";
 
     if (isTodayMode) {
@@ -2879,11 +2942,13 @@ const getDashboardDataController = asyncHandler(async (req, res) => {
             dailyChartLabels.push(slotLabel);
             dailyChartData.push(entry ? Math.round(entry.revenue) : 0);
             dailyChartCounts.push(entry ? entry.count : 0);
+            dailyChartCommission.push(entry ? Math.round((entry.commission || 0) * 100) / 100 : 0);
         }
     } else {
         dailyChartLabels = dailyEntries.map(item => item._id);
         dailyChartData = dailyEntries.map(item => Math.round(item.revenue));
         dailyChartCounts = dailyEntries.map(item => item.count);
+        dailyChartCommission = dailyEntries.map(item => Math.round((item.commission || 0) * 100) / 100);
     }
 
     const response = {
@@ -2901,7 +2966,9 @@ const getDashboardDataController = asyncHandler(async (req, res) => {
             pendingTests: statsData.pendingTests || 0,
             completedTests: statsData.completedTests || 0,
             cancelledBookings: statsData.cancelledBookings || 0,
-            activeFranchises: franchisees.length
+            activeFranchises: franchisees.length,
+            franchiseCommission: Math.round((statsData.franchiseCommission || 0) * 100) / 100,
+            commissionBookings: statsData.commissionBookings || 0
         },
         charts: {
             monthlyRevenue: {
@@ -2913,6 +2980,7 @@ const getDashboardDataController = asyncHandler(async (req, res) => {
                 labels: dailyChartLabels,
                 data: dailyChartData,
                 counts: dailyChartCounts,
+                commission: dailyChartCommission,
                 mode: dailyMode
             },
             topTests: {

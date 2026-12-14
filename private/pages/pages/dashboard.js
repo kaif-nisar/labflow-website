@@ -268,6 +268,31 @@
         setSparkline("spark-endDate",       monthlyData.slice(-8).map((v) => Math.max(1, Math.round(v / 1000))));
         setSparkline("spark-planType",      monthlyData.slice(-8).map((v, i) => Math.max(1, Math.round((v / 2000) + i))));
 
+        // Franchise commission: what the lab earned over its own test prices
+        // on franchise bookings in this period (cancelled ones excluded).
+        // Shown once the lab has a franchise network or such bookings.
+        const commissionCard = byId("metric-franchiseCommission");
+        if (commissionCard) {
+          const commission = Number(stats.franchiseCommission || 0);
+          const commissionBookings = Number(stats.commissionBookings || 0);
+          commissionCard.hidden = !(commissionBookings > 0 || Number(stats.activeFranchises || 0) > 0);
+          setMetric("franchiseCommission", asCurrency(commission));
+          const valueNode = byId("franchiseCommission");
+          if (valueNode) valueNode.classList.toggle("is-neg", commission < 0);
+          setTrend("trend-franchiseCommission", `${commissionBookings} booking${commissionBookings === 1 ? "" : "s"}`);
+          const note = byId("franchiseCommissionNote");
+          if (note) {
+            note.textContent = commissionBookings
+              ? `Avg ${asCurrency(Math.round((commission / commissionBookings) * 100) / 100)} per booking · what you earn over your own test prices on franchise bookings`
+              : "No franchise bookings in this period yet. Set your commission on Assign Pricing; each franchise booking adds to this.";
+          }
+          // a trend needs two points or more
+          const dailyCommission = Array.isArray(daily.commission) ? daily.commission : [];
+          const spark = byId("spark-franchiseCommission");
+          if (spark) spark.style.display = dailyCommission.length > 1 ? "" : "none";
+          if (dailyCommission.length > 1) setSparkline("spark-franchiseCommission", dailyCommission.slice(-8));
+        }
+
         drawChart("monthlyRevenue", "revenueChart", "line",
           Array.isArray(monthly.labels) ? monthly.labels : [], monthlyData, "Monthly Revenue", "#0f62fe");
 

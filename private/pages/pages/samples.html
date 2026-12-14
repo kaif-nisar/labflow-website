@@ -124,6 +124,12 @@
 
     .smp-overlay.smp-open { display: flex; }
 
+    /* The shell's .content-box is its own stacking context (isolation: isolate),
+       so the overlay's z-index cannot rise above the fixed top bar (1035) or the
+       sidebar (1040) on its own. While the popup is open, lift the whole content
+       box above them, the same way admin.css does for other page modals. */
+    .content-box:has(.smp-overlay.smp-open) { z-index: 100000 !important; }
+
     .smp-overlay .smp-dialog {
         background: #fff;
         border-radius: 12px;

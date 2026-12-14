@@ -166,6 +166,13 @@
     .tone-4 { background: linear-gradient(145deg, #ecfbe8, #daf4d1); }
     .tone-5 { background: linear-gradient(145deg, #f3efff, #e8ddff); }
     .tone-6 { background: linear-gradient(145deg, #fff2f6, #ffe2ec); }
+    .tone-7 { background: linear-gradient(145deg, #eafaf1, #d5f2e2); }
+
+    /* Franchise commission: one full-width box under the six cards */
+    .metric-card.metric-commission { grid-column: 1 / -1; min-height: 0; }
+    .metric-card.metric-commission[hidden] { display: none !important; }
+    .metric-commission .metric-note { position: relative; z-index: 2; margin-top: 4px; font-size: 12px; color: #44536b; }
+    .metric-commission .v.is-neg { color: #b42318; }
 
     .metric-head {
       position: relative;
@@ -971,6 +978,17 @@
           </div>
           <svg class="spark" viewBox="0 0 120 30" preserveAspectRatio="none" id="spark-planType">
             <polyline points="0,22 20,18 40,17 60,16 80,13 100,12 120,10" stroke="#d74483"></polyline>
+          </svg>
+        </article>
+
+        <article class="metric-card tone-7 metric-commission" id="metric-franchiseCommission" data-permission="canManagePayments canViewReports" hidden>
+          <div class="metric-head">
+            <div><div class="k">Franchise Commission</div><div class="v" id="franchiseCommission">--</div></div>
+            <span class="trend-chip" id="trend-franchiseCommission">--</span>
+          </div>
+          <div class="metric-note" id="franchiseCommissionNote">What you earn over your own test prices on franchise bookings</div>
+          <svg class="spark" viewBox="0 0 120 30" preserveAspectRatio="none" id="spark-franchiseCommission">
+            <polyline points="0,20 20,18 40,17 60,14 80,12 100,11 120,9" stroke="#14915a"></polyline>
           </svg>
         </article>
       </section>

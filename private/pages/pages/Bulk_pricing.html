@@ -64,6 +64,9 @@
     .ap-opt-meta { display: block; font-size: 11.5px; color: var(--ap-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .ap-opt-check { color: var(--ap-accent); font-size: 12px; }
     .ap-opt-empty { padding: 10px; color: var(--ap-muted); }
+    .ap-opt-group { padding: 8px 9px 3px; font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ap-faint); }
+    .ap-opt-group:first-child { padding-top: 3px; }
+    .ap-opt-off { margin-left: 2px; font-size: 10.5px; font-weight: 600; color: #b45309; }
 
     .ap-stats { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .ap-chip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 999px; background: var(--ap-soft-2); color: var(--ap-text-2); font-size: 12px; font-weight: 600; white-space: nowrap; }
@@ -139,6 +142,7 @@
     .ap-app .ap-table tbody tr.is-dirty td:first-child { box-shadow: inset 3px 0 0 var(--ap-dirty-mark); }
     .ap-app .ap-table tbody tr.is-bad td:first-child { box-shadow: inset 3px 0 0 var(--ap-err); }
     .ap-app .ap-table:not(.is-franchise) .ap-own { display: none; }
+    .ap-app .ap-table:not(.has-parent) .ap-par { display: none; }
 
     .ap-item { display: flex; align-items: center; gap: 8px; min-width: 0; }
     .ap-type { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 18px; border-radius: 5px; font-size: 9.5px; font-weight: 750; letter-spacing: .03em; text-transform: uppercase; }
@@ -160,7 +164,7 @@
     .ap-flag--warn { color: #d97706; }
 
     .ap-state { padding: 38px 16px; text-align: center; color: var(--ap-muted); }
-    .ap-state i { display: block; margin-bottom: 8px; font-size: 22px; color: var(--ap-faint); }
+    .ap-state > i, .ap-state > svg { display: block; width: fit-content; height: auto; margin: 0 auto 8px; font-size: 22px; color: var(--ap-faint); text-align: center; }
     .ap-state b { display: block; margin-bottom: 2px; color: var(--ap-text); font-size: 14px; }
     .ap-state span { display: block; font-size: 12.5px; }
     .ap-more { padding: 8px; text-align: center; }
@@ -227,7 +231,7 @@
 <div class="ap-app" id="apApp" data-portal-ui="native">
     <header class="ap-head">
         <h1 class="ap-title"><i class="fa-solid fa-tags"></i> Assign Pricing</h1>
-        <p class="ap-sub">Set what a franchise account pays per test, panel and package. <b>Commission</b> is the franchise's share of the billing price.</p>
+        <p class="ap-sub">Set what a franchise account pays per test, panel and package. <b>Commission</b> is your margin added on top: ₹1300 + 2% = ₹1326.</p>
     </header>
 
     <section class="ap-account">
@@ -272,24 +276,24 @@
                 <colgroup>
                     <col style="width:38px">
                     <col>
-                    <col style="width:96px">
+                    <col style="width:112px">
                     <col class="ap-own" style="width:96px">
                     <col style="width:112px">
                     <col style="width:122px">
                     <col style="width:104px">
-                    <col style="width:96px">
+                    <col class="ap-par" style="width:112px">
                     <col style="width:64px">
                 </colgroup>
                 <thead>
                     <tr>
                         <th class="ap-c-check"><input type="checkbox" data-ap="check-all" aria-label="Select all shown items"></th>
                         <th data-sort="name">Item<i class="fa-solid fa-sort ap-sort"></i></th>
-                        <th class="ap-num" data-sort="billing"><abbr title="Price billed to the patient (catalog Billing / Net Price)">Billing</abbr><i class="fa-solid fa-sort ap-sort"></i></th>
+                        <th class="ap-num" data-sort="billing"><abbr title="The item's own price in your Test Database" data-ap="base-head">Your price</abbr><i class="fa-solid fa-sort ap-sort"></i></th>
                         <th class="ap-num ap-own"><abbr title="What you pay for this item: the lowest rate you can give">Your cost</abbr></th>
-                        <th class="ap-num" data-sort="pct"><abbr title="The franchise's share of the billing price">Commission</abbr><i class="fa-solid fa-sort ap-sort"></i></th>
+                        <th class="ap-num" data-sort="pct"><abbr title="Your commission: % added on top of your price" data-ap="pct-head">Commission</abbr><i class="fa-solid fa-sort ap-sort"></i></th>
                         <th class="ap-num" data-sort="rate"><abbr title="Franchise rate: what this franchise pays per booking of the item">Their rate</abbr><i class="fa-solid fa-sort ap-sort"></i></th>
-                        <th class="ap-num"><abbr title="What the franchise earns per booking: billing price minus its rate">They earn</abbr></th>
-                        <th class="ap-num"><abbr title="Franchise rate minus your cost" data-ap="keep-head">You get</abbr></th>
+                        <th class="ap-num"><abbr title="What you earn per booking" data-ap="earn-head">You earn</abbr></th>
+                        <th class="ap-num ap-par"><abbr title="What the account above earns per booking" data-ap="keep-head">Parent earns</abbr></th>
                         <th class="ap-c-act"></th>
                     </tr>
                 </thead>

@@ -262,6 +262,115 @@ await check("the old Rate List payload without a type saves nothing (the bug the
   assert.equal((await priceOf(testSchema, LFT, SF))[0].price, 200);
 });
 
+await check("the lab lists every franchise account of its lab, at every level, with its parent", async () => {
+  const { status, body } = await call(pricingApi.getPricingAccounts, { user: actors.admin() });
+  assert.equal(status, 200, JSON.stringify(body));
+  assert.equal(body.data.viewer.isLabSide, true);
+  const ids = body.data.accounts.map((a) => a._id).sort();
+  assert.deepEqual(ids, [SF, SF2, F, F2].map(String).sort(), "admin, the other lab or a missing level leaked");
+  const f = body.data.accounts.find((a) => a._id === String(F));
+  assert.equal(f.parent.id, String(SF));
+  assert.equal(body.data.accounts.find((a) => a._id === String(SF)).parent, null);
+  // admin staff sees the same list
+  const staff = await call(pricingApi.getPricingAccounts, { user: actors.adminStaff() });
+  assert.equal(staff.body.data.accounts.length, 4);
+});
+
+await check("a franchise lists only the accounts it created", async () => {
+  const { status, body } = await call(pricingApi.getPricingAccounts, { user: actors.sf() });
+  assert.equal(status, 200, JSON.stringify(body));
+  assert.equal(body.data.viewer.isLabSide, false);
+  assert.deepEqual(body.data.accounts.map((a) => a._id), [String(F)]);
+});
+
+await check("the lab prices a franchisee directly and sees its parent's rate; below it still saves", async () => {
+  const { status, body } = await sheet(actors.admin(), F);
+  assert.equal(status, 200, JSON.stringify(body));
+  assert.equal(body.data.franchisee.parent.id, String(SF));
+  const items = byId(body.data.items);
+  assert.equal(items.size, 5, "the lab sees its whole catalog for a franchisee too");
+  const sfCbc = (await priceOf(testSchema, CBC, SF))[0].price;
+  assert.equal(items.get(String(CBC)).parentPrice, sfCbc);
+  assert.deepEqual(items.get(String(CBC)).uplinePrices, [sfCbc], "the whole chain above, parent first");
+  assert.deepEqual(body.data.franchisee.upline.map((a) => a.id), [String(SF)]);
+  assert.equal(items.get(String(TSH)).parentPrice, (await priceOf(testSchema, TSH, SF))[0].price);
+  // the parent has no rate for an item: no parent price
+  const f2 = await sheet(actors.admin(), F2);
+  assert.equal(f2.body.data.franchisee.parent.id, String(SF2));
+  assert.equal(byId(f2.body.data.items).get(String(LFT)).parentPrice, null);
+  // a super franchisee's sheet has no parent
+  const top = await sheet(actors.admin(), SF);
+  assert.equal(top.body.data.franchisee.parent, null);
+  assert.equal(byId(top.body.data.items).get(String(CBC)).parentPrice, null);
+  // the lab decides: a rate below the parent's is advice, not refused
+  const saved = await save(actors.admin(), [{ type: "test", testId: String(TSH), price: 5, commissionRate: 0, franchiseeId: String(F) }]);
+  assert.equal(saved.body.successCount, 1, JSON.stringify(saved.body));
+  assert.equal((await priceOf(testSchema, TSH, F))[0].price, 5);
+});
+
+await check("one item with damaged saved prices fails alone; the rest of the batch saves", async () => {
+  const BROKEN = new ObjectId();
+  await db.collection(testSchema.collection.name).insertOne({ _id: BROKEN, Name: "Broken shape", Price: 50, final_price: 120, tenantId: T, assignedPrices: { broken: true } });
+  const { status, body } = await save(actors.admin(), [
+    { type: "test", testId: String(BROKEN), price: 130, commissionRate: 8.33, franchiseeId: String(SF2) },
+    { type: "test", testId: String(LFT), price: 520, commissionRate: 4, franchiseeId: String(SF2) },
+  ]);
+  assert.equal(status, 200, JSON.stringify(body));
+  assert.equal(body.successCount, 1, JSON.stringify(body));
+  assert.equal(body.failedItems.length, 1);
+  assert.match(body.failedItems[0].reason, /damaged/);
+  assert.equal((await priceOf(testSchema, LFT, SF2))[0].price, 520);
+  assert.deepEqual((await testSchema.collection.findOne({ _id: BROKEN })).assignedPrices, { broken: true }, "damaged data is left as it was");
+  await testSchema.collection.deleteOne({ _id: BROKEN });
+});
+
+await check("an old entry with the account id as text is updated in place, not duplicated", async () => {
+  const OLD = new ObjectId();
+  await db.collection(testSchema.collection.name).insertOne({
+    _id: OLD, Name: "Old shape", Price: 50, final_price: 200, tenantId: T,
+    assignedPrices: [null, { userId: { nested: 1 }, price: 5 }, { userId: String(SF2), price: 99, commission: 0 }],
+  });
+  const { body } = await save(actors.admin(), [{ type: "test", testId: String(OLD), price: 210, commissionRate: 5, franchiseeId: String(SF2) }]);
+  assert.equal(body.successCount, 1, JSON.stringify(body));
+  const doc = await testSchema.collection.findOne({ _id: OLD });
+  const mine = doc.assignedPrices.filter((e) => e && String(e.userId) === String(SF2));
+  assert.equal(mine.length, 1, "no second entry for the same account");
+  assert.equal(mine[0].price, 210);
+  assert.ok(mine[0].userId instanceof ObjectId, "the id is stored as an ObjectId now");
+  const sheetRow = byId((await sheet(actors.admin(), SF2)).body.data.items).get(String(OLD));
+  assert.equal(sheetRow.price, 210, "the sheet (and bookings) read the new rate");
+  await testSchema.collection.deleteOne({ _id: OLD });
+});
+
+await check("an empty lab sheet says why: items under an old text lab id", async () => {
+  const NL = new ObjectId(); // a new lab whose own catalog is empty
+  const NA = new ObjectId();
+  const NS = new ObjectId();
+  await db.collection("tenants").insertOne({ _id: NL, code: "NEWLAB", name: "New Lab", modelType: "4layer" });
+  await db.collection("users").insertMany([account(NA, "newlab", "admin", NL, null), account(NS, "newlab/sf", "superFranchisee", NL, NA)]);
+  const newAdmin = { _id: NA, role: "admin", username: "newlab", tenantId: { _id: NL, code: "NEWLAB", modelType: "4layer" } };
+
+  let { status, body } = await sheet(newAdmin, NS);
+  assert.equal(status, 200, JSON.stringify(body));
+  assert.equal(body.data.items.length, 0);
+  assert.equal(body.data.diagnostics.test.thisLab, 0);
+
+  await db.collection(testSchema.collection.name).insertMany([
+    { Name: "Master CBC", Price: 50, final_price: 200, tenantId: null, assignedPrices: [] },
+    { Name: "Text id test", Price: 50, final_price: 200, tenantId: String(NL), assignedPrices: [] },
+  ]);
+  ({ status, body } = await sheet(newAdmin, NS));
+  assert.equal(status, 200, JSON.stringify(body));
+  assert.equal(body.data.items.length, 0, "a master or text-id item leaked into the lab sheet");
+  assert.equal(body.data.diagnostics.test.labIdAsText, 1);
+  assert.equal("master" in body.data.diagnostics.test, false, "the shared master catalog plays no part here");
+  assert.equal(body.data.diagnostics.panel.thisLab, 0);
+
+  // a lab with items gets no diagnostics
+  ({ body } = await sheet(actors.admin(), SF));
+  assert.equal(body.data.diagnostics, null);
+});
+
 await mongoose.connection.db.dropDatabase();
 await mongoose.disconnect();
 if (failures) {

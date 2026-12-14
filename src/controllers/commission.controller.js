@@ -8,7 +8,7 @@ import { Types } from "mongoose";
 import mongoose from "mongoose";
 import { hydrateLiveCatalogSampleTypes } from "../utils/bookingPackageResolver.js";
 import { ApiError } from "../utils/apiError.js";
-import { idOf, loadManagedUser, resolvePrincipal, toObjectId } from "../utils/franchiseHierarchy.js";
+import { NETWORK_ROLES, idOf, loadManagedUser, resolvePrincipal, toObjectId } from "../utils/franchiseHierarchy.js";
 
 // ---------------------------------------------------------------------------
 // Price assignment rules (Assign Price, Rate List, Bulk Pricing)
@@ -155,6 +155,11 @@ const assignTestPrice = asyncHandler(async (req, res) => {
           continue;
         }
         const itemName = doc.Name || doc.name || doc.packageName || "This item";
+        if (doc.assignedPrices !== undefined && doc.assignedPrices !== null && !Array.isArray(doc.assignedPrices)) {
+          // old or imported data: a list update would fail for the whole batch
+          failedItems.push({ testId: item.testId, reason: `${itemName}: its saved prices are damaged (not a list), so it cannot be priced` });
+          continue;
+        }
         const floor = guard.floorFor(doc, itemName);
         if (item.price < floor) {
           failedItems.push({ testId: item.testId, reason: `${itemName}: price below your own price ₹${floor}` });
@@ -167,11 +172,18 @@ const assignTestPrice = asyncHandler(async (req, res) => {
         continue;
       }
 
+      // an entry may hold the account id as an ObjectId or (old data) as text:
+      // update the first entry of the account either way, the one bookings
+      // read, and store its id as an ObjectId from now on. Written through the
+      // driver: mongoose would cast the text id in the filter to an ObjectId.
+      const labId = toObjectId(tenantId);
+      const accountIds = (item) => [new Types.ObjectId(item.franchiseeId), String(item.franchiseeId)];
       const updateOps = valid.map((item) => ({
         updateOne: {
-          filter: { _id: item.testId, tenantId, "assignedPrices.userId": new Types.ObjectId(item.franchiseeId) },
+          filter: { _id: new Types.ObjectId(item.testId), tenantId: labId, "assignedPrices.userId": { $in: accountIds(item) } },
           update: {
             $set: {
+              "assignedPrices.$.userId": new Types.ObjectId(item.franchiseeId),
               "assignedPrices.$.price": item.price,
               "assignedPrices.$.commission": item.commissionRate,
               "assignedPrices.$.assignedBy": assignedBy,
@@ -182,10 +194,11 @@ const assignTestPrice = asyncHandler(async (req, res) => {
       }));
       const pushOps = valid.map((item) => ({
         updateOne: {
-          filter: { _id: item.testId, tenantId, "assignedPrices.userId": { $ne: new Types.ObjectId(item.franchiseeId) } },
+          filter: { _id: new Types.ObjectId(item.testId), tenantId: labId, "assignedPrices.userId": { $nin: accountIds(item) } },
           update: {
             $push: {
               assignedPrices: {
+                _id: new Types.ObjectId(),
                 userId: new Types.ObjectId(item.franchiseeId),
                 assignedBy,
                 price: item.price,
@@ -197,10 +210,23 @@ const assignTestPrice = asyncHandler(async (req, res) => {
         },
       }));
       // update first, then push: run together, a fresh push could be updated
-      // again by the first batch and counted twice
-      const updated = await model.bulkWrite(updateOps, { ordered: false });
-      const pushed = await model.bulkWrite(pushOps, { ordered: false });
-      results[type] = (updated.modifiedCount || 0) + (pushed.modifiedCount || 0);
+      // again by the first batch and counted twice. One bad document must not
+      // fail the batch: its write error is reported for that item only.
+      const runOps = async (ops) => {
+        try {
+          return (await model.collection.bulkWrite(ops, { ordered: false })).modifiedCount || 0;
+        } catch (error) {
+          if (!Array.isArray(error?.writeErrors) && !error?.result) throw error;
+          (error.writeErrors || []).forEach((writeError) => {
+            const failed = valid[writeError.index];
+            if (failed) failedItems.push({ testId: failed.testId, reason: "Could not save this item's price" });
+          });
+          return error.result?.modifiedCount ?? error.result?.nModified ?? 0;
+        }
+      };
+      const updated = await runOps(updateOps);
+      const pushed = await runOps(pushOps);
+      results[type] = updated + pushed;
     }
 
     const testSuccess = results.test || 0;
@@ -232,10 +258,30 @@ const assignTestPrice = asyncHandler(async (req, res) => {
 // price (the floor). Only those two assignedPrices entries leave the database.
 // Saving goes through assignTestPrice, which writes only the items it is sent.
 const PRICING_SHEET_SOURCES = [
-  { type: "test", model: testSchema, name: "$Name", short: "$Short_name", mrp: "$Price" },
-  { type: "panel", model: addPannel, name: "$name", short: "$Short_name", mrp: "$price" },
-  { type: "package", model: Package, name: "$packageName", short: { $literal: "" }, mrp: "$packageFee" },
+  { type: "test", model: testSchema, name: "$Name", short: "$Short_name", mrp: "$Price", fields: { name: "Name", short: "Short_name", mrp: "Price" } },
+  { type: "panel", model: addPannel, name: "$name", short: "$Short_name", mrp: "$price", fields: { name: "name", short: "Short_name", mrp: "price" } },
+  { type: "package", model: Package, name: "$packageName", short: { $literal: "" }, mrp: "$packageFee", fields: { name: "packageName", short: "", mrp: "packageFee" } },
 ];
+
+/**
+ * Counts only, for a lab whose sheet came back empty: its own catalog (the
+ * Test Database filter), copies saved with the lab id as text or with the
+ * admin's user id as lab, and items its admin created. Raw collection counts,
+ * so the stored values are compared as is.
+ */
+async function describeLabCatalog(tenantId, adminId) {
+  const counts = await Promise.all(CATALOG_MODELS.map(async ({ type, model }) => {
+    const raw = model.collection;
+    const [thisLab, labIdAsText, adminIdAsLab, createdByAdmin] = await Promise.all([
+      model.countDocuments({ tenantId }),
+      raw.countDocuments({ tenantId: String(tenantId) }),
+      adminId ? raw.countDocuments({ tenantId: adminId }) : 0,
+      adminId ? raw.countDocuments({ createdBy: adminId, tenantId: { $ne: tenantId } }) : 0,
+    ]);
+    return [type, { thisLab, labIdAsText, adminIdAsLab, createdByAdmin }];
+  }));
+  return Object.fromEntries(counts);
+}
 
 const toMoneyOrNull = (value) => {
   if (value === undefined || value === null || value === "") return null;
@@ -265,6 +311,84 @@ const assignedPriceEntryOf = (userId) => ({
   ],
 });
 
+/** One sheet row from a projected catalog document. */
+const toSheetRow = (type, doc, isLabSide) => ({
+  type,
+  id: doc.id,
+  name: String(doc.name ?? "").trim(),
+  short: String(doc.short ?? "").trim(),
+  code: Number.isFinite(Number(doc.code)) && doc.code !== null && doc.code !== "" ? Number(doc.code) : null,
+  mrp: toMoneyOrNull(doc.mrp),
+  billing: toMoneyOrNull(doc.billing),
+  // the lowest price this account may give (assignTestPrice's floor)
+  own: isLabSide ? 0 : (toMoneyOrNull(doc.own?.price) ?? 0),
+  price: doc.target ? toMoneyOrNull(doc.target.price) : null,
+  assignedAt: doc.target?.assignedAt || null,
+  // lab side pricing a franchisee or sub franchisee: the rates of the accounts
+  // above it (parent first), which bookings pay out up the chain
+  uplinePrices: (Array.isArray(doc.upline) ? doc.upline : []).map((entry) => (entry ? toMoneyOrNull(entry.price) : null)),
+  parentPrice: Array.isArray(doc.upline) && doc.upline[0] ? toMoneyOrNull(doc.upline[0].price) : null,
+});
+
+/**
+ * The accounts above a franchise account, parent first, up to the lab: the
+ * chain a booking by it pays commissions to. Stops at the first account that
+ * is not a franchise account (the admin, or a staff creator).
+ */
+async function loadUpline(target, tenantId) {
+  const chain = [];
+  const seen = new Set([String(target._id)]);
+  let cursor = toObjectId(target.createdBy);
+  for (let depth = 0; cursor && depth < 8; depth += 1) {
+    const key = String(cursor);
+    if (seen.has(key)) break; // a loop in bad data
+    seen.add(key);
+    const row = await User.findOne({ _id: cursor, tenantId }).select("_id fullName username role createdBy").lean();
+    if (!row || !NETWORK_ROLES.includes(row.role)) break;
+    chain.push(row);
+    cursor = toObjectId(row.createdBy);
+  }
+  return chain;
+}
+
+const entryIdOf = (entry) => {
+  const value = entry?.userId;
+  if (value === null || value === undefined) return "";
+  try {
+    return String(value._id ?? value);
+  } catch {
+    return "";
+  }
+};
+
+/**
+ * The lab sheet read the way Test Database reads the catalog (mongoose find,
+ * same filter). Used only when the aggregation found nothing although the
+ * catalog count says this lab has items.
+ */
+async function loadLabSheetWithFind(tenantId, targetId, uplineIds = []) {
+  const key = String(targetId);
+  const uplineKeys = uplineIds.map(String);
+  const sheets = await Promise.all(PRICING_SHEET_SOURCES.map(async ({ type, model, fields }) => {
+    const select = [fields.name, fields.short, fields.mrp, "bookingCode", "final_price", "assignedPrices"].filter(Boolean).join(" ");
+    const docs = await model.find({ tenantId }).select(select).lean();
+    return docs.map((doc) => {
+      const entries = Array.isArray(doc.assignedPrices) ? doc.assignedPrices : [];
+      return toSheetRow(type, {
+        id: String(doc._id),
+        name: doc[fields.name],
+        short: fields.short ? doc[fields.short] : "",
+        code: doc.bookingCode,
+        mrp: doc[fields.mrp],
+        billing: doc.final_price,
+        target: entries.find((entry) => entryIdOf(entry) === key) || null,
+        upline: uplineKeys.map((upKey) => entries.find((entry) => entryIdOf(entry) === upKey) || null),
+      }, true);
+    });
+  }));
+  return sheets.flat();
+}
+
 const getFranchisePricingSheet = asyncHandler(async (req, res) => {
   try {
     const franchiseeId = String(req.query?.franchiseeId || "").trim();
@@ -285,6 +409,11 @@ const getFranchisePricingSheet = asyncHandler(async (req, res) => {
       ? { tenantId }
       : { tenantId, "assignedPrices.userId": { $in: [principal.objectId, principal.id] } };
 
+    // the lab may price any level directly; below a super franchisee the
+    // accounts above the target earn their cut of each booking
+    const upline = principal.isLabSide ? await loadUpline(target, tenantId) : [];
+    const parent = upline[0] || null;
+
     const sheets = await Promise.all(PRICING_SHEET_SOURCES.map(async (source) => {
       const project = {
         _id: 0,
@@ -297,33 +426,90 @@ const getFranchisePricingSheet = asyncHandler(async (req, res) => {
         target: assignedPriceEntryOf(target._id),
       };
       if (!principal.isLabSide) project.own = assignedPriceEntryOf(principal.id);
+      if (upline.length) project.upline = upline.map((account) => assignedPriceEntryOf(account._id));
 
       const docs = await source.model.aggregate([{ $match: match }, { $project: project }]);
-      return docs.map((doc) => ({
-        type: source.type,
-        id: doc.id,
-        name: String(doc.name ?? "").trim(),
-        short: String(doc.short ?? "").trim(),
-        code: Number.isFinite(Number(doc.code)) && doc.code !== null && doc.code !== "" ? Number(doc.code) : null,
-        mrp: toMoneyOrNull(doc.mrp),
-        billing: toMoneyOrNull(doc.billing),
-        // the lowest price this account may give (assignTestPrice's floor)
-        own: principal.isLabSide ? 0 : (toMoneyOrNull(doc.own?.price) ?? 0),
-        price: doc.target ? toMoneyOrNull(doc.target.price) : null,
-        assignedAt: doc.target?.assignedAt || null,
-      }));
+      return docs.map((doc) => toSheetRow(source.type, doc, principal.isLabSide));
     }));
 
+    let items = sheets.flat();
+    let diagnostics = null;
+    if (principal.isLabSide && !items.length) {
+      // an empty lab sheet says where this lab's items are, so the page can
+      // tell "nothing added yet" from "saved under another id"
+      diagnostics = await describeLabCatalog(tenantId, principal.objectId);
+      if (Object.values(diagnostics).some((counts) => counts.thisLab > 0)) {
+        items = await loadLabSheetWithFind(tenantId, target._id, upline.map((account) => account._id));
+      }
+    }
     return res.status(200).json({
       success: true,
       data: {
         viewer: { isLabSide: principal.isLabSide, role: principal.role },
-        franchisee: { id: String(target._id), fullName: target.fullName || "", role: target.role || "" },
-        items: sheets.flat(),
+        franchisee: {
+          id: String(target._id),
+          fullName: target.fullName || "",
+          role: target.role || "",
+          parent: parent
+            ? { id: String(parent._id), fullName: parent.fullName || "", username: parent.username || "", role: parent.role || "" }
+            : null,
+          upline: upline.map((account) => ({
+            id: String(account._id),
+            fullName: account.fullName || "",
+            username: account.username || "",
+            role: account.role || "",
+          })),
+        },
+        items,
+        diagnostics: items.length ? null : diagnostics,
       },
     });
   } catch (error) {
     return sendPricingError(res, error, "Could not load the price list.");
+  }
+});
+
+// Accounts the Assign Pricing page offers: exactly the ones saving accepts.
+// The lab (admin, admin staff) prices every franchise account of its lab, at
+// any level; a franchise prices only the accounts it created.
+const getPricingAccounts = asyncHandler(async (req, res) => {
+  try {
+    const principal = resolvePrincipal(req.user);
+    const tenantId = toObjectId(principal.tenantId);
+    if (!tenantId) {
+      return res.status(400).json({ success: false, message: "Lab context is missing." });
+    }
+    const filter = { tenantId, role: { $in: NETWORK_ROLES } };
+    if (!principal.isLabSide) filter.createdBy = principal.objectId;
+
+    const users = await User.find(filter)
+      .select("_id fullName username role city state isActive createdBy")
+      .populate("createdBy", "fullName username role")
+      .sort({ createdAt: 1 })
+      .lean();
+
+    const accounts = users.map((user) => {
+      const creator = user.createdBy && typeof user.createdBy === "object" ? user.createdBy : null;
+      const parent = creator && NETWORK_ROLES.includes(creator.role)
+        ? { id: String(creator._id), fullName: creator.fullName || "", username: creator.username || "", role: creator.role }
+        : null;
+      return {
+        _id: String(user._id),
+        fullName: user.fullName || "",
+        username: user.username || "",
+        role: user.role,
+        city: user.city || "",
+        state: user.state || "",
+        isActive: user.isActive !== false,
+        parent,
+      };
+    });
+    return res.status(200).json({
+      success: true,
+      data: { viewer: { isLabSide: principal.isLabSide, role: principal.role }, accounts },
+    });
+  } catch (error) {
+    return sendPricingError(res, error, "Could not load franchise accounts.");
   }
 });
 
@@ -1300,5 +1486,6 @@ export {
   getLedgerEntries,
   assignSingleTestPrice,
   getFranchisePricingSheet,
+  getPricingAccounts,
   getBusinessAnalytics,
 };

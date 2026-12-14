@@ -2,14 +2,25 @@
    Assign Pricing: price the tests, panels and packages of one franchise
    account on one page (admin and franchise portals share this file).
 
-   API  GET /api/v1/user/get-super-franchisee             accounts this login created
+   API  GET /api/v1/user/franchise-pricing-accounts        accounts this login may price
         GET /api/v1/user/franchise-pricing?franchiseeId=  the price sheet of one account
         PUT /api/v1/user/assign-prices                    writes only the items it is sent
 
+   Who prices whom: the lab (admin) prices every franchise account of its lab,
+   at any level, from its own Test Database; a franchise prices only the
+   accounts it created, and only the items the lab assigned to it.
+
    Money: the franchise rate (₹) is what is stored and what a booking charges
-   the franchise. Commission % = (billing − rate) / billing: the franchise's
-   share of the billing price, typed and shown for convenience.
-   A franchise viewer can never go below its own price ("your cost").
+   the franchise. Commission is the viewer's margin ON TOP of its base price:
+     lab        base = the item's own price (Test Database price, final_price)
+     franchise  base = its own rate for the item ("your cost")
+     rate = base × (1 + % / 100)      e.g. ₹1300 + 2% = ₹1326, you earn ₹26
+   A franchise viewer can never go below its own rate.
+   Bookings pay each account above the booker (rate below − its own rate); the
+   lab keeps the rest (NewBooking.controller.js). When the lab prices a
+   franchisee or sub franchisee, the page previews that chain per item:
+   "You earn" is what the lab keeps over its own price, "<parent> earns" the
+   parent's cut. The lab's commission per booking shows on its dashboard.
    ========================================================================== */
 (function initAssignPricingPage() {
     "use strict";
@@ -35,7 +46,10 @@
     const TYPE_ORDER = { test: 0, panel: 1, package: 2 };
     const TYPE_LABEL = { test: "Test", panel: "Panel", package: "Pkg" };
     const ROLE_LABEL = { superFranchisee: "Super Franchisee", franchisee: "Franchisee", subFranchisee: "Sub Franchisee" };
+    const ROLE_GROUP = { superFranchisee: "Super franchisees", franchisee: "Franchisees", subFranchisee: "Sub franchisees" };
+    const ROLE_ORDER = { superFranchisee: 0, franchisee: 1, subFranchisee: 2 };
     const PCT_RE = /^\d{0,3}(\.\d{0,2})?$/;
+    const MAX_PCT = 500;
     const RATE_RE = /^\d{0,8}(\.\d{0,2})?$/;
     const LAST_ACCOUNT_KEY = "lf:assign-pricing:account";
 
@@ -56,6 +70,9 @@
         table: el("table"),
         checkAll: el("check-all"),
         keepHead: el("keep-head"),
+        baseHead: el("base-head"),
+        pctHead: el("pct-head"),
+        earnHead: el("earn-head"),
         rows: el("rows"),
         state: el("state"),
         more: el("more"),
@@ -79,6 +96,8 @@
         accounts: [],
         account: null,
         viewer: { isLabSide: true, role: "" },
+        parent: null, // the account above the selected one (lab side, lower levels)
+        upline: [], // parent, grandparent, … up to the lab (lab side)
         rows: [],
         rowByKey: new Map(),
         view: [],
@@ -150,31 +169,75 @@
 
     /* ---------------- price math ---------------- */
     const hasBilling = (row) => isNum(row.billing) && row.billing > 0;
-    // % works only when the billing price leaves room above the floor
-    const pctEnabled = (row) => hasBilling(row) && row.own <= row.billing;
-    const maxPctOf = (row) => (pctEnabled(row) ? Math.floor(((row.billing - row.own) / row.billing) * 10000) / 100 : 0);
-    const pctFor = (row, rate) => (hasBilling(row) && isNum(rate) ? round2(((row.billing - rate) / row.billing) * 100) : null);
+    // the price the commission is added on top of
+    const baseOf = (row) => (state.viewer.isLabSide ? row.billing : row.own);
+    const hasBase = (row) => isNum(baseOf(row)) && baseOf(row) > 0;
+    const pctEnabled = hasBase;
+    const pctFor = (row, rate) => (hasBase(row) && isNum(rate) ? round2(((rate - baseOf(row)) / baseOf(row)) * 100) : null);
     const pctTextFor = (row, rate) => {
         const pct = pctFor(row, rate);
         return pct === null ? "" : String(pct);
     };
-    const rateFor = (row, pct) => Math.max(round2(row.billing * (1 - pct / 100)), row.own);
+    const rateFor = (row, pct) => Math.min(round2(baseOf(row) * (1 + pct / 100)), MAX_PRICE);
     const isDirty = (row) => isNum(row.rate) && !same(row.rate, row.orig);
+
+    /**
+     * One booking of this item by the selected account, the way bookings pay
+     * out (NewBooking.controller.js): each account above earns (rate below −
+     * its rate) when positive; the lab keeps the rest.
+     */
+    function payoutOf(row) {
+        if (!isNum(row.rate)) return null;
+        let current = row.rate;
+        let paid = 0;
+        const earns = state.upline.map((account, index) => {
+            const price = row.uplinePrices[index];
+            if (!isNum(price)) return null; // no rate: earns nothing, skipped
+            const cut = round2(current - price);
+            current = price;
+            if (cut <= 0) return 0;
+            paid = round2(paid + cut);
+            return cut;
+        });
+        const labGets = round2(row.rate - paid);
+        return { earns, labGets };
+    }
+
+    /** What the signed-in account earns per booking of this item at the typed rate. */
+    function youEarnOf(row) {
+        if (!isNum(row.rate)) return null;
+        if (!state.viewer.isLabSide) return round2(row.rate - row.own);
+        if (!hasBilling(row)) return null;
+        return round2(payoutOf(row).labGets - row.billing);
+    }
 
     function issueOf(row) {
         const rate = row.rate;
         if (!isNum(rate)) return "";
         if (rate < 0 || rate > MAX_PRICE) return "Enter a valid rate";
-        if (rate < row.own - 0.004) return `Below your cost ${money(row.own)}`;
-        if (hasBilling(row) && rate > Math.max(row.billing, row.own) + 0.004) {
-            return `Above the billing price ${money(row.billing)}: the franchise would lose on every booking`;
+        if (!state.viewer.isLabSide && rate < row.own - 0.004) return `Below your cost ${money(row.own)}`;
+        return "";
+    }
+
+    /** Advice that never blocks saving: the lab decides. */
+    function warnOf(row) {
+        if (!isNum(row.rate) || !state.viewer.isLabSide) return "";
+        const parent = state.parent;
+        const parentPrice = row.uplinePrices[0];
+        if (parent && isNum(parentPrice) && row.rate < parentPrice - 0.004) {
+            return `Below the rate of ${parent.name} (${money(parentPrice)}): ${parent.name} earns nothing on this`;
+        }
+        const earn = youEarnOf(row);
+        if (isNum(earn) && earn < -0.004) {
+            const keeps = payoutOf(row).labGets;
+            return same(keeps, row.rate)
+                ? `Below your own price ${money(row.billing)}: you earn no commission on this`
+                : `You keep ${money(keeps)} per booking, below your own price ${money(row.billing)}`;
         }
         return "";
     }
 
-    const pctLimitHint = (row) => (state.viewer.isLabSide
-        ? "Commission can be 0 to 100%"
-        : `Max ${maxPctOf(row)}% here: your cost is ${money(row.own)}`);
+    const pctLimitHint = () => `Commission can be 0 to ${MAX_PCT}%`;
 
     /* ---------------- rows ---------------- */
     function makeRow(item) {
@@ -192,6 +255,8 @@
             meta: [short && short.toLowerCase() !== name.toLowerCase() ? short : "", code ? `#${code}` : ""].filter(Boolean).join(" · "),
             billing: isNum(billing) ? billing : null,
             own,
+            uplinePrices: (Array.isArray(item.uplinePrices) ? item.uplinePrices : [item.parentPrice])
+                .map((value) => (value === null || value === undefined || !isNum(Number(value)) ? null : Number(value))),
             orig: isNum(orig) ? orig : null,
             rate: null,
             rateText: "",
@@ -226,7 +291,7 @@
         if (status === "priced" && row.orig === null) return false;
         if (status === "unpriced" && row.orig !== null) return false;
         if (status === "edited" && !isDirty(row)) return false;
-        if (status === "issues" && !issueOf(row) && !row.saveError) return false;
+        if (status === "issues" && !issueOf(row) && !row.saveError && !warnOf(row)) return false;
         return terms.every((term) => row.search.includes(term));
     }
 
@@ -271,17 +336,38 @@
         if (state.selected.has(row.key)) classes.push("is-selected");
 
         let earn = '<span class="ap-dim">—</span>';
-        if (isNum(row.rate) && hasBilling(row)) {
-            const value = round2(row.billing - row.rate);
-            earn = `<span class="ap-earn${value < 0 ? " is-neg" : ""}">${money(value)}</span>`;
+        const youEarn = youEarnOf(row);
+        if (isNum(youEarn)) {
+            let title = "";
+            if (state.viewer.isLabSide && state.upline.length) {
+                const payout = payoutOf(row);
+                const cuts = state.upline.map((account, index) => (isNum(payout.earns[index]) ? `${account.name} ${money(payout.earns[index])}` : "")).filter(Boolean);
+                title = `Per booking: ${money(row.rate)} paid${cuts.length ? `, ${cuts.join(", ")}` : ""}, you keep ${money(payout.labGets)} (your price ${money(row.billing)})`;
+            }
+            earn = `<span class="ap-earn${youEarn < 0 ? " is-neg" : ""}"${title ? ` title="${esc(title)}"` : ""}>${money(youEarn)}</span>`;
         }
-        const keep = isNum(row.rate) ? `<span class="ap-keep">${money(round2(row.rate - row.own))}</span>` : '<span class="ap-dim">—</span>';
+        let keep = '<span class="ap-dim">—</span>';
+        const parent = state.parent;
+        if (parent) {
+            // lab pricing a lower level: what the account above it earns per booking
+            const parentPrice = row.uplinePrices[0];
+            if (!isNum(parentPrice)) {
+                keep = `<span class="ap-dim" title="${esc(`${parent.name} has no rate for this item, so it earns nothing on it`)}">—</span>`;
+            } else if (isNum(row.rate)) {
+                keep = `<span class="ap-keep" title="${esc(`Rate of ${parent.name}: ${money(parentPrice)}`)}">${money(payoutOf(row).earns[0] || 0)}</span>`;
+            } else {
+                keep = `<span class="ap-dim" title="${esc(`Rate of ${parent.name}: ${money(parentPrice)}`)}">—</span>`;
+            }
+        }
+        const warn = warnOf(row);
 
         let act = "";
         const message = row.saveError || issue;
         if (bad || legacy) {
             const text = legacy ? `${issue} (saved earlier)` : message;
             act += `<span class="ap-flag${legacy ? " ap-flag--warn" : ""}" title="${esc(text)}"><i class="fa-solid fa-${legacy ? "triangle-exclamation" : "circle-exclamation"}"></i></span>`;
+        } else if (warn) {
+            act += `<span class="ap-flag ap-flag--warn" title="${esc(warn)}"><i class="fa-solid fa-triangle-exclamation"></i></span>`;
         }
         if (dirty || row.saveError) {
             const was = row.orig === null ? "not priced" : `${money(row.orig)} saved`;
@@ -293,9 +379,9 @@
     function rowHtml(row) {
         const parts = rowParts(row);
         const pctOn = pctEnabled(row);
-        const offTitle = hasBilling(row)
-            ? "Your cost is above the billing price: set the rate directly"
-            : "No billing price: set the rate directly";
+        const offTitle = state.viewer.isLabSide
+            ? "This item has no price in Test Database: set the rate directly"
+            : "You have no rate for this item: set the rate directly";
         return `<tr class="${parts.className}" data-key="${esc(row.key)}">`
             + `<td class="ap-c-check"><input type="checkbox" data-role="check"${state.selected.has(row.key) ? " checked" : ""} aria-label="Select ${esc(row.name)}"></td>`
             + `<td><div class="ap-item"><span class="ap-type ap-type--${esc(row.type)}">${TYPE_LABEL[row.type] || ""}</span>`
@@ -309,7 +395,7 @@
             + `<td class="ap-num"><span class="ap-rate${parts.rateBad ? " is-bad" : ""}"><span>₹</span>`
             + `<input data-role="rate" inputmode="decimal" autocomplete="off" value="${esc(row.rateText)}" placeholder="Not set" aria-label="Franchise rate for ${esc(row.name)}"></span></td>`
             + `<td class="ap-num" data-cell="earn">${parts.earn}</td>`
-            + `<td class="ap-num ap-keep-cell" data-cell="keep">${parts.keep}</td>`
+            + `<td class="ap-num ap-keep-cell ap-par" data-cell="keep">${parts.keep}</td>`
             + `<td class="ap-c-act"><span class="ap-act" data-cell="act">${parts.act}</span></td>`
             + "</tr>";
     }
@@ -319,14 +405,22 @@
     }
 
     /** Refreshes one rendered row in place; `keep` is the box being typed in. */
+    // Rewrites a cell only when its markup changed: a click that blurs a box
+    // repaints the row, and must still land on the same undo button.
+    function setCell(cell, html) {
+        if (cell.dataset.html === html) return;
+        cell.dataset.html = html;
+        cell.innerHTML = html;
+    }
+
     function paintRow(row, keep) {
         const tr = rowElement(row);
         if (!tr) return;
         const parts = rowParts(row);
         tr.className = parts.className;
-        tr.querySelector('[data-cell="earn"]').innerHTML = parts.earn;
-        tr.querySelector('[data-cell="keep"]').innerHTML = parts.keep;
-        tr.querySelector('[data-cell="act"]').innerHTML = parts.act;
+        setCell(tr.querySelector('[data-cell="earn"]'), parts.earn);
+        setCell(tr.querySelector('[data-cell="keep"]'), parts.keep);
+        setCell(tr.querySelector('[data-cell="act"]'), parts.act);
         const pct = tr.querySelector('input[data-role="pct"]');
         const rate = tr.querySelector('input[data-role="rate"]');
         if (pct !== keep && pct.value !== row.pctText) pct.value = row.pctText;
@@ -380,7 +474,7 @@
             "no-accounts": ["fa-user-plus", "No franchise accounts yet", "Accounts you create appear here for pricing."],
             loading: ["fa-spinner fa-spin", "Loading prices…", ""],
             "no-items": state.viewer.isLabSide
-                ? ["fa-flask", "Your catalog is empty", "Add tests, panels or packages in Test Database first; they appear here for pricing."]
+                ? ["fa-flask", "No tests, panels or packages in your Test Database", "Add them under Test Database (Test Directory, Test Panels, Test Packages). They show here automatically, ready to price."]
                 : ["fa-lock", "Nothing is assigned to you yet", `Your lab has not set your price for any test, panel or package. Once it does (from its Assign Pricing page), those items appear here and you can price them for ${franchiseName}.`],
             "no-match": ["fa-filter-circle-xmark", "No item matches these filters", ""],
             error: ["fa-triangle-exclamation", "Something went wrong", ""],
@@ -451,6 +545,7 @@
         const role = state.account ? ROLE_LABEL[state.account.roleKey] : "";
         dom.stats.innerHTML = [
             role ? `<span class="ap-chip ap-chip--role">${esc(role)}</span>` : "",
+            state.parent ? `<span class="ap-chip" title="${esc(`${state.parent.name} earns this account's rate minus its own rate on each booking`)}">under <b>${esc(state.parent.name)}</b></span>` : "",
             `<span class="ap-chip"><b>${rows.length.toLocaleString("en-IN")}</b> items</span>`,
             `<span class="ap-chip ap-chip--ok"><b>${priced.length.toLocaleString("en-IN")}</b> priced</span>`,
             rows.length - priced.length ? `<span class="ap-chip ap-chip--warn"><b>${(rows.length - priced.length).toLocaleString("en-IN")}</b> not priced</span>` : "",
@@ -518,11 +613,14 @@
     }
 
     /* ---------------- account picker ---------------- */
+    const personName = (user) => decode(user?.fullName) || decode(user?.username) || "Unnamed account";
+
     function toAccount(user) {
-        const id = String(user?._id || "");
+        const id = String(user?._id || user?.id || "");
         const username = decode(user?.username);
-        const name = decode(user?.fullName) || username || "Unnamed account";
+        const name = personName(user);
         const role = ROLE_LABEL[user?.role] || "";
+        const parentName = user?.parent ? personName(user.parent) : "";
         // only the parts that exist: no "(, )" for accounts without an address
         const place = [user?.city ?? user?.address?.city, user?.state ?? user?.address?.state].map(decode).filter(Boolean).join(", ");
         return {
@@ -530,11 +628,14 @@
             name,
             username,
             roleKey: user?.role || "",
+            inactive: user?.isActive === false,
             label: username && username !== name ? `${name} (@${username})` : name,
-            meta: [username ? `@${username}` : "", role, place].filter(Boolean).join(" · "),
-            search: [name, username, role, place, user?.email, user?.mobile, user?.phone].map(decode).join(" ").toLowerCase(),
+            meta: [username ? `@${username}` : "", parentName ? `under ${parentName}` : "", place].filter(Boolean).join(" · "),
+            search: [name, username, role, parentName, place, user?.email, user?.mobile, user?.phone].map(decode).join(" ").toLowerCase(),
         };
     }
+
+    const compareAccounts = (a, b) => ((ROLE_ORDER[a.roleKey] ?? 9) - (ROLE_ORDER[b.roleKey] ?? 9)) || collator.compare(a.name, b.name);
 
     function renderPicker() {
         const { query } = state.picker;
@@ -543,11 +644,21 @@
         state.picker.matches = found;
         state.picker.active = Math.min(state.picker.active, Math.max(0, found.length - 1));
         const current = state.account?.id;
+        // one heading per level when the list mixes levels (the lab's view)
+        const grouped = new Set(state.accounts.map((account) => account.roleKey)).size > 1;
+        let lastGroup = null;
         dom.pickerList.innerHTML = found.length
-            ? found.map((account, index) => `<li class="ap-opt${index === state.picker.active ? " is-active" : ""}" role="option" id="apOpt${index}" data-index="${index}" aria-selected="${account.id === current}">`
-                + `<span class="ap-opt-main"><span class="ap-opt-name">${esc(account.name)}</span>${account.meta ? `<span class="ap-opt-meta">${esc(account.meta)}</span>` : ""}</span>`
-                + (account.id === current ? '<i class="fa-solid fa-check ap-opt-check"></i>' : "")
-                + "</li>").join("")
+            ? found.map((account, index) => {
+                let head = "";
+                if (grouped && account.roleKey !== lastGroup) {
+                    lastGroup = account.roleKey;
+                    head = `<li class="ap-opt-group" role="presentation">${esc(ROLE_GROUP[account.roleKey] || "Other accounts")}</li>`;
+                }
+                return head + `<li class="ap-opt${index === state.picker.active ? " is-active" : ""}" role="option" id="apOpt${index}" data-index="${index}" aria-selected="${account.id === current}">`
+                    + `<span class="ap-opt-main"><span class="ap-opt-name">${esc(account.name)}${account.inactive ? ' <span class="ap-opt-off">inactive</span>' : ""}</span>${account.meta ? `<span class="ap-opt-meta">${esc(account.meta)}</span>` : ""}</span>`
+                    + (account.id === current ? '<i class="fa-solid fa-check ap-opt-check"></i>' : "")
+                    + "</li>";
+            }).join("")
             : `<li class="ap-opt-empty">No account matches “${esc(query)}”</li>`;
         dom.pickerInput.setAttribute("aria-activedescendant", found.length ? `apOpt${state.picker.active}` : "");
         dom.pickerList.querySelector(".ap-opt.is-active")?.scrollIntoView({ block: "nearest" });
@@ -638,10 +749,12 @@
         setMessage("loading-accounts");
         dom.pickerInput.disabled = true;
         try {
-            const { response, body } = await requestJson(`${API}/get-super-franchisee`);
+            const { response, body } = await requestJson(`${API}/franchise-pricing-accounts`);
             if (!response.ok || body.success === false) throw failureOf(response, body, "franchise accounts");
-            const list = Array.isArray(body.data) ? body.data : Array.isArray(body.message) ? body.message : [];
-            state.accounts = list.map(toAccount).filter((account) => account.id);
+            const data = body.data || {};
+            if (data.viewer) state.viewer = { isLabSide: Boolean(data.viewer.isLabSide), role: data.viewer.role || "" };
+            const list = Array.isArray(data.accounts) ? data.accounts : [];
+            state.accounts = list.map(toAccount).filter((account) => account.id).sort(compareAccounts);
         } catch (error) {
             if (state.destroyed) return;
             dom.pickerInput.placeholder = "Could not load accounts";
@@ -712,8 +825,36 @@
         }
     }
 
+    /** Why a lab sheet is empty, from the server's catalog counts. */
+    function explainEmptyLab(counts) {
+        if (!counts || typeof counts !== "object") return null;
+        const n = (type, key) => Number(counts[type]?.[key]) || 0;
+        const sum = (key) => n("test", key) + n("panel", key) + n("package", key);
+        const list = (key) => `${n("test", key)} tests, ${n("panel", key)} panels, ${n("package", key)} packages`;
+        const misplaced = sum("labIdAsText") + sum("adminIdAsLab");
+        if (misplaced) {
+            return {
+                title: "This lab's items are saved under an old lab id",
+                text: `${misplaced.toLocaleString("en-IN")} items of this lab are stored with an old lab id, so pricing and bookings cannot see them. They need a one-time data fix that links them to this lab.`,
+            };
+        }
+        if (sum("createdByAdmin")) {
+            return {
+                title: "Your items are saved under another lab id",
+                text: `Your account created ${list("createdByAdmin")} that are stored under another lab id, so this lab cannot use them. They need a one-time data fix that links them to this lab.`,
+            };
+        }
+        return null;
+    }
+
     function applySheet(data, reconcile) {
         state.viewer = { isLabSide: Boolean(data.viewer?.isLabSide), role: data.viewer?.role || "" };
+        const upline = state.viewer.isLabSide
+            ? (Array.isArray(data.franchisee?.upline) ? data.franchisee.upline : [data.franchisee?.parent].filter(Boolean))
+            : [];
+        state.upline = upline.filter((account) => account && account.id)
+            .map((account) => ({ id: String(account.id), name: personName(account), role: account.role || "" }));
+        state.parent = state.upline[0] || null;
         const rows = (Array.isArray(data.items) ? data.items : []).map(makeRow);
         if (reconcile) {
             rows.forEach((row) => {
@@ -733,10 +874,21 @@
         }
 
         dom.table.classList.toggle("is-franchise", !state.viewer.isLabSide);
-        dom.keepHead.textContent = state.viewer.isLabSide ? "Lab gets" : "You get";
-        dom.keepHead.title = state.viewer.isLabSide
-            ? "What the lab receives per booking: the franchise rate"
-            : "Franchise rate minus your cost";
+        dom.table.classList.toggle("has-parent", Boolean(state.parent));
+        if (state.parent) {
+            dom.keepHead.textContent = state.parent.name.length <= 16 ? `${state.parent.name} earns` : "Parent earns";
+            dom.keepHead.title = `What ${state.parent.name} earns per booking of this account: this rate minus the rate of ${state.parent.name}`;
+        }
+        dom.baseHead.textContent = state.viewer.isLabSide ? "Your price" : "Lab price";
+        dom.baseHead.title = state.viewer.isLabSide
+            ? "The item's own price in your Test Database: commission is added on top of it"
+            : "The lab's price for patients (Test Database price)";
+        dom.pctHead.title = state.viewer.isLabSide
+            ? "Your commission: % added on top of your price. ₹1300 + 2% = ₹1326"
+            : "Your commission: % added on top of your cost";
+        dom.earnHead.title = state.viewer.isLabSide
+            ? "What you earn per booking: what the lab keeps minus your price"
+            : "What you earn per booking: their rate minus your cost";
 
         // nothing to price: no empty toolbar and footer around the message
         dom.tools.hidden = !rows.length;
@@ -748,7 +900,8 @@
             dom.rows.innerHTML = "";
             dom.table.hidden = true;
             dom.more.hidden = true;
-            setMessage("no-items");
+            const why = state.viewer.isLabSide ? explainEmptyLab(data.diagnostics) : null;
+            setMessage("no-items", why?.text, why?.title);
             updateChrome();
             return;
         }
@@ -767,8 +920,8 @@
     function onPctInput(input, row) {
         const raw = input.value.replace(",", ".").trim();
         const patternOk = PCT_RE.test(raw);
-        if (!patternOk || (raw !== "" && raw !== "." && Number(raw) > maxPctOf(row) + 1e-9)) {
-            rejectInput(input, row.pctText, patternOk ? pctLimitHint(row) : "Numbers only, up to 2 decimals");
+        if (!patternOk || (raw !== "" && raw !== "." && Number(raw) > MAX_PCT + 1e-9)) {
+            rejectInput(input, row.pctText, patternOk ? pctLimitHint() : "Numbers only, up to 2 decimals");
             return;
         }
         row.saveError = "";
@@ -959,8 +1112,8 @@
     dom.bulkPct.addEventListener("input", () => {
         const raw = dom.bulkPct.value.replace(",", ".").trim();
         const patternOk = PCT_RE.test(raw);
-        if (!patternOk || (raw !== "" && raw !== "." && Number(raw) > 100)) {
-            rejectInput(dom.bulkPct, bulkText, patternOk ? "Commission can be 0 to 100%" : "Numbers only, up to 2 decimals");
+        if (!patternOk || (raw !== "" && raw !== "." && Number(raw) > MAX_PCT)) {
+            rejectInput(dom.bulkPct, bulkText, patternOk ? pctLimitHint() : "Numbers only, up to 2 decimals");
             return;
         }
         bulkText = raw;
@@ -985,28 +1138,20 @@
         if (!targets.length) return;
         const before = snapshotRows(targets);
         let applied = 0;
-        let capped = 0;
         let skipped = 0;
         targets.forEach((row) => {
             if (!pctEnabled(row)) {
                 skipped += 1;
                 return;
             }
-            let value = pct;
-            const max = maxPctOf(row);
-            if (value > max) {
-                value = max;
-                capped += 1;
-            }
-            setRate(row, rateFor(row, value), String(value));
+            setRate(row, rateFor(row, pct), String(pct));
             row.saveError = "";
             applied += 1;
         });
         repaintRendered();
         updateChrome();
-        const parts = [`${pct}% set on ${count(applied, "item")}`];
-        if (capped) parts.push(`${capped} capped at your cost`);
-        if (skipped) parts.push(`${skipped} skipped: no billing price`);
+        const parts = [`${pct}% added on ${count(applied, "item")}`];
+        if (skipped) parts.push(`${skipped} skipped: ${state.viewer.isLabSide ? "no price in Test Database" : "no cost"}`);
         parts.push("not saved yet");
         toast(parts.join(" · "), { action: "Undo", onAction: () => restoreRows(before), ms: 8000 });
     }

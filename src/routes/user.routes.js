@@ -160,6 +160,7 @@ import {
   getLedgerEntries,
   assignSingleTestPrice,
   getFranchisePricingSheet,
+  getPricingAccounts,
   getBusinessAnalytics,
 } from "../controllers/commission.controller.js";
 import { getStatementAccounts, getLedgerStatement } from "../controllers/ledgerStatement.controller.js";
@@ -565,6 +566,7 @@ router.route("/assign-prices").put(verifyJWT, checkStaffPermission("canManageUse
 
 // Assign Pricing page: one franchise account's whole price sheet in one request
 router.route("/franchise-pricing").get(verifyJWT, authorizeRoles(["admin", "superFranchisee", "franchisee", "subFranchisee", "staff"]), checkStaffPermission("canManageUsers"), getFranchisePricingSheet);
+router.route("/franchise-pricing-accounts").get(verifyJWT, authorizeRoles(["admin", "superFranchisee", "franchisee", "subFranchisee", "staff"]), checkStaffPermission("canManageUsers"), getPricingAccounts);
 
 // router.route('/franchisee-send-to-sub').post(sendMoneyToSubFranchisee)
 router.route("/get-model").get(verifySuperAdmin);

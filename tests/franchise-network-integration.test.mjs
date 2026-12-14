@@ -426,6 +426,16 @@ await check("sub franchisee booking: wallet debit + commissions up the chain", a
   assert.equal(rows.find((row) => row.type === "debit").balanceAfterTransaction, before.s - 200);
 });
 
+await check("the booking records the lab's commission over its own price", async () => {
+  // S pays 200; F earns 50, SF earns 50; the lab keeps 100 of a 300 test: -200
+  const line = subBooking.labCommission.items[0];
+  assert.deepEqual(
+    { rate: line.franchiseRate, keeps: line.labReceives, own: line.labPrice, commission: line.commission, type: line.itemType },
+    { rate: 200, keeps: 100, own: 300, commission: -200, type: "test" },
+  );
+  assert.equal(subBooking.labCommission.total, -200);
+});
+
 await check("insufficient balance: 402 and nothing changes", async () => {
   await User.updateOne({ _id: S }, { $set: { bookingWallet: 10 } });
   const ledgerCount = await Ledger.countDocuments();
@@ -648,6 +658,37 @@ await check("session payload hides secrets and the parent's money", async () => 
   assert.equal(safe.tenantId.adminDetails.userId.pdfFormat, "reportFormat1");
   assert.equal(safe.tenantId.adminDetails.userId.bookingWallet, undefined);
   assert.equal(safe.tenantId.adminDetails.userId.active_sessions, undefined);
+});
+
+await check("+2% on a 1300 test: the franchise pays 1326, the admin dashboard shows the 26", async () => {
+  // a 1300 test given to the super franchisee at +2% (1326)
+  const T1300 = new ObjectId();
+  await db.collection(testCollection).insertOne({
+    _id: T1300, Name: "Test 1300", Short_name: "T13", Price: 1300, final_price: 1300, sampleType: "EDTA", tenantId: T, bookingCode: 13,
+    assignedPrices: [{ userId: SF, assignedBy: A, price: 1326, commission: 2 }],
+  });
+  await User.updateOne({ _id: SF }, { $inc: { bookingWallet: 5000 } });
+  const sfWallet = await wallet(SF);
+  const body = bookingBody();
+  body.tableData = JSON.stringify([{ typeOfSample: "EDTA", confirmBarcodeId: `X${body.barcodeId}`, barcodeId: `X${body.barcodeId}`, testName: "Test 1300", ids: [{ id: String(T1300), collectionName: "test" }] }]);
+  body.testIds = JSON.stringify([String(T1300)]);
+  body.selectedItems = JSON.stringify([{ itemId: String(T1300), itemType: "test" }]);
+  const r = await call(bookingApi.NewBookingcontroller, { user: actors.sf(), body });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  assert.equal(await wallet(SF), sfWallet - 1326, "the super franchisee pays its rate");
+  const booked = await newBooking.findOne({ bookingId: body.barcodeId }).lean();
+  assert.equal(booked.labCommission.total, 26, "2% of 1300 is the lab's commission");
+
+  // the admin dashboard adds up every franchise booking that was not cancelled or rejected
+  const counted = await newBooking.find({ tenantId: T, labCommission: { $exists: true }, status: { $nin: ["cancelled", "Cancelled", "canceled", "Canceled", "rejected", "Rejected"] } }).select("labCommission").lean();
+  const expected = Math.round(counted.reduce((sum, b) => sum + b.labCommission.total, 0) * 100) / 100;
+  assert.ok(counted.some((b) => b._id.equals(booked._id)));
+  assert.ok(!counted.some((b) => b._id.equals(subBooking._id)), "the rejected booking is not counted");
+  const dash = await call(bookingApi.getDashboardDataController, { user: actors.admin(), query: { range: "all_time" } });
+  assert.equal(dash.status, 200, JSON.stringify(dash.body));
+  const stats = (dash.body.data || dash.body).stats;
+  assert.equal(stats.franchiseCommission, expected);
+  assert.equal(stats.commissionBookings, counted.length);
 });
 
 await mongoose.connection.db.dropDatabase();
