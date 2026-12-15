@@ -175,8 +175,34 @@
 
         currentZoom: 1.0,
         isPdfLoading: false,
-        isSaving: false
+        isSaving: false,
+        // Save stays blocked until the lab's saved settings have loaded, so a
+        // failed load can never save the page's built-in defaults over them.
+        settingsLoaded: false,
+        doctorSignLoaded: false
     };
+
+    // Shows a saved value even when the dropdown has no such option (e.g. row
+    // spacing 7, font 11.5), instead of a blank box that would save as empty.
+    function setSelectValue(selectEl, rawValue) {
+        if (!selectEl || rawValue === undefined || rawValue === null || rawValue === '') return;
+        const value = String(rawValue);
+        let option = Array.from(selectEl.options).find((opt) => opt.value === value);
+        if (!option) {
+            const num = Number(value);
+            option = Number.isFinite(num)
+                ? Array.from(selectEl.options).find((opt) => opt.value !== '' && Number(opt.value) === num)
+                : null;
+        }
+        if (!option) {
+            option = document.createElement('option');
+            option.value = value;
+            option.textContent = `${value} (saved)`;
+            option.dataset.savedValue = 'true';
+            selectEl.appendChild(option);
+        }
+        selectEl.value = option.value;
+    }
 
     // Helper: Toast notification
     function showToast(message, type = 'success') {
@@ -1820,9 +1846,9 @@
                 if (data.LeftsignPd !== undefined) document.getElementById('padding-left').value = data.LeftsignPd;
                 if (data.Rightsignpd !== undefined) document.getElementById('padding-right').value = data.Rightsignpd;
 
-                if (data.selectedFontFamily) document.getElementById('pdf-font-family').value = data.selectedFontFamily;
-                if (data.selectedFontSize) document.getElementById('pdf-font-size').value = data.selectedFontSize;
-                if (data.RowSpacing !== undefined) document.getElementById('spacing').value = data.RowSpacing;
+                setSelectValue(document.getElementById('pdf-font-family'), data.selectedFontFamily);
+                setSelectValue(document.getElementById('pdf-font-size'), data.selectedFontSize);
+                setSelectValue(document.getElementById('spacing'), data.RowSpacing);
 
                 const trustSavedAbnormalFlags = Boolean(data.hasUserSavedPrintSettings);
 
@@ -1844,15 +1870,24 @@
                 if (data.signatureLayout && !hasAnyCustomLayout(state.signatureLayout)) {
                     state.signatureLayout = normalizeSigLayoutSafe(data.signatureLayout);
                 }
+                state.settingsLoaded = true;
             }
         } catch (error) {
-            console.warn('Notice: Using default print settings due to fetch fallback:', error.message);
+            console.warn('Notice: Saved print settings could not be loaded:', error.message);
+        }
+        if (!state.settingsLoaded) {
+            showToast('Saved print settings could not be loaded. Reload the page before saving.', 'error');
         }
     }
 
     async function fetchLabSignAndSetInputs() {
         try {
             const response = await fetch(`${BASE_URL}/api/v1/user/getDoctorsSign`);
+            if (response.status === 404) {
+                // The lab has not saved any signature yet: nothing to overwrite.
+                state.doctorSignLoaded = true;
+                return;
+            }
             if (!response.ok) throw new Error('Failed to fetch doctor signatures');
 
             const data = await response.json();
@@ -1901,8 +1936,12 @@
                     }
                 }
             }
+            state.doctorSignLoaded = true;
         } catch (error) {
             console.warn('Notice: Doctor signature data could not be retrieved:', error.message);
+            if (!state.doctorSignLoaded) {
+                showToast('Saved signatures could not be loaded. Reload the page before saving.', 'error');
+            }
         }
     }
 
@@ -2208,7 +2247,10 @@
                 body: JSON.stringify(payload)
             });
 
-            if (!res.ok) throw new Error('PDF Compiler failed to generate PDF.');
+            if (!res.ok) {
+                const failure = await res.json().catch(() => null);
+                throw new Error(failure?.message || 'PDF Compiler failed to generate PDF.');
+            }
 
             const rawBlob = await res.blob();
             const blob = rawBlob.type === 'application/pdf'
@@ -2224,9 +2266,11 @@
             }
         } catch (err) {
             console.error('Error generating official PDF:', err);
-            if (!customOverrides.persistCustomization) {
-                showToast('Could not compile Official PDF preview.', 'error');
+            if (customOverrides.persistCustomization) {
+                // Let Save report the failure instead of claiming success.
+                throw err;
             }
+            showToast('Could not compile Official PDF preview.', 'error');
         } finally {
             if (loader) loader.style.display = 'none';
         }
@@ -2235,6 +2279,12 @@
     // --- FULL CONFIGURATION PERSISTENCE (SAVE ALL SETTINGS) ---
     async function saveAllSettings() {
         if (state.isSaving) return;
+        if (!state.settingsLoaded || !state.doctorSignLoaded) {
+            // Saving now would write the page's built-in defaults over the lab's settings.
+            showToast('Saved settings have not loaded, so nothing was saved. Please reload the page and try again.', 'error');
+            updateStatusIndicator('error', 'Reload required');
+            return;
+        }
         state.isSaving = true;
 
         const saveBtn = document.getElementById('btnSaveAllSettings');
@@ -2299,18 +2349,27 @@
                 body: sigFormData
             });
 
+            let signatureSaveError = '';
             if (sigRes.ok) {
                 state.pendingLabSignFile = null;
                 state.pendingDoc1SignFile = null;
                 state.pendingDoc2SignFile = null;
                 await fetchLabSignAndSetInputs();
+            } else {
+                const errBody = await sigRes.json().catch(() => ({}));
+                signatureSaveError = errBody?.message || 'Signatures could not be saved.';
             }
 
             // 3. Persist General PDF Customization Parameters
             await autogeneratingpdf({ persistCustomization: true });
 
-            updateStatusIndicator('saved', 'All changes saved');
-            showToast('All print settings, margins & signatures saved successfully!', 'success');
+            if (signatureSaveError) {
+                updateStatusIndicator('error', 'Signatures not saved');
+                showToast(`Print settings saved, but signatures were not: ${signatureSaveError}`, 'error');
+            } else {
+                updateStatusIndicator('saved', 'All changes saved');
+                showToast('All print settings, margins & signatures saved successfully!', 'success');
+            }
         } catch (error) {
             console.error('Save settings failure:', error);
             updateStatusIndicator('error', 'Error saving');

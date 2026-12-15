@@ -149,6 +149,70 @@ const resolveNumericPref = (...vals) => {
     return undefined;
 };
 
+const isPresentPref = (v) => v !== undefined && v !== null && v !== "";
+const firstPresentPref = (...vals) => vals.find(isPresentPref);
+
+/**
+ * Print preferences the lab sets once in Print Settings and that apply to every
+ * report: investigations row, abnormal flags, fonts, spacing, margins, hidden
+ * headings. Order: request → lab's saved settings (defaultpdfsetting) → the
+ * report's own customization row → built-in default.
+ *
+ * The lab's saved settings must win over the report's own row. That row is
+ * created by /adding-pdf-data with schema defaults (showInvest: true, font 12,
+ * spacing 7...) and goes stale when the lab changes a setting, so letting it
+ * win made Print Settings "reset" by itself.
+ */
+const resolveLabWidePrintPreferences = ({
+    reqBody = {},
+    tenantDefaults = null,
+    reportCustomization = null,
+} = {}) => {
+    const body = reqBody || {};
+    const savingNow = Boolean(body.explicitPrintSettingsSave || body.persistCustomization);
+    const hasUserSavedPrintSettings = Boolean(
+        savingNow || tenantDefaults?.hasUserSavedPrintSettings || reportCustomization?.hasUserSavedPrintSettings
+    );
+    const showInvestExplicit = Boolean(
+        body.showInvestExplicit
+        || savingNow
+        || tenantDefaults?.showInvestExplicit
+        || reportCustomization?.showInvestExplicit
+    );
+    // A stored investigations choice counts only once someone made it on purpose.
+    const storedShowInvest = tenantDefaults?.showInvestExplicit
+        ? tenantDefaults.showInvest
+        : (reportCustomization?.showInvestExplicit ? reportCustomization.showInvest : undefined);
+    const savedFlag = (key) => (hasUserSavedPrintSettings
+        ? firstPresentPref(body[key], tenantDefaults?.[key], reportCustomization?.[key], DEFAULT_PDF_PREFERENCES[key])
+        : firstPresentPref(body[key], DEFAULT_PDF_PREFERENCES[key]));
+    const stored = (key) => firstPresentPref(body[key], tenantDefaults?.[key], reportCustomization?.[key], DEFAULT_PDF_PREFERENCES[key]);
+
+    return {
+        showInvest: isPresentPref(body.showInvest)
+            ? body.showInvest
+            : (showInvestExplicit
+                ? firstPresentPref(storedShowInvest, DEFAULT_PDF_PREFERENCES.showInvest)
+                : DEFAULT_PDF_PREFERENCES.showInvest),
+        showInvestExplicit,
+        hasUserSavedPrintSettings,
+        BoldRow: savedFlag("BoldRow"),
+        HLinred: savedFlag("HLinred"),
+        HighLow: savedFlag("HighLow"),
+        RowSpacing: resolveNumericPref(body.RowSpacing, tenantDefaults?.RowSpacing, reportCustomization?.RowSpacing, DEFAULT_PDF_PREFERENCES.RowSpacing),
+        selectedFontSize: resolveNumericPref(body.selectedFontSize, tenantDefaults?.selectedFontSize, reportCustomization?.selectedFontSize, DEFAULT_PDF_PREFERENCES.selectedFontSize),
+        selectedFontFamily: stored("selectedFontFamily"),
+        hideCategories: stored("hideCategories"),
+        hideTableHeadings: stored("hideTableHeadings"),
+        headermargin: stored("headermargin"),
+        footermargin: stored("footermargin"),
+        marginRight: stored("marginRight"),
+        marginLeft: stored("marginLeft"),
+        LeftsignPd: stored("LeftsignPd"),
+        Rightsignpd: stored("Rightsignpd"),
+    };
+};
+
 const resolveFormatAwarePreferences = ({
     pdfformat,
     reqBody = {},
@@ -249,42 +313,16 @@ const resolveFormatAwarePreferences = ({
         };
     }
 
-    const isExplicitInvestSetting = Boolean(
-        reqBody.showInvestExplicit
-        || reqBody.explicitPrintSettingsSave
-        || reqBody.persistCustomization
-        || defaultpdfsetting?.showInvestExplicit
-        || gettingcustomization?.showInvestExplicit
-    );
+    const { hasUserSavedPrintSettings: _savedFlag, ...labWide } = resolveLabWidePrintPreferences({
+        reqBody,
+        tenantDefaults: defaultpdfsetting,
+        reportCustomization: gettingcustomization,
+    });
 
     return {
-        showInvest: reqBody.showInvest !== undefined
-            ? reqBody.showInvest
-            : (isExplicitInvestSetting
-                ? (defaultpdfsetting?.showInvest ?? gettingcustomization?.showInvest ?? DEFAULT_PDF_PREFERENCES.showInvest)
-                : DEFAULT_PDF_PREFERENCES.showInvest),
-        showInvestExplicit: isExplicitInvestSetting,
-        BoldRow: explicitUserSaved
-            ? (reqBody.BoldRow ?? defaultpdfsetting?.BoldRow ?? gettingcustomization?.BoldRow ?? DEFAULT_PDF_PREFERENCES.BoldRow)
-            : (reqBody.BoldRow ?? DEFAULT_PDF_PREFERENCES.BoldRow),
-        HLinred: explicitUserSaved
-            ? (reqBody.HLinred ?? defaultpdfsetting?.HLinred ?? gettingcustomization?.HLinred ?? DEFAULT_PDF_PREFERENCES.HLinred)
-            : (reqBody.HLinred ?? DEFAULT_PDF_PREFERENCES.HLinred),
-        HighLow: explicitUserSaved
-            ? (reqBody.HighLow ?? defaultpdfsetting?.HighLow ?? gettingcustomization?.HighLow ?? DEFAULT_PDF_PREFERENCES.HighLow)
-            : (reqBody.HighLow ?? DEFAULT_PDF_PREFERENCES.HighLow),
-        RowSpacing: resolveNumericPref(reqBody.RowSpacing, defaultpdfsetting?.RowSpacing, gettingcustomization?.RowSpacing, DEFAULT_PDF_PREFERENCES.RowSpacing),
-        selectedFontSize: resolveNumericPref(reqBody.selectedFontSize, defaultpdfsetting?.selectedFontSize, gettingcustomization?.selectedFontSize, DEFAULT_PDF_PREFERENCES.selectedFontSize),
-        selectedFontFamily: reqBody.selectedFontFamily || defaultpdfsetting?.selectedFontFamily || gettingcustomization?.selectedFontFamily || DEFAULT_PDF_FONT_FAMILY,
-        hideCategories: defaultpdfsetting?.hideCategories ?? gettingcustomization?.hideCategories ?? DEFAULT_PDF_PREFERENCES.hideCategories,
-        hideTableHeadings: defaultpdfsetting?.hideTableHeadings ?? gettingcustomization?.hideTableHeadings ?? DEFAULT_PDF_PREFERENCES.hideTableHeadings,
-        headermargin: defaultpdfsetting?.headermargin || gettingcustomization?.headermargin || DEFAULT_PDF_PREFERENCES.headermargin,
-        footermargin: defaultpdfsetting?.footermargin || gettingcustomization?.footermargin || DEFAULT_PDF_PREFERENCES.footermargin,
-        marginRight: defaultpdfsetting?.marginRight || gettingcustomization?.marginRight || DEFAULT_PDF_PREFERENCES.marginRight,
-        marginLeft: defaultpdfsetting?.marginLeft || gettingcustomization?.marginLeft || DEFAULT_PDF_PREFERENCES.marginLeft,
-        LeftsignPd: defaultpdfsetting?.LeftsignPd ?? gettingcustomization?.LeftsignPd ?? DEFAULT_PDF_PREFERENCES.LeftsignPd,
-        Rightsignpd: defaultpdfsetting?.Rightsignpd ?? gettingcustomization?.Rightsignpd ?? DEFAULT_PDF_PREFERENCES.Rightsignpd,
-        investigationmargin: resolveNumericPref(defaultpdfsetting?.investigationmargin, gettingcustomization?.investigationmargin, DEFAULT_PDF_PREFERENCES.investigationmargin),
+        ...labWide,
+        // The header height hint is worked out per report from its line count.
+        investigationmargin: resolveNumericPref(reqBody.investigationmargin, defaultpdfsetting?.investigationmargin, gettingcustomization?.investigationmargin, DEFAULT_PDF_PREFERENCES.investigationmargin),
         signatureLayout: resolvedSignatureLayout,
     };
 };
@@ -544,7 +582,7 @@ const pdfgeneratorcontroller2 = async ({ pdfformat, layerone, showInvest, showIn
     cssContent, header, footer, backgroundImageUrl, headermargin, footermargin, marginRight,
     marginLeft, investigationmargin, showlab, showdoctorfirst,
     showdoctorsecond, fileInputLab, fileInputDoctorleft, fileInputDoctorright, fileInputLabtext,
-    fileInputDoctorlefttext, fileInputDoctorrighttext, LeftsignPd, Rightsignpd, signatureLayout = null, explicitPrintSettingsSave = false, skipCustomizationSave = false, isSelectivePrint = false, res }) => {
+    fileInputDoctorlefttext, fileInputDoctorrighttext, LeftsignPd, Rightsignpd, signatureLayout = null, explicitPrintSettingsSave = false, skipCustomizationSave = false, isSelectivePrint = false, tenantId = null, createdBy = null, res }) => {
 
     const rawInvestigationMargin = investigationmargin;
     investigationmargin = parseNumericValue(investigationmargin, 40) + 20;
@@ -814,6 +852,12 @@ const pdfgeneratorcontroller2 = async ({ pdfformat, layerone, showInvest, showIn
                     updateData.showInvestExplicit = true;
                 }
 
+                // A new row gets its lab, so /adding-pdf-data later updates this
+                // row instead of creating a second, default-filled one.
+                if (tenantId && createdBy) {
+                    updateData.$setOnInsert = { tenantId, createdBy };
+                }
+
                 // Add backgroundImageUrl to the update object only if it is not empty
                 if (backgroundImageUrl) {
                     updateData.backgroundImageUrl = normalizeStoredUploadUrl(backgroundImageUrl) || backgroundImageUrl;
@@ -918,10 +962,16 @@ const getpdfcontroller = async (req, res) => {
         const isSelectivePrintRequest = Boolean(
             req.body.skipCustomizationSave || req.body.isSelectivePrint
         );
-        const shouldPersistDefaultSettings =
-            isLabSide && !isSelectivePrintRequest && (pdfformat !== "reportFormat5" || explicitPrintSettingsSave);
+        // Only Save in Print Settings may change the lab's print settings. Plain
+        // prints, background pre-renders and unsaved previews used to write
+        // whatever the page sent into them (e.g. showInvest: true before the
+        // saved settings had loaded), so the settings "reset" for every report.
+        const shouldSaveLabSettings = isLabSide && !isSelectivePrintRequest && explicitPrintSettingsSave;
+        // A plain print still records its header height hint, as it always has.
+        const shouldRecordHeaderHint =
+            isLabSide && !isSelectivePrintRequest && !explicitPrintSettingsSave && pdfformat !== "reportFormat5";
 
-        const defaultSettingDoc = shouldPersistDefaultSettings
+        const defaultSettingDoc = shouldSaveLabSettings
             ? await saveOrUpdatePdfSetting({
                 tenantId: tid,
                 createdBy: userId,
@@ -944,10 +994,14 @@ const getpdfcontroller = async (req, res) => {
                 ...(req.body.signatureLayout !== undefined
                     ? { signatureLayout: req.body.signatureLayout ? normalizeSignatureLayout(req.body.signatureLayout) : null }
                     : {}),
-                hasUserSavedPrintSettings: explicitPrintSettingsSave ? true : undefined,
-                showInvestExplicit: explicitPrintSettingsSave ? true : undefined,
+                hasUserSavedPrintSettings: true,
+                showInvestExplicit: true,
             })
-            : await saveOrUpdatePdfSetting({ tenantId: tid, createdBy: userId });
+            : await saveOrUpdatePdfSetting({
+                tenantId: tid,
+                createdBy: userId,
+                ...(shouldRecordHeaderHint ? { investigationmargin } : {}),
+            });
 
         const resolvedPrefs = resolveFormatAwarePreferences({
             pdfformat,
@@ -983,6 +1037,8 @@ const getpdfcontroller = async (req, res) => {
             explicitPrintSettingsSave,
             skipCustomizationSave: isSelectivePrintRequest || !isLabSide,
             isSelectivePrint: isSelectivePrintRequest,
+            tenantId: tid,
+            createdBy: userId,
             res
         };
 
@@ -1202,30 +1258,23 @@ const mergePdfsController = async (req, res) => {
                     customizationDoc: gettingcustomization,
                 });
 
+                // Same lab-wide settings a single print uses.
+                const { hasUserSavedPrintSettings: _mergeSavedFlag, showInvestExplicit: _mergeInvestFlag, ...mergeLabWide } =
+                    resolveLabWidePrintPreferences({
+                        tenantDefaults: defaultpdfsetting,
+                        reportCustomization: gettingcustomization,
+                    });
+
                 // Prepare merged values
                 const mergedValues = {
                     pdfformat: gettingcustomization?.pdfformat || gettingcustomization?.pdfFormat || "",
-                    showInvest: defaultpdfsetting?.showInvest ?? gettingcustomization?.showInvest ?? DEFAULT_PDF_PREFERENCES.showInvest,
-                    BoldRow: defaultpdfsetting?.BoldRow ?? gettingcustomization?.BoldRow ?? DEFAULT_PDF_PREFERENCES.BoldRow,
-                    HLinred: defaultpdfsetting?.HLinred ?? gettingcustomization?.HLinred ?? DEFAULT_PDF_PREFERENCES.HLinred,
-                    HighLow: defaultpdfsetting?.HighLow ?? gettingcustomization?.HighLow ?? DEFAULT_PDF_PREFERENCES.HighLow,
-                    RowSpacing: defaultpdfsetting?.RowSpacing || gettingcustomization?.RowSpacing || DEFAULT_PDF_PREFERENCES.RowSpacing,
-                    selectedFontSize: defaultpdfsetting?.selectedFontSize || gettingcustomization?.selectedFontSize || DEFAULT_PDF_PREFERENCES.selectedFontSize,
-                    selectedFontFamily: defaultpdfsetting?.selectedFontFamily || gettingcustomization?.selectedFontFamily || DEFAULT_PDF_PREFERENCES.selectedFontFamily,
-                    hideCategories: defaultpdfsetting?.hideCategories ?? gettingcustomization?.hideCategories ?? DEFAULT_PDF_PREFERENCES.hideCategories,
-                    hideTableHeadings: defaultpdfsetting?.hideTableHeadings ?? gettingcustomization?.hideTableHeadings ?? DEFAULT_PDF_PREFERENCES.hideTableHeadings,
+                    ...mergeLabWide,
                     reportId: reportId,
                     htmlContent: gettingcustomization?.htmlContent || "",
                     cssContent: gettingcustomization?.cssContent || "",
                     header: gettingcustomization?.header || "",
                     footer: gettingcustomization?.footer || "",
                     backgroundImageUrl: checkBox ? "" : (gettingcustomization?.backgroundImageUrl || ""),
-                    headermargin: defaultpdfsetting?.headermargin || gettingcustomization?.headermargin || DEFAULT_PDF_PREFERENCES.headermargin,
-                    footermargin: defaultpdfsetting?.footermargin || gettingcustomization?.footermargin || DEFAULT_PDF_PREFERENCES.footermargin,
-                    marginRight: defaultpdfsetting?.marginRight || gettingcustomization?.marginRight || DEFAULT_PDF_PREFERENCES.marginRight,
-                    marginLeft: defaultpdfsetting?.marginLeft || gettingcustomization?.marginLeft || DEFAULT_PDF_PREFERENCES.marginLeft,
-                    LeftsignPd: defaultpdfsetting?.LeftsignPd ?? gettingcustomization?.LeftsignPd ?? DEFAULT_PDF_PREFERENCES.LeftsignPd,
-                    Rightsignpd: defaultpdfsetting?.Rightsignpd ?? gettingcustomization?.Rightsignpd ?? DEFAULT_PDF_PREFERENCES.Rightsignpd,
                     investigationmargin: defaultpdfsetting?.investigationmargin || gettingcustomization?.investigationmargin || DEFAULT_PDF_PREFERENCES.investigationmargin,
                     signatureLayout: mergedSignatureLayout,
                     showlab: gettingcustomization?.showlab ?? false,
@@ -1482,10 +1531,17 @@ const getpdfcontrolleruser = async (req, res) => {
             return res.status(402).json(buildPaymentDuePayload(access));
         }
 
-        const [tenantDefaultSettings, doctorsignDoc] = gettingcustomization?.tenantId
+        // Rows written by /get-pdf before it recorded the lab have no tenantId:
+        // find the lab from the report itself so its saved settings still apply.
+        let printTenantId = gettingcustomization?.tenantId || null;
+        if (!printTenantId) {
+            const reportRow = await loadReportForSignOff(effectiveReportId, null).catch(() => null);
+            printTenantId = reportRow?.tenantId || null;
+        }
+        const [tenantDefaultSettings, doctorsignDoc] = printTenantId
             ? await Promise.all([
-                defaultpdfsetting.findOne({ tenantId: gettingcustomization.tenantId }).lean(),
-                doctorsign.findOne({ tenantId: gettingcustomization.tenantId }).select('signatureLayout').lean(),
+                defaultpdfsetting.findOne({ tenantId: printTenantId }).lean(),
+                doctorsign.findOne({ tenantId: printTenantId }).select('signatureLayout').lean(),
             ])
             : [null, null];
         const resolvedPdfFormat = pdfformat || pdfFormat || gettingcustomization?.pdfformat || gettingcustomization?.pdfFormat || "reportFormat1";
@@ -1493,11 +1549,13 @@ const getpdfcontrolleruser = async (req, res) => {
         const explicitUserSaved = Boolean(
             gettingcustomization?.hasUserSavedPrintSettings || tenantDefaultSettings?.hasUserSavedPrintSettings
         );
-        const explicitInvestChoice = Boolean(
-            req.body?.showInvestExplicit
-            || gettingcustomization?.showInvestExplicit
-            || tenantDefaultSettings?.showInvestExplicit
-        );
+        // Same lab-wide settings a lab print uses (null in the request = lab's saved setting).
+        const { hasUserSavedPrintSettings: _publicSavedFlag, ...publicLabWide } = resolveLabWidePrintPreferences({
+            reqBody: req.body,
+            tenantDefaults: tenantDefaultSettings,
+            reportCustomization: gettingcustomization,
+        });
+        const explicitInvestChoice = publicLabWide.showInvestExplicit;
         const resolvedFormat5Prefs = isFormat5User
             ? resolveFormatAwarePreferences({
                 pdfformat: resolvedPdfFormat,
@@ -1544,42 +1602,17 @@ const getpdfcontrolleruser = async (req, res) => {
                 res,
             };
         } else if (checkBox || suppressBgForDownload) {
-            // Define fallback logic to prioritize database values first
+            // Lab-wide print settings first, then this report's own content.
             mergedValues = {
                 pdfformat: resolvedPdfFormat,
                 pdfFormat: resolvedPdfFormat,
-                showInvest: showInvest !== undefined
-                    ? showInvest
-                    : (explicitInvestChoice
-                        ? (gettingcustomization?.showInvest ?? tenantDefaultSettings?.showInvest ?? DEFAULT_PDF_PREFERENCES.showInvest)
-                        : DEFAULT_PDF_PREFERENCES.showInvest),
-                showInvestExplicit: explicitInvestChoice,
-                BoldRow: explicitUserSaved
-                    ? (BoldRow ?? gettingcustomization?.BoldRow ?? tenantDefaultSettings?.BoldRow ?? DEFAULT_PDF_PREFERENCES.BoldRow)
-                    : (BoldRow ?? DEFAULT_PDF_PREFERENCES.BoldRow),
-                HLinred: explicitUserSaved
-                    ? (HLinred ?? gettingcustomization?.HLinred ?? tenantDefaultSettings?.HLinred ?? DEFAULT_PDF_PREFERENCES.HLinred)
-                    : (HLinred ?? DEFAULT_PDF_PREFERENCES.HLinred),
-                HighLow: explicitUserSaved
-                    ? (HighLow ?? gettingcustomization?.HighLow ?? tenantDefaultSettings?.HighLow ?? DEFAULT_PDF_PREFERENCES.HighLow)
-                    : (HighLow ?? DEFAULT_PDF_PREFERENCES.HighLow),
-                RowSpacing: RowSpacing || gettingcustomization?.RowSpacing || tenantDefaultSettings?.RowSpacing || DEFAULT_PDF_PREFERENCES.RowSpacing,
-                selectedFontSize: selectedFontSize || gettingcustomization?.selectedFontSize || tenantDefaultSettings?.selectedFontSize || DEFAULT_PDF_PREFERENCES.selectedFontSize,
-                selectedFontFamily: selectedFontFamily || gettingcustomization?.selectedFontFamily || tenantDefaultSettings?.selectedFontFamily || DEFAULT_PDF_PREFERENCES.selectedFontFamily,
-                hideCategories: hideCategories ?? gettingcustomization?.hideCategories ?? tenantDefaultSettings?.hideCategories ?? DEFAULT_PDF_PREFERENCES.hideCategories,
-                hideTableHeadings: hideTableHeadings ?? gettingcustomization?.hideTableHeadings ?? tenantDefaultSettings?.hideTableHeadings ?? DEFAULT_PDF_PREFERENCES.hideTableHeadings,
+                ...publicLabWide,
                 reportId: effectiveReportId,
                 htmlContent: htmlContent || gettingcustomization?.htmlContent || "", // Priority: Database > Request > Default
                 cssContent: cssContent || gettingcustomization?.cssContent || "",
                 header: header || gettingcustomization?.header || "",
                 footer: footer || gettingcustomization?.footer || "",
                 backgroundImageUrl: "",
-                headermargin: headermargin || gettingcustomization?.headermargin || tenantDefaultSettings?.headermargin || DEFAULT_PDF_PREFERENCES.headermargin,
-                footermargin: footermargin || gettingcustomization?.footermargin || tenantDefaultSettings?.footermargin || DEFAULT_PDF_PREFERENCES.footermargin,
-                marginRight: marginRight || gettingcustomization?.marginRight || tenantDefaultSettings?.marginRight || DEFAULT_PDF_PREFERENCES.marginRight,
-                marginLeft: marginLeft || gettingcustomization?.marginLeft || tenantDefaultSettings?.marginLeft || DEFAULT_PDF_PREFERENCES.marginLeft,
-                LeftsignPd: gettingcustomization?.LeftsignPd ?? tenantDefaultSettings?.LeftsignPd ?? DEFAULT_PDF_PREFERENCES.LeftsignPd,
-                Rightsignpd: gettingcustomization?.Rightsignpd ?? tenantDefaultSettings?.Rightsignpd ?? DEFAULT_PDF_PREFERENCES.Rightsignpd,
                 investigationmargin: investigationmargin || gettingcustomization?.investigationmargin || tenantDefaultSettings?.investigationmargin || DEFAULT_PDF_PREFERENCES.investigationmargin,
                 showlab: showlab ?? gettingcustomization?.showlab ?? false,
                 showdoctorfirst: showdoctorfirst ?? gettingcustomization?.showdoctorfirst ?? true,
@@ -1594,42 +1627,17 @@ const getpdfcontrolleruser = async (req, res) => {
                 res
             };
         } else {
-            // Define fallback logic to prioritize database values first
+            // Lab-wide print settings first, then this report's own content.
             mergedValues = {
                 pdfformat: resolvedPdfFormat,
                 pdfFormat: resolvedPdfFormat,
-                showInvest: showInvest !== undefined
-                    ? showInvest
-                    : (explicitInvestChoice
-                        ? (gettingcustomization?.showInvest ?? tenantDefaultSettings?.showInvest ?? DEFAULT_PDF_PREFERENCES.showInvest)
-                        : DEFAULT_PDF_PREFERENCES.showInvest),
-                showInvestExplicit: explicitInvestChoice,
-                BoldRow: explicitUserSaved
-                    ? (BoldRow ?? gettingcustomization?.BoldRow ?? tenantDefaultSettings?.BoldRow ?? DEFAULT_PDF_PREFERENCES.BoldRow)
-                    : (BoldRow ?? DEFAULT_PDF_PREFERENCES.BoldRow),
-                HLinred: explicitUserSaved
-                    ? (HLinred ?? gettingcustomization?.HLinred ?? tenantDefaultSettings?.HLinred ?? DEFAULT_PDF_PREFERENCES.HLinred)
-                    : (HLinred ?? DEFAULT_PDF_PREFERENCES.HLinred),
-                HighLow: explicitUserSaved
-                    ? (HighLow ?? gettingcustomization?.HighLow ?? tenantDefaultSettings?.HighLow ?? DEFAULT_PDF_PREFERENCES.HighLow)
-                    : (HighLow ?? DEFAULT_PDF_PREFERENCES.HighLow),
-                RowSpacing: RowSpacing || gettingcustomization?.RowSpacing || tenantDefaultSettings?.RowSpacing || DEFAULT_PDF_PREFERENCES.RowSpacing,
-                selectedFontSize: selectedFontSize || gettingcustomization?.selectedFontSize || tenantDefaultSettings?.selectedFontSize || DEFAULT_PDF_PREFERENCES.selectedFontSize,
-                selectedFontFamily: selectedFontFamily || gettingcustomization?.selectedFontFamily || tenantDefaultSettings?.selectedFontFamily || DEFAULT_PDF_PREFERENCES.selectedFontFamily,
-                hideCategories: hideCategories ?? gettingcustomization?.hideCategories ?? tenantDefaultSettings?.hideCategories ?? DEFAULT_PDF_PREFERENCES.hideCategories,
-                hideTableHeadings: hideTableHeadings ?? gettingcustomization?.hideTableHeadings ?? tenantDefaultSettings?.hideTableHeadings ?? DEFAULT_PDF_PREFERENCES.hideTableHeadings,
+                ...publicLabWide,
                 reportId: effectiveReportId,
                 htmlContent: htmlContent || gettingcustomization?.htmlContent || "", // Priority: Database > Request > Default
                 cssContent: cssContent || gettingcustomization?.cssContent || "",
                 header: header || gettingcustomization?.header || "",
                 footer: footer || gettingcustomization?.footer || "",
                 backgroundImageUrl: backgroundImageUrl || gettingcustomization?.backgroundImageUrl || "",
-                headermargin: headermargin || gettingcustomization?.headermargin || tenantDefaultSettings?.headermargin || DEFAULT_PDF_PREFERENCES.headermargin,
-                footermargin: footermargin || gettingcustomization?.footermargin || tenantDefaultSettings?.footermargin || DEFAULT_PDF_PREFERENCES.footermargin,
-                marginRight: marginRight || gettingcustomization?.marginRight || tenantDefaultSettings?.marginRight || DEFAULT_PDF_PREFERENCES.marginRight,
-                marginLeft: marginLeft || gettingcustomization?.marginLeft || tenantDefaultSettings?.marginLeft || DEFAULT_PDF_PREFERENCES.marginLeft,
-                LeftsignPd: gettingcustomization?.LeftsignPd ?? tenantDefaultSettings?.LeftsignPd ?? DEFAULT_PDF_PREFERENCES.LeftsignPd,
-                Rightsignpd: gettingcustomization?.Rightsignpd ?? tenantDefaultSettings?.Rightsignpd ?? DEFAULT_PDF_PREFERENCES.Rightsignpd,
                 investigationmargin: investigationmargin || gettingcustomization?.investigationmargin || tenantDefaultSettings?.investigationmargin || DEFAULT_PDF_PREFERENCES.investigationmargin,
                 showlab: showlab ?? gettingcustomization?.showlab ?? false,
                 showdoctorfirst: showdoctorfirst ?? gettingcustomization?.showdoctorfirst ?? true,
@@ -1654,16 +1662,20 @@ const getpdfcontrolleruser = async (req, res) => {
             }
         }
 
+        // A patient's download only reads the report: it never rewrites the
+        // report's saved print row (this route needs no login).
+        mergedValues.skipCustomizationSave = true;
+
         const shouldDisableResolvedBackground = Boolean(disableBackgroundImage || checkBox);
         mergedValues.backgroundImageUrl = shouldDisableResolvedBackground
             ? ""
             : await resolveUsableBackgroundImageUrl(
-                gettingcustomization?.tenantId,
+                printTenantId,
                 mergedValues.backgroundImageUrl
             );
 
         // QR code follows the report's real sign-off state, not the saved HTML.
-        const signOffReport = await loadReportForSignOff(effectiveReportId, gettingcustomization?.tenantId || null);
+        const signOffReport = await loadReportForSignOff(effectiveReportId, printTenantId || null);
         if (signOffReport) {
             await applySignOffToPdfValues(mergedValues, {
                 reportDoc: signOffReport,
@@ -1755,45 +1767,21 @@ const getCustomizationByReportId = async (req, res) => {
             tenantId ? doctorsign.findOne({ tenantId }).select('signatureLayout').lean() : Promise.resolve(null),
         ]);
 
-        const hasSavedCustomFlags = Boolean(
-            customizationData?.hasUserSavedPrintSettings || defaultSettings?.hasUserSavedPrintSettings
-        );
-        const hasExplicitInvestChoice = Boolean(
-            customizationData?.showInvestExplicit || defaultSettings?.showInvestExplicit
-        );
+        // The lab's saved settings, not this report's own row, decide what Print
+        // Settings and the report pages show: the same values a print uses.
+        const labWide = resolveLabWidePrintPreferences({
+            tenantDefaults: defaultSettings,
+            reportCustomization: customizationData,
+        });
         const mergedCustomization = {
             ...(customizationData || {}),
-            headermargin: customizationData?.headermargin ?? defaultSettings?.headermargin ?? DEFAULT_PDF_PREFERENCES.headermargin,
-            footermargin: customizationData?.footermargin ?? defaultSettings?.footermargin ?? DEFAULT_PDF_PREFERENCES.footermargin,
-            marginRight: customizationData?.marginRight ?? defaultSettings?.marginRight ?? DEFAULT_PDF_PREFERENCES.marginRight,
-            marginLeft: customizationData?.marginLeft ?? defaultSettings?.marginLeft ?? DEFAULT_PDF_PREFERENCES.marginLeft,
-            LeftsignPd: customizationData?.LeftsignPd ?? defaultSettings?.LeftsignPd ?? DEFAULT_PDF_PREFERENCES.LeftsignPd,
-            Rightsignpd: customizationData?.Rightsignpd ?? defaultSettings?.Rightsignpd ?? DEFAULT_PDF_PREFERENCES.Rightsignpd,
-            showInvest: hasExplicitInvestChoice
-                ? (customizationData?.showInvest ?? defaultSettings?.showInvest ?? DEFAULT_PDF_PREFERENCES.showInvest)
-                : DEFAULT_PDF_PREFERENCES.showInvest,
-            showInvestExplicit: hasExplicitInvestChoice,
-            BoldRow: hasSavedCustomFlags
-                ? (customizationData?.BoldRow ?? defaultSettings?.BoldRow ?? DEFAULT_PDF_PREFERENCES.BoldRow)
-                : DEFAULT_PDF_PREFERENCES.BoldRow,
-            HLinred: hasSavedCustomFlags
-                ? (customizationData?.HLinred ?? defaultSettings?.HLinred ?? DEFAULT_PDF_PREFERENCES.HLinred)
-                : DEFAULT_PDF_PREFERENCES.HLinred,
-            HighLow: hasSavedCustomFlags
-                ? (customizationData?.HighLow ?? defaultSettings?.HighLow ?? DEFAULT_PDF_PREFERENCES.HighLow)
-                : DEFAULT_PDF_PREFERENCES.HighLow,
-            RowSpacing: customizationData?.RowSpacing ?? defaultSettings?.RowSpacing ?? DEFAULT_PDF_PREFERENCES.RowSpacing,
-            selectedFontSize: customizationData?.selectedFontSize ?? defaultSettings?.selectedFontSize ?? DEFAULT_PDF_PREFERENCES.selectedFontSize,
-            selectedFontFamily: customizationData?.selectedFontFamily ?? defaultSettings?.selectedFontFamily ?? DEFAULT_PDF_PREFERENCES.selectedFontFamily,
-            hideCategories: customizationData?.hideCategories ?? defaultSettings?.hideCategories ?? DEFAULT_PDF_PREFERENCES.hideCategories,
-            hideTableHeadings: customizationData?.hideTableHeadings ?? defaultSettings?.hideTableHeadings ?? DEFAULT_PDF_PREFERENCES.hideTableHeadings,
+            ...labWide,
             investigationmargin: customizationData?.investigationmargin ?? defaultSettings?.investigationmargin ?? DEFAULT_PDF_PREFERENCES.investigationmargin,
             signatureLayout: resolveEffectiveSignatureLayout({
                 doctorsignDoc,
                 defaultpdfsetting: defaultSettings,
                 customizationDoc: customizationData,
             }),
-            hasUserSavedPrintSettings: hasSavedCustomFlags,
         };
 
         return res.status(200).json(mergedCustomization);

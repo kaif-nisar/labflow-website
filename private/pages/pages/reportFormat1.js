@@ -953,6 +953,12 @@
     async function collectPdfPayload(extras = {}, options = {}) {
         const { skipImagePrep = false, withBackground = true } = options;
         await renderTask;
+        // The lab's saved print settings must be known before the payload is built
+        // (the background pre-render used to run first and send the defaults).
+        await Promise.race([
+            Promise.resolve(legacyPrefsPromise),
+            new Promise((resolve) => setTimeout(resolve, 8000)),
+        ]);
         await ensureCriticalCodeAssetsReady();
         if (!skipImagePrep) {
             await ensureImagesBase64();
@@ -968,13 +974,17 @@
                 backgroundImageUrl ?? await templateImagePromise.catch(() => null);
         }
 
+        // Settings not loaded (request failed) → send nothing: the server uses the lab's saved choice.
+        const investPrefKnown = typeof activePrintPrefs?.showInvestExplicit === 'boolean';
         return {
             pdfformat:           user?.pdfFormat || 'reportFormat1',
             showlab:             reportformatlabsign,
             showdoctorfirst:     reportformatfirstdoctorsign,
             showdoctorsecond:    reportformatseconddoctorsign,
-            showInvest:          activePrintPrefs?.showInvestExplicit ? (activePrintPrefs.showInvest !== false) : true,
-            showInvestExplicit:  Boolean(activePrintPrefs?.showInvestExplicit),
+            showInvest:          investPrefKnown
+                ? (activePrintPrefs.showInvestExplicit ? activePrintPrefs.showInvest !== false : true)
+                : undefined,
+            showInvestExplicit:  investPrefKnown ? activePrintPrefs.showInvestExplicit : undefined,
             htmlContent:         document.querySelector('.container2').outerHTML,
             cssContent:          `${document.getElementById('stying').innerHTML}\n${compactPdfSpacingCss}`,
             header:              document.querySelector('.report-details').outerHTML,

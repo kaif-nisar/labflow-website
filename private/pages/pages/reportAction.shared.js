@@ -2811,7 +2811,8 @@
                 background: #e2e8f0;
                 color: #0f172a;
             }
-            html[data-theme="dark"] :where(#lfReportActionDock) .button-count-badge {
+            /* Tiles sit on the dark card; pill buttons keep their own light chip. */
+            html[data-theme="dark"] :where(#lfReportActionDock[data-mode="tile"]) .button-count-badge {
                 background: rgba(148, 163, 184, 0.25);
                 color: #e2e8f0;
             }
