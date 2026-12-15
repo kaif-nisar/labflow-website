@@ -305,9 +305,14 @@
             const minAgeInDays = convertToDays(parseInt(result.minAge), result.minAgeUnit);
             const maxAgeInDays = convertToDays(parseInt(result.maxAge), result.maxAgeUnit);
 
+            // "Any" (old pages, Copilot) and "Both" (catalog Add/Edit Test) both mean all genders.
+            const rangeGender = String(result.gender || "").trim().toLowerCase();
+            const genderMatches = rangeGender === "any" || rangeGender === "both" || rangeGender === "all" ||
+                rangeGender === String(patient.gender || "").trim().toLowerCase();
+
             // Check if gender and age (in days) fall within the criteria
             if (
-                (result.gender === "Any" || result.gender === patient.gender) &&
+                genderMatches &&
                 patientAgeInDays >= minAgeInDays &&
                 patientAgeInDays <= maxAgeInDays
             ) {

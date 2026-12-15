@@ -4222,8 +4222,8 @@ async function loadfunction() {
                         data-lower="${lowerValue || ""}" 
                         data-upper="${upperValue || ""}"
                         data-for-random="${param.forRandom || false}"
-                        data-lower-range="${param.lowerRange || ""}"
-                        data-upper-range="${param.upperRange || ""}"
+                        data-lower-range="${param.lowerRange ?? ""}"
+                        data-upper-range="${param.upperRange ?? ""}"
                         class="value-input" placeholder=" " autocomplete="off"
                         value="${param.defaultresult || ""}">
                     <button type="button" class="text-dropdown-trigger ${(param.ValueType || (param.text ? "text" : "numeric") || "numeric").toString().toLowerCase() === "text" ? "" : "placeholder-trigger"}" tabindex="-1">
@@ -4309,8 +4309,8 @@ async function loadfunction() {
                     data-lower="${lowerValue || ""}" 
                     data-upper="${upperValue || ""}"
                     data-for-random="${singleParam.forRandom || false}"
-                    data-lower-range="${singleParam.lowerRange || ""}"
-                    data-upper-range="${singleParam.upperRange || ""}"
+                    data-lower-range="${singleParam.lowerRange ?? ""}"
+                    data-upper-range="${singleParam.upperRange ?? ""}"
                     value="${singleParam.defaultresult || ""}">
                 <button type="button" class="text-dropdown-trigger ${singleRefType === "text" ? "" : "placeholder-trigger"}" tabindex="-1">
                     <i class="fas fa-caret-down"></i>
@@ -7289,9 +7289,14 @@ async function loadfunction() {
             const minAgeInDays = convertToDays(parseInt(result.minAge), result.minAgeUnit);
             const maxAgeInDays = convertToDays(parseInt(result.maxAge), result.maxAgeUnit);
 
+            // "Any" (old pages, Copilot) and "Both" (catalog Add/Edit Test) both mean all genders.
+            const rangeGender = String(result.gender || "").trim().toLowerCase();
+            const genderMatches = rangeGender === "any" || rangeGender === "both" || rangeGender === "all" ||
+                rangeGender === String(patient.gender || "").trim().toLowerCase();
+
             // Check if gender and age (in days) fall within the criteria
             if (
-                (result.gender === "Any" || result.gender === patient.gender) &&
+                genderMatches &&
                 patientAgeInDays >= minAgeInDays &&
                 patientAgeInDays <= maxAgeInDays
             ) {
@@ -8107,7 +8112,10 @@ function resolveDisplayedReference(dataObject = [], patient = {}) {
     for (const result of Array.isArray(dataObject) ? dataObject : []) {
         const minAgeInDays = convertReferenceAgeToDays(result.minAge, result.minAgeUnit);
         const maxAgeInDays = convertReferenceAgeToDays(result.maxAge, result.maxAgeUnit);
-        const genderMatches = result.gender === "Any" || result.gender === patient.gender;
+        // "Any" (old pages, Copilot) and "Both" (catalog Add/Edit Test) both mean all genders.
+        const rangeGender = String(result.gender || "").trim().toLowerCase();
+        const genderMatches = rangeGender === "any" || rangeGender === "both" || rangeGender === "all" ||
+            rangeGender === String(patient.gender || "").trim().toLowerCase();
         const ageMatches = patientAgeInDays >= minAgeInDays && patientAgeInDays <= maxAgeInDays;
 
         if (genderMatches && ageMatches) {

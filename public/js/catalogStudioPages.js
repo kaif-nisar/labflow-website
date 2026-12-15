@@ -31,10 +31,36 @@
     return Array.isArray(val) ? val : [];
   }
 
-  function getCategoryName(cat) {
-    if (!cat) return "";
-    if (typeof cat === "string") return cat.trim();
-    return String(cat.name || cat.Name || cat.categoryName || cat.category || "").trim();
+  const OBJECT_ID_HEX_RE = /^[a-f0-9]{24}$/i;
+
+  // Tests and panels store their category in several shapes: a plain name, a
+  // category document, a nested object or a one-item array (the same shapes the
+  // server's extractCategoryName in src/utils/categorySnapshot.js reads).
+  // A bare category id is returned as-is so a caller can look it up.
+  function getCategoryName(cat, depth = 0) {
+    if (cat === undefined || cat === null || cat === "" || depth > 3) return "";
+    if (Array.isArray(cat)) return cat.length ? getCategoryName(cat[0], depth + 1) : "";
+    if (typeof cat !== "object") return String(cat).trim();
+    let idLike = "";
+    for (const candidate of [cat.category, cat.name, cat.Name, cat.categoryName, cat.label, cat.title]) {
+      const value = getCategoryName(candidate, depth + 1);
+      if (!value) continue;
+      if (!OBJECT_ID_HEX_RE.test(value)) return value;
+      if (!idLike) idLike = value;
+    }
+    return idLike;
+  }
+
+  function getCategoryIdLike(cat, depth = 0) {
+    if (!cat || depth > 3) return "";
+    if (Array.isArray(cat)) return cat.length ? getCategoryIdLike(cat[0], depth + 1) : "";
+    if (typeof cat !== "object") {
+      const value = String(cat).trim();
+      return OBJECT_ID_HEX_RE.test(value) ? value : "";
+    }
+    const own = String(cat._id || cat.id || cat.originalCategoryId || "").trim();
+    if (OBJECT_ID_HEX_RE.test(own)) return own;
+    return cat.category && typeof cat.category === "object" ? getCategoryIdLike(cat.category, depth + 1) : "";
   }
 
   function getSampleName(s) {
@@ -91,6 +117,21 @@
       return String(globalScope.getEditorData() || "");
     }
     return "";
+  }
+
+  // Shared Method / Instrument visibility helpers. This never rejects: when the
+  // module cannot be loaded it resolves to null and the forms fall back to the
+  // legacy flag logic, so a failed download can never stop a form from loading.
+  let panelMethodInstrumentModPromise = null;
+  function loadPanelMethodInstrumentMod() {
+    if (!panelMethodInstrumentModPromise) {
+      panelMethodInstrumentModPromise = import("/js/panelMethodInstrument.mjs?v=1").catch((err) => {
+        console.warn("[CatalogStudioPages] Could not load panelMethodInstrument.mjs:", err?.message || err);
+        panelMethodInstrumentModPromise = null; // try again on the next page open
+        return null;
+      });
+    }
+    return panelMethodInstrumentModPromise;
   }
 
   /* ========================================================================
@@ -1349,9 +1390,62 @@
     let parameters = [];
     let isDisposed = false;
     let isSubmitting = false;
+    // Edit mode only: "loading" until the test arrives, "ready" once it is in the
+    // form, "failed" if it could not be loaded. Save is refused unless "ready",
+    // so a form that never loaded can never overwrite the stored test.
+    let testLoadState = isEdit ? "loading" : "ready";
+    // The interpretation as loaded. If the rich editor fails to start, Save sends
+    // this back unchanged instead of an empty string that would wipe it.
+    let loadedInterpretation = "";
+    let editorReady = false;
+
+    // Result Entry (labreport.js / reportedit.js) and the Copilot treat "Any" as
+    // "all genders"; a range saved as "Both" matched no patient there.
+    const GENDER_OPTIONS = [["Any", "All / Any"], ["Male", "Male"], ["Female", "Female"], ["Other", "Other"]];
+    const AGE_UNIT_OPTIONS = [["Years", "Years"], ["Months", "Months"], ["Days", "Days"]];
+
+    const toFieldString = (value) => (value === undefined || value === null ? "" : String(value));
+    const toFlag = (value) => {
+      if (typeof value === "boolean") return value;
+      if (typeof value === "number") return value === 1;
+      const text = String(value ?? "").trim().toLowerCase();
+      return text === "true" || text === "1" || text === "yes" || text === "on";
+    };
+    const normalizeGender = (raw) => {
+      const value = String(raw ?? "").trim();
+      const lower = value.toLowerCase();
+      if (!lower || lower === "any" || lower === "both" || lower === "all") return "Any";
+      if (lower === "male" || lower === "m") return "Male";
+      if (lower === "female" || lower === "f") return "Female";
+      if (lower === "other" || lower === "o") return "Other";
+      return value;
+    };
+    const normalizeAgeUnit = (raw) => {
+      const value = String(raw ?? "").trim();
+      const lower = value.toLowerCase();
+      if (!lower) return "Years";
+      if (lower.startsWith("y")) return "Years";
+      if (lower.startsWith("mo")) return "Months";
+      if (lower.startsWith("d")) return "Days";
+      return value;
+    };
+    // Same rule as Result Entry and formulas: no ValueType + a text value = text.
+    const resolveValueType = (raw) => {
+      const stored = String(raw?.ValueType || "").trim().toLowerCase();
+      if (stored) return stored;
+      return String(raw?.text || "").trim() ? "text" : "number";
+    };
+    // Keeps a stored value that is not among the options visible and selected,
+    // instead of silently showing the first option.
+    const buildOptionsHtml = (options, current) => {
+      const list = current && !options.some(([value]) => value === current) ? [...options, [current, current]] : options;
+      return list
+        .map(([value, label]) => `<option value="${escapeHtml(value)}" ${value === current ? "selected" : ""}>${escapeHtml(label)}</option>`)
+        .join("");
+    };
 
     const createBlankRange = () => ({
-      gender: "Both",
+      gender: "Any",
       minAge: "",
       minAgeUnit: "Years",
       maxAge: "",
@@ -1368,7 +1462,7 @@
       Para_name: "",
       unit: "",
       defaultresult: "",
-      forRandom: "",
+      forRandom: false,
       lowerRange: "",
       upperRange: "",
       ValueType: "number",
@@ -1377,31 +1471,36 @@
       _collapsed: false
     });
 
+    // Copies a stored parameter into the form without losing anything: a random
+    // range that starts at 0 stays 0, the random flag stays a true/false flag, and
+    // a text parameter saved without ValueType by the old page stays text.
     const mapBackendParam = (raw, idx) => ({
       _clientKey: `p_${clientKeySeq++}`,
       parameterId: String(raw?._id || raw?.parameterId || ""),
       masterParameterKey: String(raw?.masterParameterKey || ""),
       originalParameterId: String(raw?.originalParameterId || ""),
       order: idx + 1,
-      Para_name: String(raw?.Para_name || ""),
-      unit: String(raw?.unit || ""),
-      defaultresult: String(raw?.defaultresult || ""),
-      forRandom: String(raw?.forRandom || ""),
-      lowerRange: String(raw?.lowerRange || ""),
-      upperRange: String(raw?.upperRange || ""),
-      ValueType: String(raw?.ValueType || "number").toLowerCase(),
-      text: String(raw?.text || ""),
+      Para_name: toFieldString(raw?.Para_name),
+      unit: toFieldString(raw?.unit),
+      defaultresult: toFieldString(raw?.defaultresult),
+      forRandom: toFlag(raw?.forRandom),
+      lowerRange: toFieldString(raw?.lowerRange),
+      upperRange: toFieldString(raw?.upperRange),
+      ValueType: resolveValueType(raw),
+      text: toFieldString(raw?.text),
       NormalValue:
         Array.isArray(raw?.NormalValue) && raw.NormalValue.length > 0
           ? raw.NormalValue.map((rv) => ({
-              gender: rv?.gender || "Both",
-              minAge: rv?.minAge ?? "",
-              minAgeUnit: rv?.minAgeUnit || "Years",
-              maxAge: rv?.maxAge ?? "",
-              maxAgeUnit: rv?.maxAgeUnit || "Years",
-              lowerValue: rv?.lowerValue ?? "",
-              upperValue: rv?.upperValue ?? ""
+              gender: normalizeGender(rv?.gender),
+              minAge: toFieldString(rv?.minAge),
+              minAgeUnit: normalizeAgeUnit(rv?.minAgeUnit),
+              maxAge: toFieldString(rv?.maxAge),
+              maxAgeUnit: normalizeAgeUnit(rv?.maxAgeUnit),
+              lowerValue: toFieldString(rv?.lowerValue),
+              upperValue: toFieldString(rv?.upperValue)
             }))
+          : resolveValueType(raw) === "text"
+          ? []
           : [createBlankRange()],
       _collapsed: false
     });
@@ -1471,7 +1570,6 @@
           const k = p._clientKey;
           const upDis = idx === 0 ? "disabled" : "";
           const downDis = idx === parameters.length - 1 ? "disabled" : "";
-          const isCat = p.ValueType === "categorical";
           const isFormula = p.ValueType === "formula";
           const typeBadgeLabel =
             p.ValueType === "categorical"
@@ -1559,7 +1657,7 @@
                     />
                   </div>
                   <div class="cs-field">
-                    <label class="cs-label">Default Lower Limit</label>
+                    <label class="cs-label">Random Result Min</label>
                     <input
                       type="text"
                       class="cs-input"
@@ -1570,7 +1668,7 @@
                     />
                   </div>
                   <div class="cs-field">
-                    <label class="cs-label">Default Upper Limit</label>
+                    <label class="cs-label">Random Result Max</label>
                     <input
                       type="text"
                       class="cs-input"
@@ -1592,17 +1690,18 @@
                     />
                   </div>
 
-                  <div class="cs-field cs-col-span-full" style="display:${isCat ? "flex" : "none"};" data-p-cat-wrap="${escapeHtml(k)}">
-                    <label class="cs-label">Preset Categorical Options (comma-separated)</label>
-                    <input
-                      type="text"
-                      class="cs-input"
-                      data-p-field="forRandom"
-                      data-p-key="${escapeHtml(k)}"
-                      value="${escapeHtml(p.forRandom)}"
-                      placeholder="e.g., Reactive, Non-Reactive, Equivocal"
-                    />
-                    <span class="cs-hint">Technicians can pick any option directly from a dropdown during result entry.</span>
+                  <div class="cs-field cs-col-span-full">
+                    <label style="display:flex; align-items:center; gap:8px; margin:0; cursor:pointer;">
+                      <input
+                        type="checkbox"
+                        class="cs-checkbox"
+                        data-p-field="forRandom"
+                        data-p-key="${escapeHtml(k)}"
+                        ${p.forRandom ? "checked" : ""}
+                      />
+                      <span class="cs-label" style="margin:0;">Auto-fill random result</span>
+                    </label>
+                    <span class="cs-hint">When on, the Get Result button in Result Entry fills this parameter with a random value between Random Result Min and Max.</span>
                   </div>
 
                   ${
@@ -1627,10 +1726,7 @@
                         <div>
                           <label class="cs-range-cell-label">Gender</label>
                           <select class="cs-select" data-r-field="gender" data-p-key="${escapeHtml(k)}" data-r-idx="${rIdx}">
-                            <option value="Both" ${rv.gender === "Both" ? "selected" : ""}>All / Both</option>
-                            <option value="Male" ${rv.gender === "Male" ? "selected" : ""}>Male</option>
-                            <option value="Female" ${rv.gender === "Female" ? "selected" : ""}>Female</option>
-                            <option value="Other" ${rv.gender === "Other" ? "selected" : ""}>Other</option>
+                            ${buildOptionsHtml(GENDER_OPTIONS, rv.gender)}
                           </select>
                         </div>
                         <div>
@@ -1640,9 +1736,7 @@
                         <div>
                           <label class="cs-range-cell-label">Min Unit</label>
                           <select class="cs-select" data-r-field="minAgeUnit" data-p-key="${escapeHtml(k)}" data-r-idx="${rIdx}">
-                            <option value="Years" ${rv.minAgeUnit === "Years" ? "selected" : ""}>Years</option>
-                            <option value="Months" ${rv.minAgeUnit === "Months" ? "selected" : ""}>Months</option>
-                            <option value="Days" ${rv.minAgeUnit === "Days" ? "selected" : ""}>Days</option>
+                            ${buildOptionsHtml(AGE_UNIT_OPTIONS, rv.minAgeUnit)}
                           </select>
                         </div>
                         <div>
@@ -1652,9 +1746,7 @@
                         <div>
                           <label class="cs-range-cell-label">Max Unit</label>
                           <select class="cs-select" data-r-field="maxAgeUnit" data-p-key="${escapeHtml(k)}" data-r-idx="${rIdx}">
-                            <option value="Years" ${rv.maxAgeUnit === "Years" ? "selected" : ""}>Years</option>
-                            <option value="Months" ${rv.maxAgeUnit === "Months" ? "selected" : ""}>Months</option>
-                            <option value="Days" ${rv.maxAgeUnit === "Days" ? "selected" : ""}>Days</option>
+                            ${buildOptionsHtml(AGE_UNIT_OPTIONS, rv.maxAgeUnit)}
                           </select>
                         </div>
                         <div>
@@ -1710,7 +1802,7 @@
       if (pField && key) {
         const param = parameters.find((p) => p._clientKey === key);
         if (!param) return;
-        param[pField] = e.target.value;
+        param[pField] = e.target.type === "checkbox" ? e.target.checked : e.target.value;
         if (pField === "Para_name") {
           const idx = parameters.indexOf(param);
           const titleEl = paramListEl.querySelector(`[data-p-head-name="${CSS.escape(key)}"]`);
@@ -1887,6 +1979,14 @@
     const validateAndSubmit = async (e) => {
       e?.preventDefault?.();
       if (isSubmitting) return;
+      if (testLoadState === "loading") {
+        toast("The test is still loading. Please wait a moment and try again.", "warning");
+        return;
+      }
+      if (testLoadState !== "ready") {
+        toast("This test did not load, so nothing was saved. Go back to the Test Database and open it again.", "error");
+        return;
+      }
 
       const testName = String(nameInput?.value || "").trim();
       const category = String(catSelect?.value || "").trim();
@@ -1948,14 +2048,14 @@
             order: idx + 1,
             Para_name: String(p.Para_name || "").trim(),
             unit: String(p.unit || "").trim(),
-            defaultresult: String(p.defaultresult || "").trim(),
-            forRandom: String(p.forRandom || "").trim(),
-            lowerRange: String(p.lowerRange || "").trim(),
-            upperRange: String(p.upperRange || "").trim(),
+            defaultresult: String(p.defaultresult ?? "").trim(),
+            forRandom: toFlag(p.forRandom),
+            lowerRange: String(p.lowerRange ?? "").trim(),
+            upperRange: String(p.upperRange ?? "").trim(),
             ValueType: p.ValueType || "number",
-            text: String(p.text || "").trim(),
+            text: String(p.text ?? "").trim(),
             NormalValue: (p.NormalValue || []).map((rv) => ({
-              gender: rv.gender || "Both",
+              gender: rv.gender || "Any",
               minAge: String(rv.minAge ?? "").trim(),
               minAgeUnit: rv.minAgeUnit || "Years",
               maxAge: String(rv.maxAge ?? "").trim(),
@@ -1982,7 +2082,7 @@
         hideInstrument,
         hideMethodInstrument: hideMethod && hideInstrument,
         hideInterpretation: Boolean(hideInterpCheck?.checked),
-        interpretation: readRichEditorHtml(),
+        interpretation: editorReady ? readRichEditorHtml() : loadedInterpretation,
         isDocumentedTest: Boolean(isDocumentedTest),
         parameters: cleanParams
       };
@@ -2121,17 +2221,57 @@
     };
     globalScope.cleanupCurrentPage = cleanup;
 
+    // Selects a stored value, adding it as an option when the list does not have it,
+    // so loading the form never silently drops the stored value.
+    const selectStoredValue = (selectEl, value, { ignoreCase = false } = {}) => {
+      if (!selectEl || !value) return;
+      const options = Array.from(selectEl.options);
+      let match = options.find((o) => o.value === value);
+      if (!match && ignoreCase) match = options.find((o) => o.value.toLowerCase() === value.toLowerCase());
+      if (!match) {
+        selectEl.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(value)}">${escapeHtml(value)}</option>`);
+        match = selectEl.options[selectEl.options.length - 1];
+      }
+      selectEl.value = match.value;
+    };
+
+    // A test's category may be stored only as a category id: show that category's name.
+    const resolveCategoryLabel = (rawCategory, cats) => {
+      const name = getCategoryName(rawCategory);
+      if (name && !OBJECT_ID_HEX_RE.test(name)) return name;
+      const id = name || getCategoryIdLike(rawCategory);
+      if (!id) return "";
+      const match = cats.find((c) => idOf(c) === id || String(c?.originalCategoryId || "") === id);
+      return match ? getCategoryName(match) : name;
+    };
+
+    const markTestLoadFailed = (message) => {
+      testLoadState = "failed";
+      saveBtns.forEach((btn) => {
+        btn.disabled = true;
+        btn.title = "This test did not load, so it cannot be saved.";
+      });
+      toast(message, "error", 9000);
+    };
+
     const initPromise = (async () => {
       try {
-        const requests = [
+        // The test is fetched on its own so that a missing test or a failed request
+        // still leaves the lists usable and shows a clear message instead of
+        // breaking the whole page.
+        const testRequest =
+          isEdit && testId
+            ? apiJson(api.testOne(testId)).then(
+                (res) => ({ res, err: null }),
+                (err) => ({ res: null, err })
+              )
+            : Promise.resolve({ res: null, err: null });
+
+        const [catRes, sampleRes, unitRes, testResult, flagMod] = await Promise.all([
           apiJson(api.categories).catch(() => []),
           apiJson(api.samples).catch(() => []),
           apiJson(api.units).catch(() => []),
-          isEdit && testId ? apiJson(api.testOne(testId)) : Promise.resolve(null)
-        ];
-
-        const [catRes, sampleRes, unitRes, testRes, flagMod] = await Promise.all([
-          ...requests,
+          testRequest,
           loadPanelMethodInstrumentMod()
         ]);
         if (isDisposed) return cleanup;
@@ -2146,26 +2286,20 @@
 
         let initialInterp = "";
         if (isEdit) {
+          const testRes = testResult.res;
           const test = testRes?.data || testRes?.test || testRes;
-          if (!test || !test._id) {
-            toast("Requested test could not be found.", "error");
+          if (!testId) {
+            markTestLoadFailed("No test was selected. Go back to the Test Database and click Edit on the test.");
+          } else if (testResult.err && testResult.err.status !== 400 && testResult.err.status !== 404) {
+            console.error("[CatalogStudioPages] Test could not be loaded:", testResult.err);
+            markTestLoadFailed("This test could not be loaded. Check your internet connection, then go back and open it again.");
+          } else if (!test || !test._id) {
+            markTestLoadFailed("This test could not be found. It may have been deleted. Go back to the Test Database and open it again.");
           } else {
             if (nameInput) nameInput.value = test.Name || "";
             if (shortInput) shortInput.value = test.Short_name || "";
-            const catVal = getCategoryName(test.category);
-            if (catVal && catSelect) {
-              if (!Array.from(catSelect.options).some((o) => o.value === catVal)) {
-                catSelect.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(catVal)}">${escapeHtml(catVal)}</option>`);
-              }
-              catSelect.value = catVal;
-            }
-            const sampleVal = String(test.sampleType || "").trim();
-            if (sampleVal && sampleSelect) {
-              if (!Array.from(sampleSelect.options).some((o) => o.value === sampleVal)) {
-                sampleSelect.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(sampleVal)}">${escapeHtml(sampleVal)}</option>`);
-              }
-              sampleSelect.value = sampleVal;
-            }
+            selectStoredValue(catSelect, resolveCategoryLabel(test.category, cats), { ignoreCase: true });
+            selectStoredValue(sampleSelect, String(test.sampleType || "").trim());
             if (mrpInput) mrpInput.value = test.Price ?? "";
             if (feeInput) feeInput.value = test.final_price ?? test.Price ?? "";
             if (tatInput) tatInput.value = test.tat || "";
@@ -2189,12 +2323,14 @@
 
             isDocumentedTest = Boolean(test.isDocumentedTest);
             initialInterp = test.interpretation || "";
+            loadedInterpretation = initialInterp;
 
             const rawParams = safeArray(test.parameters).slice().sort((a, b) => (a?.order || 0) - (b?.order || 0));
             parameters = rawParams.map(mapBackendParam);
             if (!isDocumentedTest && parameters.length === 0) {
               parameters = [createBlankParam()];
             }
+            testLoadState = "ready";
           }
         } else if (!isDocumentedTest) {
           parameters = [createBlankParam()];
@@ -2203,9 +2339,17 @@
         renderModeUi();
         if (!isDocumentedTest) renderParameterCards();
         syncSummary();
-        await initRichEditor(initialInterp);
+        editorReady = Boolean(await initRichEditor(initialInterp));
+        if (!editorReady) {
+          toast("The text editor did not start. The interpretation is kept as it was; reload the page to edit it.", "warning", 8000);
+        }
       } catch (err) {
-        toast(err.message || "Error loading test form data.", "error");
+        console.error("[CatalogStudioPages] Test form failed to load:", err);
+        if (isEdit && testLoadState !== "ready") {
+          markTestLoadFailed("This test could not be loaded. Please reload the page and try again.");
+        } else {
+          toast("Some parts of this page did not load. Please reload the page and try again.", "error");
+        }
       }
       return cleanup;
     })();
