@@ -8,12 +8,32 @@
     <meta name="theme-color" content="#0b1426">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 
+    <!-- Starts the login check at once, in parallel with the stylesheets and
+         scripts below; verifyAccessToken() in admin.js uses this response. -->
+    <script>
+        (function () {
+            try {
+                var probe = fetch("/api/verify-token", { method: "GET", credentials: "include", cache: "no-store" });
+                window.__lfAuthProbe = probe.then(function (response) {
+                    window.__lfAuthProbeReceivedAt = Date.now();
+                    return response;
+                }, function () {
+                    return null;
+                });
+            } catch (e) {
+                window.__lfAuthProbe = null;
+            }
+        })();
+    </script>
+
     <!-- Offline Enterprise Fonts & Core Vendor Styles -->
     <link rel="stylesheet" href="/css/offline-fonts.css">
     <link rel="stylesheet" href="/css/tailwind-offline.css">
     <link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css">
     <link rel="stylesheet" href="/vendor/bootstrap4/css/bootstrap.min.css">
-    <link rel="stylesheet" href="/vendor/ckeditor5/ckeditor5.css">
+    <!-- CKEditor styles (/vendor/ckeditor5/ckeditor5.css) are inserted here by
+         /js/lf-vendor-loader.js when a page with an editor opens. -->
+    <meta name="lf-vendor-css-slot">
 
     <!-- Instant Zero-Flash Theme Initializer (Restores saved Dark/Light mode before first paint) -->
     <script>
@@ -1128,18 +1148,16 @@
     </script>
 
     <!-- Core Vendor Scripts (Placed at end of body in exact load order so pre-paint hydration renders immediately) -->
-    <script src="/vendor/chart.js/chart.umd.min.js"></script>
     <script src="/vendor/jquery/jquery.min.js"></script>
     <script src="/vendor/popper.js/popper.min.js"></script>
     <script src="/vendor/bootstrap4/js/bootstrap.min.js"></script>
-    <script src="/vendor/xlsx/xlsx.full.min.js"></script>
-    <script src="/vendor/ckeditor5/browser/ckeditor5.umd.js"></script>
-    <script src="/vendor/jspdf/jspdf.umd.min.js"></script>
-    <script src="/vendor/jspdf-autotable/jspdf.plugin.autotable.min.js"></script>
+    <!-- Chart.js, XLSX, CKEditor and jsPDF load on demand, per page: see /js/lf-vendor-loader.js -->
+    <script src="/js/lf-vendor-loader.js"></script>
     <script src="/vendor/jsbarcode/JsBarcode.all.min.js"></script>
     <script src="/js/barcodePrintEngine.js?v=2"></script>
     <script src="/js/bookingPatientHelpers.js"></script>
     <script src="/js/top-progress.js"></script>
+    <script src="/js/reportWalletHold.js?v=1"></script>
     <script src="/js/catalogStudioEngine.js"></script>
     <script src="/js/catalogStudioPages.js"></script>
     <script src="admin.js"></script>

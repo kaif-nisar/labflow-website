@@ -18,6 +18,11 @@ import {
 import { syncBookingStatusFromReport } from "../utils/bookingStatus.js";
 import { buildPaymentDuePayload, checkReportAccess, resolveDueContact } from "../utils/reportPaymentGate.js";
 import {
+    buildWalletHoldPayload,
+    findReportWalletHolds,
+    getPublicWalletHoldPayload,
+} from "../utils/reportWalletHold.js";
+import {
     cleanHeaderText,
     normalizeAgeText,
     resolveBookingLabName,
@@ -602,8 +607,53 @@ const getReportController = asyncHandler(async (req, res) => {
         return res.status(403).json({ message: denial });
     }
 
+    // Negative booking wallet: a franchise gets no report at all (its pages
+    // only view, print and download it). The lab still opens the report - it
+    // has to enter results and sign off - but the response says the report is
+    // held, so the report pages block print / download / share, and every PDF
+    // route refuses it on its own anyway. A failed check throws (no data).
+    const holds = await findReportWalletHolds([reportDoc._id, reportDoc.bookingId, value1], { tenantId });
+    const walletHold = holds.length ? buildWalletHoldPayload(holds) : null;
+    if (walletHold && !resolvePrincipal(req.user).isLabSide) {
+        res.set("Cache-Control", "private, no-store");
+        return res.status(402).json(walletHold);
+    }
+
     const hydratedReport = await hydrateReportForResponse(reportDoc, { tenantId });
+    if (walletHold) {
+        res.set("Cache-Control", "private, no-store");
+        return res.status(200).json({ ...hydratedReport, walletHold });
+    }
     return res.status(200).json(hydratedReport);
+});
+
+/**
+ * May this report leave the system right now? The report pages ask before they
+ * print their on-screen copy (browser print), so that path is decided by the
+ * server too. 200 = yes; 402 WALLET_NEGATIVE = held (same body as /get-pdf).
+ */
+const reportDownloadCheckController = asyncHandler(async (req, res) => {
+    const { value1, reportId, bookingId } = req.body || {};
+    const keys = [value1, reportId, bookingId].map((key) => String(key ?? "").trim()).filter(Boolean);
+    if (!keys.length) {
+        throw new ApiError(400, "Report ID is required");
+    }
+    const tenantId = req.user.tenantId._id;
+
+    // Every key is checked, so the answer never describes another franchise's report.
+    for (const key of keys) {
+        const denial = await getReportAccessDenial(req.user, key);
+        if (denial) {
+            return res.status(403).json({ message: denial });
+        }
+    }
+
+    const holds = await findReportWalletHolds(keys, { tenantId });
+    res.set("Cache-Control", "private, no-store");
+    if (holds.length) {
+        return res.status(402).json(buildWalletHoldPayload(holds));
+    }
+    return res.status(200).json({ success: true, downloadable: true });
 });
 
 const getReportControlleruser = asyncHandler(async (req, res) => {
@@ -619,6 +669,17 @@ const getReportControlleruser = asyncHandler(async (req, res) => {
     res.set("Cache-Control", "private, no-store");
     if (access.locked) {
         return res.status(402).json(buildPaymentDuePayload(access));
+    }
+
+    // Nor while the wallet of the account that booked it is below zero.
+    const walletHold = await getPublicWalletHoldPayload({
+        reportKey: reportDoc._id,
+        booking: access.booking,
+        report: reportDoc,
+        tenantId: reportDoc.tenantId || tenantId,
+    });
+    if (walletHold) {
+        return res.status(402).json(walletHold);
     }
 
     const user = await User.findOne({ tenantId }).select("pdfFormat").lean();
@@ -694,6 +755,7 @@ export {
     getReportByBookingId,
     getReportController,
     getReportControlleruser,
+    reportDownloadCheckController,
     trackReportActionController,
     getReportActionStatsController,
 };

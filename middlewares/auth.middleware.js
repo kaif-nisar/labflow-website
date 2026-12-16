@@ -3,19 +3,41 @@ import { createHash } from "node:crypto";
 
 import { SuperAdmin } from "../src/models/superAdmin.model.js";
 import { User } from "../src/models/user.model.js";
+import { Tenant } from "../src/models/tenant.model.js";
 import { asyncHandler } from "../src/utils/asyncHandler.js";
 import { ApiError } from "../src/utils/apiError.js";
 import { getNetworkAccessBlock } from "../src/utils/franchiseHierarchy.js";
 import {
+  hashRefreshToken,
   isRefreshTokenTracked,
   readRotatedRefreshToken,
   registerRefreshToken,
   rememberRotatedRefreshToken,
 } from "../src/utils/refreshTokenRegistry.js";
+import {
+  AUTH_COOKIE_NAMES,
+  AUTH_HEADER_NAMES,
+  DEVICE_SESSION_SCHEME,
+  LEGACY_AUTH_COOKIE_NAMES,
+  accessTokenVerifyOptions,
+  refreshTokenVerifyOptions,
+} from "../src/config/auth.config.js";
+import {
+  cloneSnapshot,
+  readThroughAuthSessionCache,
+} from "../src/utils/authSessionCache.js";
 
-const ACCESS_TOKEN_COOKIE = "accessToken";
-const REFRESH_TOKEN_COOKIE = "refreshToken";
-const DEVICE_SESSION_HEADER = "x-session-token";
+const ACCESS_TOKEN_COOKIE = AUTH_COOKIE_NAMES.access;
+const REFRESH_TOKEN_COOKIE = AUTH_COOKIE_NAMES.refresh;
+const DEVICE_SESSION_HEADER = AUTH_HEADER_NAMES.deviceSession;
+
+/** jwt.verify for access tokens: secret + issuer + audience + algorithm. */
+const verifyAccessToken = (token) =>
+  jwt.verify(token, process.env.SUPER_ADMIN_ACCESS_TOKEN_SECRET, accessTokenVerifyOptions());
+
+/** jwt.verify for refresh tokens. */
+const verifyRefreshToken = (token) =>
+  jwt.verify(token, process.env.SUPER_ADMIN_REFRESH_TOKEN_SECRET, refreshTokenVerifyOptions());
 
 const USER_SAFE_SELECT = "-password -refreshToken";
 const SUPER_ADMIN_SAFE_SELECT = "-password -refreshToken";
@@ -48,6 +70,7 @@ const canWriteDuringSubscriptionLock = (path) => {
     "/api/v1/user/check-subscription",
     "/api/v1/user/ReportData",
     "/api/v1/user/ReportData-user",
+    "/api/v1/user/report-download-check",
     "/api/v1/user/isreportready",
     "/api/v1/user/get-pdf",
     "/api/v1/user/get-pdf-user",
@@ -168,7 +191,7 @@ const getRefreshTokenFromRequest = (req) => {
   return (
     req.cookies?.[REFRESH_TOKEN_COOKIE] ||
     req.body?.refreshToken ||
-    req.header("x-refresh-token")
+    req.header(AUTH_HEADER_NAMES.refresh)
   );
 };
 
@@ -193,18 +216,9 @@ const hashDeviceSessionToken = (token) => {
   return createHash("sha256").update(String(token || "")).digest("hex");
 };
 
-const getDeviceSessionTokenFromRequest = (req) => {
-  return (
-    req.header(DEVICE_SESSION_HEADER) ||
-    req.cookies?.[ACCESS_TOKEN_COOKIE] ||
-    extractBearerToken(req.header("Authorization")) ||
-    ""
-  );
-};
-
 const getDeviceFingerprintFromRequest = (req) => {
   return String(
-    req.header("x-device-fingerprint") ||
+    req.header(AUTH_HEADER_NAMES.deviceFingerprint) ||
       req.body?.deviceFingerprint ||
       req.query?.deviceFingerprint ||
       ""
@@ -302,8 +316,15 @@ const getDeviceSessionMatch = (user, sessionToken) => {
   );
 };
 
+/** When the token stops being valid (its "exp" claim), or null. */
+const getTokenExpiryDate = (token) => {
+  const decoded = jwt.decode(token);
+  return decoded?.exp ? new Date(decoded.exp * 1000) : null;
+};
+
 const buildDeviceSessionRecord = ({
   accessToken,
+  refreshToken,
   deviceFingerprint,
   ipAddress,
   userAgent,
@@ -312,6 +333,8 @@ const buildDeviceSessionRecord = ({
 }) => {
   return {
     session_token: hashDeviceSessionToken(accessToken),
+    refresh_token_hash: refreshToken ? hashRefreshToken(refreshToken) : "",
+    scheme: DEVICE_SESSION_SCHEME,
     device_fingerprint: String(deviceFingerprint || "").trim(),
     last_activity_at: new Date(),
     ip_address: String(ipAddress || "").trim(),
@@ -321,52 +344,92 @@ const buildDeviceSessionRecord = ({
   };
 };
 
-const updateActiveDeviceSessionActivity = async (userId, sessionToken, req) => {
-  const sessionHash = hashDeviceSessionToken(sessionToken);
+// "Last seen" bookkeeping of a device session (time, IP, fingerprint, location).
+// It used to be an awaited write on EVERY authenticated request - every API call
+// and every portal JS/CSS/HTML file - which made it the biggest source of writes
+// in production. Now: at most one write per device session per minute, not
+// awaited, and through the raw driver because no auth decision reads these
+// fields (so it does not need to empty the session cache).
+const ACTIVITY_WRITE_INTERVAL_MS = 60 * 1000;
+const lastActivityWriteAt = new Map();
+
+const recordDeviceSessionActivity = (userId, sessionHash, req) => {
+  const now = Date.now();
+  if (now - (lastActivityWriteAt.get(sessionHash) || 0) < ACTIVITY_WRITE_INTERVAL_MS) {
+    return;
+  }
+  if (lastActivityWriteAt.size > 20000) {
+    lastActivityWriteAt.clear();
+  }
+  lastActivityWriteAt.set(sessionHash, now);
+
   const deviceFingerprint = getDeviceFingerprintFromRequest(req);
-  const ipAddress = getClientIpAddress(req);
   const location = getLocationDataFromRequest(req);
 
-  await User.updateOne(
-    { _id: userId, "active_sessions.session_token": sessionHash },
-    {
-      $set: {
-        "active_sessions.$.last_activity_at": new Date(),
-        "active_sessions.$.ip_address": ipAddress,
-        ...(deviceFingerprint
-          ? { "active_sessions.$.device_fingerprint": deviceFingerprint }
-          : {}),
-        ...(location ? { "active_sessions.$.location": location } : {}),
-      },
-    }
-  );
+  User.collection
+    .updateOne(
+      { _id: userId, "active_sessions.session_token": sessionHash },
+      {
+        $set: {
+          "active_sessions.$.last_activity_at": new Date(now),
+          "active_sessions.$.ip_address": getClientIpAddress(req),
+          ...(deviceFingerprint
+            ? { "active_sessions.$.device_fingerprint": deviceFingerprint }
+            : {}),
+          ...(location ? { "active_sessions.$.location": location } : {}),
+        },
+      }
+    )
+    .catch((error) => {
+      lastActivityWriteAt.delete(sessionHash);
+      console.error("Device session activity update failed:", error?.message || error);
+    });
+};
+
+// A session is dead when its access token expired, or when it was created for
+// the token format used before iss/aud (such tokens can never sign in again).
+const isDeadDeviceSession = (session, now) => {
+  if (Number(session?.scheme) !== DEVICE_SESSION_SCHEME) {
+    return true;
+  }
+  if (!session?.expires_at) {
+    return false;
+  }
+  const expiresAt = new Date(session.expires_at).getTime();
+  return Number.isFinite(expiresAt) ? expiresAt <= now : false;
 };
 
 const pruneExpiredDeviceSessions = async (user) => {
   const sessions = getActiveDeviceSessions(user);
   const now = Date.now();
-  const filtered = sessions.filter((session) => {
-    if (!session?.expires_at) {
-      return true;
-    }
-
-    const expiresAt = new Date(session.expires_at).getTime();
-    return Number.isFinite(expiresAt) ? expiresAt > now : true;
-  });
+  const filtered = sessions.filter((session) => !isDeadDeviceSession(session, now));
 
   if (filtered.length === sessions.length) {
     return user;
   }
 
+  // $pull (not $set of the whole array) so a session another device added a
+  // moment ago is never overwritten by this request's copy of the list.
   await User.updateOne(
     { _id: user._id },
-    { $set: { active_sessions: filtered } }
+    {
+      $pull: {
+        active_sessions: {
+          $or: [
+            { scheme: { $ne: DEVICE_SESSION_SCHEME } },
+            { expires_at: { $lte: new Date(now) } },
+          ],
+        },
+      },
+    }
   );
   user.active_sessions = filtered;
   return user;
 };
 
-const validateUserDeviceSession = async (req, user) => {
+// The device check always uses the token that was actually verified, so a
+// stale copy sent in another place (header, Bearer) can never decide it.
+const validateUserDeviceSession = async (req, user, sessionToken = getAccessTokenFromRequest(req)) => {
   if (!user) {
     throw buildUnauthorizedError("Unauthorized request", "ACCESS_TOKEN_REQUIRED");
   }
@@ -378,7 +441,6 @@ const validateUserDeviceSession = async (req, user) => {
     };
   }
 
-  const sessionToken = getDeviceSessionTokenFromRequest(req);
   if (!sessionToken) {
     throw buildUnauthorizedError(
       "Access token is required",
@@ -398,7 +460,7 @@ const validateUserDeviceSession = async (req, user) => {
     throw error;
   }
 
-  await updateActiveDeviceSessionActivity(user._id, sessionToken, req);
+  recordDeviceSessionActivity(user._id, matchedSession.session_token, req);
 
   return {
     restricted: true,
@@ -408,7 +470,7 @@ const validateUserDeviceSession = async (req, user) => {
 
 export const prepareUserDeviceSession = async (
   user,
-  { accessToken, deviceFingerprint, ipAddress, userAgent, expiresAt, location, setFields = {} }
+  { accessToken, refreshToken, deviceFingerprint, ipAddress, userAgent, expiresAt, location, setFields = {} }
 ) => {
   const limit = normalizeDeviceLimit(user?.max_allowed_devices);
   const prunedUser = await pruneExpiredDeviceSessions(user);
@@ -423,6 +485,7 @@ export const prepareUserDeviceSession = async (
 
   const sessionRecord = buildDeviceSessionRecord({
     accessToken,
+    refreshToken,
     deviceFingerprint,
     ipAddress,
     userAgent,
@@ -444,6 +507,78 @@ export const prepareUserDeviceSession = async (
   );
 
   return sessionRecord;
+};
+
+/**
+ * Token refresh: moves this device's session to the new token pair.
+ *
+ * Before this, a refresh issued a new access token but left the device session
+ * pointing at the old one, so ~24 h after login every device-restricted user
+ * (207 of 212 accounts) was treated as "revoked" and sent back to the password
+ * form - the "logged out every day" complaint.
+ *
+ * Returns false when the device has lost its slot (its session expired and the
+ * account's device limit is now used by other devices): the user must sign in
+ * again, exactly as a fresh login on this device would require.
+ */
+const moveDeviceSessionToRotatedTokens = async (
+  user,
+  { previousRefreshToken, accessToken, refreshToken, req }
+) => {
+  const record = buildDeviceSessionRecord({
+    accessToken,
+    refreshToken,
+    deviceFingerprint: req ? getDeviceFingerprintFromRequest(req) : "",
+    ipAddress: req ? getClientIpAddress(req) : "",
+    userAgent: req ? String(req.headers?.["user-agent"] || "").trim() : "",
+    expiresAt: getTokenExpiryDate(accessToken),
+    location: req ? getLocationDataFromRequest(req) : null,
+  });
+
+  const moved = await User.updateOne(
+    {
+      _id: user._id,
+      active_sessions: {
+        $elemMatch: {
+          refresh_token_hash: hashRefreshToken(previousRefreshToken),
+          scheme: DEVICE_SESSION_SCHEME,
+        },
+      },
+    },
+    {
+      $set: {
+        "active_sessions.$.session_token": record.session_token,
+        "active_sessions.$.refresh_token_hash": record.refresh_token_hash,
+        "active_sessions.$.expires_at": record.expires_at,
+        "active_sessions.$.last_activity_at": record.last_activity_at,
+        ...(record.ip_address ? { "active_sessions.$.ip_address": record.ip_address } : {}),
+        ...(record.user_agent ? { "active_sessions.$.user_agent": record.user_agent } : {}),
+        ...(record.device_fingerprint
+          ? { "active_sessions.$.device_fingerprint": record.device_fingerprint }
+          : {}),
+      },
+    }
+  );
+
+  if (moved.matchedCount > 0) {
+    return true;
+  }
+
+  // The session is gone (pruned after its access token expired). Take a slot
+  // again if the device limit allows it - checked atomically, so two devices
+  // can never both squeeze into the last slot.
+  await pruneExpiredDeviceSessions(user);
+  const restricted = user.is_device_restriction_enabled !== false;
+  const limit = normalizeDeviceLimit(user.max_allowed_devices);
+  const added = await User.updateOne(
+    {
+      _id: user._id,
+      ...(restricted ? { [`active_sessions.${limit - 1}`]: { $exists: false } } : {}),
+    },
+    { $push: { active_sessions: record } }
+  );
+
+  return added.matchedCount > 0;
 };
 
 export const replaceUserDeviceSessionToken = async (
@@ -603,6 +738,37 @@ export const getRefreshTokenCookieOptions = () => ({
   ),
 });
 
+const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+
+// Old cookie names are only expired on this app's own domain names. On
+// localhost, a dotless host or a bare IP (dev machines, LAN testing), another
+// app on another port may own cookies with those names: cookies ignore ports.
+const isNamedPublicHost = (hostname) => {
+  const host = String(hostname || "").trim().toLowerCase().replace(/^\[|\]$/g, "");
+  if (!host || LOCAL_HOSTNAMES.has(host) || host.endsWith(".localhost") || !host.includes(".")) return false;
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(":")) return false;
+  return true;
+};
+
+/**
+ * Expires the cookies of the old generic names ("accessToken"/"refreshToken")
+ * that this site used before the rename, so browsers drop them. Only done on a
+ * named domain (see isNamedPublicHost): the other copy of this app may own
+ * those names on a shared dev or LAN host.
+ */
+export const clearLegacyAuthCookies = (res) => {
+  const req = res?.req;
+  if (!req?.cookies || !isNamedPublicHost(req.hostname)) {
+    return res;
+  }
+  for (const name of LEGACY_AUTH_COOKIE_NAMES) {
+    if (name !== ACCESS_TOKEN_COOKIE && name !== REFRESH_TOKEN_COOKIE && req.cookies[name] !== undefined) {
+      res.clearCookie(name, { ...getAuthCookieOptions(), maxAge: 0, expires: new Date(0) });
+    }
+  }
+  return res;
+};
+
 export const applyAuthCookiesToResponse = (res, tokens) => {
   if (!tokens?.accessToken && !tokens?.refreshToken) {
     return res;
@@ -616,6 +782,7 @@ export const applyAuthCookiesToResponse = (res, tokens) => {
     res.cookie(REFRESH_TOKEN_COOKIE, tokens.refreshToken, getRefreshTokenCookieOptions());
   }
 
+  clearLegacyAuthCookies(res);
   return res;
 };
 
@@ -630,9 +797,16 @@ export const clearAuthCookies = (res) => {
     maxAge: 0,
     expires: new Date(0),
   });
+  clearLegacyAuthCookies(res);
 
   return res;
 };
+
+/** The access/refresh tokens this request carries (same sources the middleware reads). */
+export const readAuthTokensFromRequest = (req) => ({
+  accessToken: getAccessTokenFromRequest(req) || null,
+  refreshToken: getRefreshTokenFromRequest(req) || null,
+});
 
 const setAuthCookies = (res, tokens) => applyAuthCookiesToResponse(res, tokens);
 
@@ -643,21 +817,89 @@ const setAuthCookies = (res, tokens) => applyAuthCookiesToResponse(res, tokens);
 // document without them can still be saved safely.
 const USER_SESSION_SELECT = "-password -refreshToken -activities";
 
+const USER_SESSION_PROJECTION = { password: 0, refreshToken: 0, activities: 0 };
+const SUPER_ADMIN_SESSION_PROJECTION = { password: 0, refreshToken: 0 };
+
+// The documents behind req.user are read through a short-lived cache (see
+// src/utils/authSessionCache.js for the invalidation rules). Each request gets
+// its OWN Mongoose document, rebuilt from the cached snapshot, with the same
+// populated creator / tenant / tenant admin as a direct query would give.
 const loadUserSession = async (userId) => {
-  return User.findById(userId)
-    .select(USER_SESSION_SELECT)
-    .populate({ path: "createdBy", select: USER_SESSION_SELECT })
-    .populate({
-      path: "tenantId",
-      populate: {
-        path: "adminDetails.userId",
-        select: USER_SESSION_SELECT,
-      },
-    });
+  if (!userId) {
+    return null;
+  }
+
+  const snapshot = await readThroughAuthSessionCache(`user:${userId}`, () =>
+    User.findById(userId)
+      .select(USER_SESSION_SELECT)
+      .populate({ path: "createdBy", select: USER_SESSION_SELECT })
+      .populate({
+        path: "tenantId",
+        populate: {
+          path: "adminDetails.userId",
+          select: USER_SESSION_SELECT,
+        },
+      })
+      .lean()
+  );
+
+  return snapshot ? hydrateUserSessionSnapshot(snapshot) : null;
 };
 
+const isPopulatedValue = (value) =>
+  Boolean(value) && typeof value === "object" && !Array.isArray(value) && !value._bsontype && value._id !== undefined;
+
+// Rebuilds the populated session document from a cached snapshot. The nested
+// users are hydrated with the same projection the populate used, so the result
+// is the same document a direct query gives (no defaults on excluded paths).
+function hydrateUserSessionSnapshot(rawSnapshot) {
+  const snapshot = cloneSnapshot(rawSnapshot);
+  if (isPopulatedValue(snapshot.createdBy)) {
+    snapshot.createdBy = User.hydrate(snapshot.createdBy, USER_SESSION_PROJECTION);
+  }
+  if (isPopulatedValue(snapshot.tenantId)) {
+    const tenant = snapshot.tenantId;
+    if (isPopulatedValue(tenant.adminDetails?.userId)) {
+      tenant.adminDetails.userId = User.hydrate(tenant.adminDetails.userId, USER_SESSION_PROJECTION);
+    }
+    snapshot.tenantId = Tenant.hydrate(tenant, null, { hydratedPopulatedDocs: true });
+  }
+  return User.hydrate(snapshot, USER_SESSION_PROJECTION, { hydratedPopulatedDocs: true });
+}
+
 const loadSuperAdminSession = async (superAdminId) => {
-  return SuperAdmin.findById(superAdminId).select(SUPER_ADMIN_SAFE_SELECT);
+  if (!superAdminId) {
+    return null;
+  }
+
+  const snapshot = await readThroughAuthSessionCache(`superAdmin:${superAdminId}`, () =>
+    SuperAdmin.findById(superAdminId).select(SUPER_ADMIN_SAFE_SELECT).lean()
+  );
+
+  return snapshot
+    ? SuperAdmin.hydrate(cloneSnapshot(snapshot), SUPER_ADMIN_SESSION_PROJECTION)
+    : null;
+};
+
+/** Cached super admin loader, shared with middlewares/superAdminMiddleware.js. */
+export const loadSuperAdminPrincipal = loadSuperAdminSession;
+
+/**
+ * The same user session /api/session would resolve right after a login, so the
+ * login response can carry it (one round trip less) - and the cache is warm for
+ * the portal's first requests.
+ */
+export const loadUserPortalSession = async (userId) => {
+  const user = await loadUserSession(userId);
+  if (!user) {
+    return null;
+  }
+  return {
+    kind: "user",
+    user,
+    portalRole: getUserPortalRole(user),
+    redirectTo: buildPortalRedirectPath("user", user),
+  };
 };
 
 // Session rotation needs the stored refresh token, which the "safe" selects
@@ -667,14 +909,19 @@ const loadSuperAdminSession = async (superAdminId) => {
 // These documents stay server side - the payload sent to the browser is always
 // re-read with the safe loaders.
 const loadUserSessionForRotation = async (userId) => {
-  return User.findById(userId).select("-password");
+  // The activity log is never needed here (and is only ever changed with atomic
+  // $push updates, so saving a document without it is safe).
+  return User.findById(userId).select("-password -activities");
 };
 
 const loadSuperAdminSessionForRotation = async (superAdminId) => {
   return SuperAdmin.findById(superAdminId).select("-password");
 };
 
-const buildPortalRedirectPath = (kind, principal) => {
+/** Home page of a portal user (used for redirects after login / session restore). */
+export const getPortalHomePath = (kind, principal) => buildPortalRedirectPath(kind, principal);
+
+function buildPortalRedirectPath(kind, principal) {
   if (kind === "superAdmin") {
     return "/superAdmin/superAdmin.html";
   }
@@ -691,18 +938,15 @@ const buildPortalRedirectPath = (kind, principal) => {
     default:
       return "/franchiseelogin.html";
   }
-};
+}
 
-const resolveAccessSession = async (accessToken, type, strict) => {
+const resolveAccessSession = async (accessToken, type, strict, req = null) => {
   if (!accessToken) {
     return null;
   }
 
   try {
-    const decodedToken = jwt.verify(
-      accessToken,
-      process.env.SUPER_ADMIN_ACCESS_TOKEN_SECRET
-    );
+    const decodedToken = verifyAccessToken(accessToken);
 
     const accessKind = decodedToken?.role === "superAdmin" ? "superAdmin" : "user";
 
@@ -743,16 +987,17 @@ const resolveAccessSession = async (accessToken, type, strict) => {
         const user = await loadUserSession(decodedToken?._id);
         if (user) {
           const deviceSessionResult = await validateUserDeviceSession(
-            {
-              header: (key) => (key === DEVICE_SESSION_HEADER ? accessToken : ""),
-              cookies: { [ACCESS_TOKEN_COOKIE]: accessToken },
+            req || {
+              header: () => "",
+              cookies: {},
               body: {},
               query: {},
               headers: {},
               ip: "",
               socket: {},
             },
-            user
+            user,
+            accessToken
           ).catch((error) => {
             if (error?.code === "DEVICE_SESSION_INVALIDATED") {
               return { revoked: true };
@@ -797,11 +1042,8 @@ const resolveAccessSession = async (accessToken, type, strict) => {
   return null;
 };
 
-const rotateUserSessionFromRefreshToken = async (refreshToken) => {
-  const decodedToken = jwt.verify(
-    refreshToken,
-    process.env.SUPER_ADMIN_REFRESH_TOKEN_SECRET
-  );
+const rotateUserSessionFromRefreshToken = async (refreshToken, req = null) => {
+  const decodedToken = verifyRefreshToken(refreshToken);
 
   const user = await loadUserSessionForRotation(decodedToken?._id);
 
@@ -824,6 +1066,19 @@ const rotateUserSessionFromRefreshToken = async (refreshToken) => {
 
   const accessToken = user.generateAccessToken();
   const nextRefreshToken = user.generateRefreshToken();
+
+  // Move this device's session to the new tokens BEFORE handing them out: an
+  // access token without a device session is rejected as "revoked".
+  const sessionMoved = await moveDeviceSessionToRotatedTokens(user, {
+    previousRefreshToken: refreshToken,
+    accessToken,
+    refreshToken: nextRefreshToken,
+    req,
+  });
+
+  if (!sessionMoved) {
+    return null;
+  }
 
   registerRefreshToken(user, nextRefreshToken);
   await user.save({ validateBeforeSave: false });
@@ -848,10 +1103,7 @@ const rotateUserSessionFromRefreshToken = async (refreshToken) => {
 };
 
 const rotateSuperAdminSessionFromRefreshToken = async (refreshToken) => {
-  const decodedToken = jwt.verify(
-    refreshToken,
-    process.env.SUPER_ADMIN_REFRESH_TOKEN_SECRET
-  );
+  const decodedToken = verifyRefreshToken(refreshToken);
 
   const superAdmin = await loadSuperAdminSessionForRotation(decodedToken?._id);
 
@@ -894,7 +1146,7 @@ const rotateSuperAdminSessionFromRefreshToken = async (refreshToken) => {
   return session;
 };
 
-const resolveRefreshSession = async (refreshToken, type, strict) => {
+const resolveRefreshSession = async (refreshToken, type, strict, req = null) => {
   if (!refreshToken) {
     return null;
   }
@@ -917,7 +1169,7 @@ const resolveRefreshSession = async (refreshToken, type, strict) => {
   for (const candidate of candidates) {
     try {
       if (candidate === "user") {
-        const userSession = await rotateUserSessionFromRefreshToken(refreshToken);
+        const userSession = await rotateUserSessionFromRefreshToken(refreshToken, req);
         if (userSession) {
           return userSession;
         }
@@ -953,7 +1205,8 @@ export const resolvePortalSession = async (
   const accessSession = await resolveAccessSession(
     accessToken,
     normalizedType,
-    strict
+    strict,
+    req
   );
 
   if (accessSession) {
@@ -970,7 +1223,8 @@ export const resolvePortalSession = async (
   const refreshSession = await resolveRefreshSession(
     refreshToken,
     normalizedType,
-    strict
+    strict,
+    req
   );
 
   return refreshSession || null;
@@ -989,10 +1243,7 @@ const requireUserAccess = async (req) => {
   }
 
   try {
-    const decodedToken = jwt.verify(
-      accessToken,
-      process.env.SUPER_ADMIN_ACCESS_TOKEN_SECRET
-    );
+    const decodedToken = verifyAccessToken(accessToken);
 
     // If token indicates superAdmin role, resolve superAdmin directly
     if (decodedToken?.role === "superAdmin") {
@@ -1034,10 +1285,7 @@ const requireSuperAdminAccess = async (req) => {
   }
 
   try {
-    const decodedToken = jwt.verify(
-      accessToken,
-      process.env.SUPER_ADMIN_ACCESS_TOKEN_SECRET
-    );
+    const decodedToken = verifyAccessToken(accessToken);
 
     const superAdmin = await loadSuperAdminSession(decodedToken?._id);
 
@@ -1077,7 +1325,7 @@ const verifyJWT = asyncHandler(async (req, res, next) => {
 
   const gate = getTenantSubscriptionGate(user.tenantId);
 
-  await validateUserDeviceSession(req, user);
+  await validateUserDeviceSession(req, user, getAccessTokenFromRequest(req));
 
   // A deactivated franchise account (or one whose parent network account is
   // deactivated) and deactivated staff lose access at once, not only at the
@@ -1102,5 +1350,51 @@ const verifyJWT = asyncHandler(async (req, res, next) => {
   req.user = user;
   next();
 });
+
+/**
+ * Portal page (GET *.html under /admin, /franchisee, /superAdmin, ...) whose
+ * access token has expired while its refresh token is still valid: refresh right
+ * here and serve the page. Before, the page answered 401 -> redirect to the login
+ * page -> /api/session refresh -> redirect back to the page: three extra round
+ * trips and a login page flashing up every morning.
+ * It never blocks a request: on any problem the normal checks that follow decide.
+ */
+export const refreshExpiredPortalPageSession = (type = "user") => async (req, res, next) => {
+  if (req.method !== "GET" || !/\.html?$/i.test(req.path || "")) {
+    return next();
+  }
+
+  const refreshToken = req.cookies?.[REFRESH_TOKEN_COOKIE];
+  if (!refreshToken) {
+    return next();
+  }
+
+  const accessToken = getAccessTokenFromRequest(req);
+  if (accessToken) {
+    try {
+      verifyAccessToken(accessToken);
+      return next();
+    } catch (error) {
+      if (!isTokenValidationError(error)) {
+        return next();
+      }
+    }
+  }
+
+  try {
+    const session = await resolveRefreshSession(refreshToken, normalizeSessionType(type), true, req);
+    if (session?.tokens?.accessToken) {
+      applyAuthCookiesToResponse(res, session.tokens);
+      req.cookies[ACCESS_TOKEN_COOKIE] = session.tokens.accessToken;
+      req.cookies[REFRESH_TOKEN_COOKIE] = session.tokens.refreshToken;
+    }
+  } catch (error) {
+    if (!isTokenValidationError(error)) {
+      console.error("Portal page session refresh failed:", error?.message || error);
+    }
+  }
+
+  return next();
+};
 
 export { verifyJWT };

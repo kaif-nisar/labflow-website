@@ -298,6 +298,23 @@
         fetchreport(),
         window.ReportActionHelpers?.loadClinicalRangeEvaluator?.(),
     ]);
+    if (rawReport?.walletHold && !rawReport?._id) {
+        // Held for this account (negative booking wallet): no report, only the reason.
+        if (reportContainerEl) {
+            const holdBox = document.createElement('div');
+            holdBox.style.cssText = 'padding:32px 24px;text-align:center;color:#7f1d1d;font-size:15px;line-height:1.6;';
+            holdBox.textContent = 'This report is on hold and is not shown here: the wallet balance of the account that booked it is negative. Details are in the notice above.';
+            reportContainerEl.replaceChildren(holdBox);
+        }
+        window.LabFlowReportHold?.applyToPage(rawReport.walletHold, reportContainerEl);
+        markPageReady();
+        return;
+    }
+    if (rawReport?.walletHold) {
+        // The lab still sees a held report (results, sign-off), but every
+        // download / print / share control is blocked and the reason is shown.
+        window.LabFlowReportHold?.applyToPage(rawReport.walletHold, reportContainerEl);
+    }
     let rawBarcodeTestsPayload = null;
     const [bookingTestMetaPromise, bookingData, selectiveCtx] = await Promise.all([
         fetchBookingTestMeta(rawReport?.bookingId),
@@ -1597,9 +1614,34 @@
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ value1 })
             }, { silent: isBootPhase });
-            if (!response.ok) throw new Error("something went wrong");
+            if (!response.ok) {
+                const failure = await response.json().catch(() => null);
+                // Negative booking wallet: the server holds the report.
+                if (failure?.code === 'WALLET_NEGATIVE') return { walletHold: failure };
+                throw new Error("something went wrong");
+            }
             return await response.json();
         } catch (error) { console.log(error); }
+    }
+
+    // Server check before an on-screen print (fails closed).
+    async function rf1ReportMayLeave() {
+        if (window.LabFlowReportHold?.guardPrint) {
+            return window.LabFlowReportHold.guardPrint(value1, report?.bookingId);
+        }
+        try {
+            const response = await fetch('/api/v1/user/report-download-check', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ value1, bookingId: report?.bookingId }),
+            });
+            if (response.ok) return true;
+            const failure = await response.json().catch(() => null);
+            alert(failure?.message || 'This report cannot be printed right now.');
+        } catch (_) {
+            alert('This report could not be checked right now. Please try again.');
+        }
+        return false;
     }
 
     async function fetchBookingDetailsSafe(bookingId) {
@@ -2498,6 +2540,14 @@
     // ─── Browser Print ────────────────────────────────────────────────────────
     document.getElementById('BrowserPrint').addEventListener('click', async function (e) {
         const button = e.currentTarget;
+        // Browser print never asks /get-pdf, so the server is asked first:
+        // a held report (negative booking wallet) is not printed. The window
+        // is opened inside the click (popup blockers) and filled only after.
+        const reservedPrintWindow = window.open('', '_blank');
+        if (!(await rf1ReportMayLeave())) {
+            try { reservedPrintWindow?.close(); } catch (_) {}
+            return;
+        }
         setButtonBusy(button, true, 'Opening...');
         setActionFeedback('Print preview open ho raha hai...', 'info', { autoHideMs: 0 });
         try {
@@ -3117,7 +3167,7 @@
                 }
             `;
 
-            const printWindow = window.open('', '_blank');
+            const printWindow = reservedPrintWindow && !reservedPrintWindow.closed ? reservedPrintWindow : window.open('', '_blank');
             if (!printWindow) throw new Error('Popup blocked');
             printWindow.document.open();
             printWindow.document.write(`<!DOCTYPE html><html><head><title>Print Report</title>

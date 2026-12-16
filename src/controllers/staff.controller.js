@@ -1,5 +1,6 @@
 // controllers/staff.controller.js
 import { Staff } from "../models/staff.model.js";
+import { AUTH_COOKIE_NAMES } from "../config/auth.config.js";
 import { User } from "../models/user.model.js";
 import { ApiError } from "../utils/apiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
@@ -131,8 +132,8 @@ const loginStaff = asyncHandler(async (req, res) => {
 
     return res
         .status(200)
-        .cookie("accessToken", accessToken, options)
-        .cookie("refreshToken", refreshToken, options)
+        .cookie(AUTH_COOKIE_NAMES.access, accessToken, options)
+        .cookie(AUTH_COOKIE_NAMES.refresh, refreshToken, options)
         .json(
             new ApiResponse(
                 200,
@@ -172,8 +173,8 @@ const logoutStaff = asyncHandler(async (req, res) => {
 
     return res
         .status(200)
-        .clearCookie("accessToken", options)
-        .clearCookie("refreshToken", options)
+        .clearCookie(AUTH_COOKIE_NAMES.access, options)
+        .clearCookie(AUTH_COOKIE_NAMES.refresh, options)
         .json(new ApiResponse(200, {}, "Staff logged out"));
 });
 

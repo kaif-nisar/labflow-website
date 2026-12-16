@@ -221,6 +221,11 @@ function lfBookedBy(booking) {
                 const bookingId = row.cells[1].textContent;
 
                 patientDetails = await fetchreport(bookingId);
+                if (patientDetails?.walletHold) {
+                    // Held on the server (negative booking wallet): explain, never download.
+                    window.LabFlowReportHold?.show(patientDetails.walletHold);
+                    return;
+                }
                 if (patientDetails) {
                     autogeneratingpdf({
                         value1: patientDetails._id,
@@ -253,7 +258,7 @@ function lfBookedBy(booking) {
                 })
             });
 
-            if (!response.ok) { const failure = await response.json().catch(() => null); throw Object.assign(new Error('PDF generation failed'), { serverMessage: failure?.message }); }
+            if (!response.ok) { const failure = await response.json().catch(() => null); throw Object.assign(new Error('PDF generation failed'), { serverMessage: failure?.message, code: failure?.code }); }
 
             const pdfBlob = await response.blob();
             const pdfUrl = URL.createObjectURL(pdfBlob);
@@ -267,7 +272,8 @@ function lfBookedBy(booking) {
             URL.revokeObjectURL(pdfUrl);
         } catch (error) {
             console.error('Error generating PDF:', error);
-            alert(error?.serverMessage || 'Failed to generate PDF. Please try again.');
+            // A wallet hold is explained by the report-hold notice already on screen.
+            if (error?.code !== 'WALLET_NEGATIVE') alert(error?.serverMessage || 'Failed to generate PDF. Please try again.');
         } finally {
             loader.style.display = 'none';
         }
@@ -284,6 +290,9 @@ function lfBookedBy(booking) {
             });
 
             if (!response.ok) {
+                const failure = await response.json().catch(() => null);
+                // Negative booking wallet: the server holds the report.
+                if (failure?.code === 'WALLET_NEGATIVE') return { walletHold: failure };
                 throw new Error("Failed to fetch report data");
             }
 
@@ -394,7 +403,11 @@ function lfBookedBy(booking) {
             const reportIds = [];
             for (let report of selectedReports) {
                 const patientDetails = await fetchreport(report.bookingId);
-                if (patientDetails && patientDetails._id) {
+                if (patientDetails?.walletHold) {
+                    // Keep held reports in the request: the server refuses the
+                    // whole merge and names every held booking.
+                    reportIds.push(patientDetails._id || report.bookingId);
+                } else if (patientDetails && patientDetails._id) {
                     reportIds.push(patientDetails._id);
                 }
             }
@@ -411,7 +424,7 @@ function lfBookedBy(booking) {
                 })
             });
 
-            if (!response.ok) { const failure = await response.json().catch(() => null); throw Object.assign(new Error('PDF merge failed'), { serverMessage: failure?.message }); }
+            if (!response.ok) { const failure = await response.json().catch(() => null); throw Object.assign(new Error('PDF merge failed'), { serverMessage: failure?.message, code: failure?.code }); }
 
             const pdfBlob = await response.blob();
             const pdfUrl = URL.createObjectURL(pdfBlob);
@@ -426,7 +439,7 @@ function lfBookedBy(booking) {
 
         } catch (error) {
             console.error('Error merging PDFs:', error);
-            alert(error?.serverMessage || 'Failed to merge PDFs. Please try again.');
+            if (error?.code !== 'WALLET_NEGATIVE') alert(error?.serverMessage || 'Failed to merge PDFs. Please try again.');
         } finally {
             loader.style.display = 'none';
         }
@@ -438,6 +451,10 @@ function lfBookedBy(booking) {
             const patientbooking = bookings.find(booking => booking.bookingId === bookingId);
             const letterPadOption = document.getElementById('myselect').value;
 
+            if (patientDetails?.walletHold) {
+                window.LabFlowReportHold?.show(patientDetails.walletHold);
+                return;
+            }
             if (!patientDetails || !patientbooking) {
                 console.error('Could not find booking details');
                 return;

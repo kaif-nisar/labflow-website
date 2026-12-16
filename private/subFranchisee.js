@@ -241,7 +241,7 @@ function addManagedInterval(callback, delay) {
 function initializeGlobalListeners() {
     const pdfBtn = document.getElementById('pdfBtn');
     if (pdfBtn && !pdfBtn.dataset.initialized) {
-        pdfBtn.addEventListener('click', handlePdfGeneration);
+        pdfBtn.addEventListener('click', withPdfLibrary(handlePdfGeneration));
         pdfBtn.dataset.initialized = 'true';
     }
 
@@ -277,6 +277,23 @@ function initializeGlobalListeners() {
 }
 
 // PDF generation handler
+// jsPDF + AutoTable load on demand (see /js/lf-vendor-loader.js). Runs the
+// handler at once when they are loaded, otherwise right after they arrive.
+const FRANCHISE_VENDOR_LIBS = ["xlsx", "pdf", "chart"];
+function withPdfLibrary(handler) {
+    return function (event) {
+        const self = this;
+        const run = () => handler.call(self, event);
+        const jsPDF = window.jspdf && window.jspdf.jsPDF;
+        if ((jsPDF && jsPDF.API && typeof jsPDF.API.autoTable === "function") || !window.LFVendors) {
+            return run();
+        }
+        window.LFVendors.ensure(["pdf"]).then(run, (error) => {
+            console.error("PDF library failed to load:", error);
+        });
+    };
+}
+
 function handlePdfGeneration() {
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF();
@@ -651,6 +668,18 @@ async function loadPage(page, Name, _id, name) {
         
         fetchNotifications();
 
+        // The page template, its script and the libraries it uses download
+        // while the session is checked (they used to wait for it). URLs are
+        // stable: the server answers 304 when a file has not changed.
+        const htmlRequest = fetch(`pages/pages/${page}.html`, { __topLoaderSilent: true })
+            .catch((fetchError) => ({ fetchError }));
+        const scriptRequest = fetchScriptContent(page, { deferSessionFailure: true });
+        const vendorsReady = window.LFVendors
+            ? window.LFVendors.ensureForPage(page, FRANCHISE_VENDOR_LIBS).catch((error) => {
+                console.warn(`Vendor libraries for "${page}" failed to load:`, error?.message || error);
+            })
+            : Promise.resolve();
+
         const isAuthorized = await verifyAccessToken();
         if (!isAuthorized) {
             return;
@@ -665,8 +694,11 @@ async function loadPage(page, Name, _id, name) {
             return;
         }
 
-        // Fetch new page HTML
-        const response = await fetch(`pages/pages/${page}.html?t=${Date.now()}`, { __topLoaderSilent: true });
+        // New page HTML (requested above)
+        const response = await htmlRequest;
+        if (response.fetchError) {
+            throw response.fetchError;
+        }
         if (!response.ok) {
             throw new Error(`Failed to load page: ${response.status}`);
         }
@@ -679,7 +711,9 @@ async function loadPage(page, Name, _id, name) {
         AppState.pageScriptIndex++;
 
         // ✅ CRITICAL: Use inline script with IIFE to prevent variable conflicts
-        const scriptContent = await fetchScriptContent(page);
+        const scriptContent = await resolveScriptContent(await scriptRequest);
+        await vendorsReady;
+        window.LFVendors?.warmUp(FRANCHISE_VENDOR_LIBS);
         
         if (scriptContent) {
             const inlineScript = document.createElement('script');
@@ -773,25 +807,38 @@ async function loadPage(page, Name, _id, name) {
     }
 }
 
-// Fetch script content as text
-async function fetchScriptContent(page) {
+// Fetch script content as text. With deferSessionFailure the result is
+// handed to resolveScriptContent() after the session check, so a request sent
+// in parallel with that check never starts a logout on its own.
+async function fetchScriptContent(page, { deferSessionFailure = false } = {}) {
     try {
-        const response = await fetch(`pages/pages/${page}.js?t=${Date.now()}`, { __topLoaderSilent: true });
+        const response = await fetch(`pages/pages/${page}.js`, { __topLoaderSilent: true });
         if (!response.ok) {
-            console.warn(`No script file found for page: ${page}`);
-            if (response.status === 401) {
-                portalGuard.handleSessionFailure({
-                    loginPath: "/franchiseelogin.html",
-                    message: "Your session expired while loading this page.",
-                });
-            }
-            return null;
+            const result = { page, status: response.status, text: null };
+            return deferSessionFailure ? result : resolveScriptContent(result);
         }
-        return await response.text();
+        const text = await response.text();
+        return deferSessionFailure ? { page, status: response.status, text } : text;
     } catch (error) {
         console.error('Error fetching script:', error);
-        return null;
+        return deferSessionFailure ? { page, status: 0, text: null } : null;
     }
+}
+
+function resolveScriptContent(result) {
+    if (!result || typeof result !== "object") {
+        return result;
+    }
+    if (result.text === null && result.status !== 0) {
+        console.warn(`No script file found for page: ${result.page}`);
+        if (result.status === 401) {
+            portalGuard.handleSessionFailure({
+                loginPath: "/franchiseelogin.html",
+                message: "Your session expired while loading this page.",
+            });
+        }
+    }
+    return result.text;
 }
 
 // Fetch wallet amount

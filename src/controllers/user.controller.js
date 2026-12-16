@@ -18,7 +18,10 @@ import {
   applyAuthCookiesToResponse,
   clearAuthCookies,
   resolveLocationDataFromRequest,
+  loadUserPortalSession,
 } from "../../middlewares/auth.middleware.js";
+import { toSafeSessionUser } from "../utils/sessionPayload.js";
+import { AUTH_COOKIE_NAMES, AUTH_HEADER_NAMES, refreshTokenVerifyOptions } from "../config/auth.config.js";
 import {
   CHILD_ROLE_BY_PARENT,
   ROLE_LABELS,
@@ -139,12 +142,16 @@ const loginUser = asyncHandler(async (req, res) => {
   }
 
   // Find user by username or email
+  // The activity log is not needed to sign in (logActivity appends with $push)
+  // and is by far the largest part of a staff document.
   const user = await User.findOne({
     $or: [{ username }, { email }],
-  }).populate({
-    path: "createdBy",
-    select: "role tenantId",
-  });
+  })
+    .select("-activities")
+    .populate({
+      path: "createdBy",
+      select: "role tenantId",
+    });
 
   // Check if user exists and password is correct
   if (!user || !(await user.isPasswordCorrect(password))) {
@@ -251,6 +258,7 @@ const loginUser = asyncHandler(async (req, res) => {
 
   await prepareUserDeviceSession(user, {
     accessToken,
+    refreshToken,
     deviceFingerprint,
     ipAddress,
     userAgent,
@@ -292,6 +300,10 @@ const loginUser = asyncHandler(async (req, res) => {
   // cookie (httpOnly + path "/" + a maxAge that matches the token lifetime).
   applyAuthCookiesToResponse(res, { accessToken, refreshToken });
 
+  // The session /api/session would return now: the login page uses it directly
+  // instead of making that extra request before redirecting.
+  const portalSession = await loadUserPortalSession(user._id);
+
   // Send response with subscription warning if needed
   const response = {
     statusCode: 200,
@@ -319,6 +331,20 @@ const loginUser = asyncHandler(async (req, res) => {
     accessToken,
     refreshToken,
     userData,
+    // Where this account's portal lives + the /api/session payload, so the login
+    // page can go straight there instead of asking /api/session first.
+    redirectTo: portalSession?.redirectTo,
+    session: portalSession
+      ? {
+          authenticated: true,
+          kind: portalSession.kind,
+          portalRole: portalSession.portalRole,
+          redirectTo: portalSession.redirectTo,
+          accessToken,
+          user: toSafeSessionUser(portalSession.user),
+          superAdmin: null,
+        }
+      : null,
     message: "User logged in successfully",
     success: true,
     ...(user.isSubscriptionExpiringSoon() && {
@@ -338,8 +364,8 @@ const loginUser = asyncHandler(async (req, res) => {
 //user logout functnality
 const logOutUser = asyncHandler(async (req, res) => {
   const accessToken =
-    req.cookies?.accessToken ||
-    req.header("x-session-token") ||
+    req.cookies?.[AUTH_COOKIE_NAMES.access] ||
+    req.header(AUTH_HEADER_NAMES.deviceSession) ||
     req.body?.accessToken ||
     "";
 
@@ -396,18 +422,20 @@ const getCurrentUser = asyncHandler(async (req, res) => {
 // GENRATER ACCESS TOKEN AGAIN BASE ON REFRESH TOKEN FOR LOGIN LAST EVENT
 const refreshAccessToken = asyncHandler(async (req, res) => {
   const incommingRefreshToken =
-    req.cookies?.refreshToken ||
+    req.cookies?.[AUTH_COOKIE_NAMES.refresh] ||
     req.body?.refreshToken ||
-    req.header("x-refresh-token");
+    req.header(AUTH_HEADER_NAMES.refresh);
 
   if (!incommingRefreshToken) {
     throw new ApiError(402, "unathorized access");
   }
 
   try {
+    // Was process.env.REFRESH_TOKEN_SECRET, which is never set (route is disabled).
     const decodedToken = jwt.verify(
       incommingRefreshToken,
-      process.env.REFRESH_TOKEN_SECRET
+      process.env.SUPER_ADMIN_REFRESH_TOKEN_SECRET,
+      refreshTokenVerifyOptions()
     );
 
     const user = await User.findById(decodedToken?._id);
@@ -416,8 +444,8 @@ const refreshAccessToken = asyncHandler(async (req, res) => {
     }
 
     const currentAccessToken =
-      req.cookies?.accessToken ||
-      req.header("x-session-token") ||
+      req.cookies?.[AUTH_COOKIE_NAMES.access] ||
+      req.header(AUTH_HEADER_NAMES.deviceSession) ||
       req.header("Authorization")?.replace(/^Bearer\s+/i, "") ||
       "";
 
@@ -477,6 +505,7 @@ const refreshAccessToken = asyncHandler(async (req, res) => {
     } else {
       await prepareUserDeviceSession(user, {
         accessToken,
+        refreshToken: newRefreshToken,
         deviceFingerprint,
         ipAddress,
         userAgent,

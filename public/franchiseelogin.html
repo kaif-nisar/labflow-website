@@ -593,7 +593,14 @@
                 });
                 const data = await res.json();
                 if (!res.ok) { showError(data.message || 'Login failed. Please try again.'); return; }
-                const session = await guard.restoreSession({ type: 'user', strict: true });
+                // The login response already carries the session (same payload as
+                // /api/session); only fall back to asking for it when it does not.
+                let session = data.session;
+                if (session?.authenticated && typeof guard.syncSession === 'function') {
+                    guard.syncSession(session);
+                } else {
+                    session = await guard.restoreSession({ type: 'user', strict: true });
+                }
                 if (!session?.authenticated) { showError('Session restore failed. Please try again.'); return; }
                 window.location.replace(session.redirectTo || '/admin/admin.html');
             } catch (err) {

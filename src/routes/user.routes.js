@@ -291,6 +291,7 @@ import {
   editReportController,
   editReportsignofffieldController,
   getReportControlleruser,
+  reportDownloadCheckController,
   getReportActionStatsController,
   trackReportActionController,
 } from "../controllers/reportData.controller.js";
@@ -1072,6 +1073,9 @@ router.route("/ReportData").post(verifyJWT, checkStaffPermission("canViewReports
 
 // // // recieving report
 router.route("/ReportData-user").post(getReportControlleruser);
+
+// may this report be printed / downloaded now? (negative booking wallet = held)
+router.route("/report-download-check").post(verifyJWT, checkStaffPermission("canViewReports"), reportDownloadCheckController);
 
 // report action counters
 router.route("/report-action").post(verifyJWT, checkStaffPermission("canViewReports"), trackReportActionController);

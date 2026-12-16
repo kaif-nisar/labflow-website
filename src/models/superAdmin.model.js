@@ -2,6 +2,9 @@
 import mongoose, { Schema } from "mongoose";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
+import { randomUUID } from "node:crypto";
+import { accessTokenSignOptions, refreshTokenSignOptions } from "../config/auth.config.js";
+import { registerAuthCacheInvalidation } from "../utils/authSessionCache.js";
 
 // SuperAdmin Schema with Optimized Indexes
 const superAdminSchema = new Schema({
@@ -173,9 +176,7 @@ superAdminSchema.methods.generateAccessToken = function () {
       role: "superAdmin",
     },
     process.env.SUPER_ADMIN_ACCESS_TOKEN_SECRET,
-    {
-      expiresIn: process.env.ACCESS_TOKEN_EXPIRY,
-    }
+    accessTokenSignOptions({ jwtid: randomUUID() })
   );
 };
 
@@ -185,10 +186,10 @@ superAdminSchema.methods.generateRefreshToken = function () {
       _id: this._id,
     },
     process.env.SUPER_ADMIN_REFRESH_TOKEN_SECRET,
-    {
-      expiresIn: process.env.REFRESH_TOKEN_EXPIRY,
-    }
+    refreshTokenSignOptions({ jwtid: randomUUID() })
   );
 };
+
+registerAuthCacheInvalidation(superAdminSchema);
 
 export const SuperAdmin = mongoose.model("SuperAdmin", superAdminSchema);

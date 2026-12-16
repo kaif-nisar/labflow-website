@@ -44,6 +44,11 @@ import { buildPaymentDuePayload, checkReportAccess } from '../utils/reportPaymen
 import { getReportAccessDenial } from '../utils/reportAccess.js';
 import { resolvePrincipal } from '../utils/franchiseHierarchy.js';
 import {
+    buildWalletHoldPayload,
+    findReportWalletHolds,
+    getPublicWalletHoldPayload,
+} from '../utils/reportWalletHold.js';
+import {
     applySignOffToPdfValues,
     buildNotSignedOffPayload,
     isEffectivelySignedOff,
@@ -936,6 +941,28 @@ const getpdfcontroller = async (req, res) => {
             return res.status(403).json(buildNotSignedOffPayload([signOffReport]));
         }
     }
+    // No PDF of a booking whose booking wallet is below zero, for anyone (lab,
+    // lab staff, franchise). Fails closed: no check, no PDF.
+    let walletHolds;
+    try {
+        walletHolds = await findReportWalletHolds(
+            [effectiveReportId, bookingId, signOffReport?._id, signOffReport?.bookingId],
+            { tenantId: tid }
+        );
+    } catch (error) {
+        console.error('Report wallet check failed:', error?.message || error);
+        return res.status(500).json({ message: 'Could not check the wallet balance for this report. Please try again.' });
+    }
+    // A held report is never rendered. Only an explicit Save in Print Settings
+    // goes on (below) to store the lab's settings - they are lab-wide, not this
+    // report's - and is then refused the preview PDF the same way.
+    const explicitSaveRequested = isLabSide
+        && !(req.body.skipCustomizationSave || req.body.isSelectivePrint)
+        && Boolean(req.body.persistCustomization || req.body.explicitPrintSettingsSave);
+    if (walletHolds.length && !explicitSaveRequested) {
+        res.set('Cache-Control', 'private, no-store');
+        return res.status(402).json(buildWalletHoldPayload(walletHolds));
+    }
     let userId;
     if (req.user.role === 'staff') {
         userId = req.user.parentUser
@@ -969,7 +996,8 @@ const getpdfcontroller = async (req, res) => {
         const shouldSaveLabSettings = isLabSide && !isSelectivePrintRequest && explicitPrintSettingsSave;
         // A plain print still records its header height hint, as it always has.
         const shouldRecordHeaderHint =
-            isLabSide && !isSelectivePrintRequest && !explicitPrintSettingsSave && pdfformat !== "reportFormat5";
+            isLabSide && !isSelectivePrintRequest && !explicitPrintSettingsSave && pdfformat !== "reportFormat5"
+            && !walletHolds.length;
 
         const defaultSettingDoc = shouldSaveLabSettings
             ? await saveOrUpdatePdfSetting({
@@ -1002,6 +1030,11 @@ const getpdfcontroller = async (req, res) => {
                 createdBy: userId,
                 ...(shouldRecordHeaderHint ? { investigationmargin } : {}),
             });
+
+        if (walletHolds.length) {
+            res.set('Cache-Control', 'private, no-store');
+            return res.status(402).json(buildWalletHoldPayload(walletHolds, { settingsSaved: true }));
+        }
 
         const resolvedPrefs = resolveFormatAwarePreferences({
             pdfformat,
@@ -1225,6 +1258,23 @@ const mergePdfsController = async (req, res) => {
         if (pending.length) {
             return res.status(403).json(buildNotSignedOffPayload(pending));
         }
+    }
+
+    // One held report stops the whole merge (for everyone), so a held report
+    // can never slip out inside a combined PDF. Fails closed.
+    let walletHolds;
+    try {
+        walletHolds = await findReportWalletHolds(
+            [...reportIds, ...[...signOffReports.values()].flatMap((doc) => (doc ? [doc._id, doc.bookingId] : []))],
+            { tenantId: req.user.tenantId._id }
+        );
+    } catch (error) {
+        console.error('Report wallet check failed:', error?.message || error);
+        return res.status(500).json({ message: 'Could not check the wallet balance for these reports. Please try again.' });
+    }
+    if (walletHolds.length) {
+        res.set('Cache-Control', 'private, no-store');
+        return res.status(402).json(buildWalletHoldPayload(walletHolds));
     }
 
     try {
@@ -1529,6 +1579,22 @@ const getpdfcontrolleruser = async (req, res) => {
         res.set('Cache-Control', 'private, no-store');
         if (access.locked) {
             return res.status(402).json(buildPaymentDuePayload(access));
+        }
+
+        // Nor while the wallet of the account that booked it is below zero.
+        let walletHold;
+        try {
+            walletHold = await getPublicWalletHoldPayload({
+                reportKey: effectiveReportId,
+                booking: access.booking,
+                tenantId: gettingcustomization?.tenantId || null,
+            });
+        } catch (error) {
+            console.error('Report wallet check failed:', error?.message || error);
+            return res.status(500).json({ message: 'The report could not be checked right now. Please try again in a moment.' });
+        }
+        if (walletHold) {
+            return res.status(402).json(walletHold);
         }
 
         // Rows written by /get-pdf before it recorded the lab have no tenantId:

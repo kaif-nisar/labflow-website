@@ -463,7 +463,12 @@ async function allcases() {
                 credentials: 'include',
                 body: JSON.stringify({ value1 })
             });
-            if (!response.ok) throw new Error('Failed to fetch report data');
+            if (!response.ok) {
+                const failure = await response.json().catch(() => null);
+                // Negative booking wallet: the server holds the report.
+                if (failure?.code === 'WALLET_NEGATIVE') return { walletHold: failure };
+                throw new Error('Failed to fetch report data');
+            }
             return await response.json();
         } catch (error) {
             console.error('Error fetching report:', error);
@@ -487,7 +492,14 @@ async function allcases() {
                 })
             });
 
-            if (!response.ok) throw new Error('PDF generation failed');
+            if (!response.ok) {
+                const failure = await response.json().catch(() => null);
+                return {
+                    ok: false,
+                    walletHold: failure?.code === 'WALLET_NEGATIVE' ? failure : null,
+                    message: failure?.message || '',
+                };
+            }
 
             const pdfBlob = await response.blob();
             const pdfUrl = URL.createObjectURL(pdfBlob);
@@ -506,10 +518,10 @@ async function allcases() {
                 }
             } catch (e) { /* ignore */ }
 
-            return true;
+            return { ok: true };
         } catch (error) {
             console.error('Error generating PDF:', error);
-            return false;
+            return { ok: false, message: '' };
         } finally {
             if (!skipLoader) hideLoader();
         }
@@ -544,6 +556,9 @@ async function allcases() {
 
         try {
             const patientDetails = await fetchReportData(bookingId);
+            if (patientDetails?.walletHold) {
+                throw Object.assign(new Error('Report on hold'), { walletHold: patientDetails.walletHold });
+            }
             if (!patientDetails || !patientDetails._id) {
                 throw new Error('No report data returned for this booking.');
             }
@@ -557,7 +572,7 @@ async function allcases() {
                 percent: 70
             });
 
-            const success = await autogeneratingpdf({
+            const result = await autogeneratingpdf({
                 value1: patientDetails._id,
                 bookingId: bookingId,
                 startDate: letterPadOption,
@@ -565,7 +580,12 @@ async function allcases() {
                 skipLoader: true
             });
 
-            if (!success) throw new Error('PDF generation failed on server.');
+            if (!result.ok) {
+                throw Object.assign(new Error('PDF generation failed on server.'), {
+                    walletHold: result.walletHold,
+                    serverMessage: result.message,
+                });
+            }
 
             ReportDownloadBuffer.update({
                 status: 'Report ready! Saving to your downloads...',
@@ -577,7 +597,13 @@ async function allcases() {
         } catch (error) {
             console.error(`Error downloading report for booking ${bookingId}:`, error);
             ReportDownloadBuffer.hide(100);
-            showAppToast(`Download failed for booking ${bookingId}. Please try again.`, 'error');
+            if (error?.walletHold) {
+                // The notice explains who booked it and the negative balance.
+                window.LabFlowReportHold?.show(error.walletHold);
+                showAppToast(`Report not downloaded: booking ${bookingId} is on hold because the booking wallet balance is negative.`, 'error');
+            } else {
+                showAppToast(error?.serverMessage || `Download failed for booking ${bookingId}. Please try again.`, 'error');
+            }
         } finally {
             badgeElement.classList.remove('is-loading');
             badgeElement.innerHTML = originalHTML;
@@ -589,10 +615,13 @@ async function allcases() {
             const patientDetails = await fetchReportData(bookingId);
             const letterPadOption = getLetterheadPreference();
 
+            if (patientDetails?.walletHold) {
+                return { ok: false, walletHold: patientDetails.walletHold };
+            }
             if (!patientDetails || !patientDetails._id) {
                 console.error('Could not find report data for', bookingId);
                 showAppToast(`Report data not found for booking ${bookingId}`, 'error');
-                return false;
+                return { ok: false, message: `Report data not found for booking ${bookingId}` };
             }
 
             const resolvedPatientName = patientDetails.patientName || patientDetails.PatientName || patientName || ('Report_' + bookingId);
@@ -606,7 +635,7 @@ async function allcases() {
             });
         } catch (error) {
             console.error(`Error downloading report for booking ${bookingId}:`, error);
-            return false;
+            return { ok: false, message: '' };
         }
     }
 
@@ -670,6 +699,9 @@ async function allcases() {
             }
         });
 
+        const downloaded = [];
+        const heldReports = [];
+        const failedReports = [];
         try {
             for (let i = 0; i < itemsToDownload.length; i++) {
                 if (cancelBulkDownload) {
@@ -690,16 +722,35 @@ async function allcases() {
                     status: `Downloading (${i + 1}/${itemsToDownload.length}): ${item.patientName || item.bookingId}...`
                 });
 
-                await downloadReportForBooking(item.bookingId, item.patientName, true);
+                const result = await downloadReportForBooking(item.bookingId, item.patientName, true);
+                if (result?.ok) downloaded.push(item.bookingId);
+                else if (result?.walletHold) heldReports.push(result.walletHold);
+                else failedReports.push(item.bookingId);
+            }
+
+            if (heldReports.length) {
+                // One notice listing every held booking and the wallet behind it.
+                const holds = heldReports.flatMap((payload) => Array.isArray(payload.holds) ? payload.holds : []);
+                window.LabFlowReportHold?.show({
+                    ...heldReports[0],
+                    holds,
+                    message: heldReports.length === 1
+                        ? heldReports[0].message
+                        : `${heldReports.length} of the selected reports were not downloaded because the wallet balance of the account that booked them is negative. `
+                          + 'They stay blocked until that wallet is recharged to ₹0.00 or more.',
+                });
             }
 
             if (!cancelBulkDownload) {
-                ReportDownloadBuffer.update({
-                    percent: 100,
-                    status: `All ${itemsToDownload.length} report(s) downloaded successfully!`
-                });
+                const total = itemsToDownload.length;
+                const summary = downloaded.length === total
+                    ? `All ${total} report(s) downloaded successfully!`
+                    : `Downloaded ${downloaded.length} of ${total} report(s).`
+                      + (heldReports.length ? ` ${heldReports.length} on hold (negative wallet balance).` : '')
+                      + (failedReports.length ? ` ${failedReports.length} failed: ${failedReports.join(', ')}.` : '');
+                ReportDownloadBuffer.update({ percent: 100, status: summary });
                 ReportDownloadBuffer.hide(600);
-                showAppToast(`All ${itemsToDownload.length} report(s) downloaded successfully!`, 'success');
+                showAppToast(summary, downloaded.length === total ? 'success' : 'error');
             } else {
                 ReportDownloadBuffer.hide(300);
             }
@@ -748,7 +799,11 @@ async function allcases() {
                     status: `Fetching report ${i + 1} of ${selectedItems.length} (${item.bookingId})...`
                 });
                 const patientDetails = await fetchReportData(item.bookingId);
-                if (patientDetails && patientDetails._id) {
+                if (patientDetails?.walletHold) {
+                    // Keep held reports in the request: the server refuses the
+                    // whole merge and names every held booking.
+                    reportIds.push(patientDetails._id || item.bookingId);
+                } else if (patientDetails && patientDetails._id) {
                     reportIds.push(patientDetails._id);
                 }
             }
@@ -773,7 +828,13 @@ async function allcases() {
                 })
             });
 
-            if (!response.ok) throw new Error('PDF merge failed on server');
+            if (!response.ok) {
+                const failure = await response.json().catch(() => null);
+                throw Object.assign(new Error('PDF merge failed on server'), {
+                    walletHold: failure?.code === 'WALLET_NEGATIVE' ? failure : null,
+                    serverMessage: failure?.message || '',
+                });
+            }
 
             ReportDownloadBuffer.update({
                 percent: 95,
@@ -801,7 +862,12 @@ async function allcases() {
         } catch (error) {
             console.error('Error merging reports:', error);
             ReportDownloadBuffer.hide(200);
-            showAppToast('Merge failed. Please try again.', 'error');
+            if (error?.walletHold) {
+                window.LabFlowReportHold?.show(error.walletHold);
+                showAppToast('Merge blocked: one or more selected reports are on hold because the booking wallet balance is negative.', 'error');
+            } else {
+                showAppToast(error?.serverMessage || 'Merge failed. Please try again.', 'error');
+            }
         }
     }
 

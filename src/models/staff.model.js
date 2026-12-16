@@ -2,6 +2,7 @@
 import mongoose, { Schema } from "mongoose";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
+import { accessTokenSignOptions, refreshTokenSignOptions } from "../config/auth.config.js";
 
 const staffSchema = new Schema({
     username: {
@@ -139,9 +140,7 @@ staffSchema.methods.generateAccessToken = function() {
             role: this.role
         },
         process.env.SUPER_ADMIN_ACCESS_TOKEN_SECRET,
-        {
-            expiresIn: process.env.ACCESS_TOKEN_EXPIRY
-        }
+        accessTokenSignOptions()
     );
 };
 
@@ -151,9 +150,7 @@ staffSchema.methods.generateRefreshToken = function() {
             _id: this._id
         },
         process.env.SUPER_ADMIN_REFRESH_TOKEN_SECRET,
-        {
-            expiresIn: process.env.REFRESH_TOKEN_EXPIRY
-        }
+        refreshTokenSignOptions()
     );
 };
 

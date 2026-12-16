@@ -210,6 +210,15 @@
     });
     if (!res.ok) {
       const errText = await res.text().catch(() => "");
+      let failure = null;
+      try { failure = JSON.parse(errText); } catch (_) {}
+      // Negative booking wallet: the server holds the report (notice shown by the shell).
+      if (failure?.code === "WALLET_NEGATIVE") {
+        throw Object.assign(new Error(failure.message || "This report is on hold."), {
+          status: res.status,
+          walletHold: failure,
+        });
+      }
       throw new Error(`${path} failed (${res.status}): ${errText.slice(0, 180)}`);
     }
     return res;
@@ -2080,6 +2089,11 @@
           }
         });
       } catch (err) {
+        // A held report (negative booking wallet) is never printed another way.
+        if (err?.walletHold) {
+          showStatusToast(err.message || "This report is on hold.", "error", 6000);
+          return;
+        }
         // Fallback: open isolated clean print window with ONLY A4 sheets (never Admin sidebar)
         const sheetsHtml = document.getElementById("rf0PagesContainer")?.innerHTML || "";
         const styleTags = Array.from(document.querySelectorAll("style"))
@@ -2461,12 +2475,22 @@
     } catch (err) {
       document.getElementById("pageBootLoader")?.classList.add("is-hidden");
       const container = document.getElementById("rf0PagesContainer");
-      if (container) {
+      if (container && err?.walletHold) {
+        // Held for this account: no report at all, only the reason.
+        container.innerHTML = `<div class="rf0-empty-state">This report is on hold and is not shown here: the wallet balance of the account that booked it is negative. Details are in the notice above.</div>`;
+        window.LabFlowReportHold?.applyToPage(err.walletHold, container);
+      } else if (container) {
         container.innerHTML = `<div class="rf0-empty-state">Unable to load report data: ${esc(
           err?.message || "Unknown error"
         )}</div>`;
       }
       return;
+    }
+
+    // The lab still sees a held report (results, sign-off), but every
+    // download / print / share control is blocked and the reason is shown.
+    if (reportRes?.walletHold) {
+      window.LabFlowReportHold?.applyToPage(reportRes.walletHold, document.getElementById("rf0PagesContainer"));
     }
 
     const reportDoc = reportRes?.report || reportRes?.data?.report || reportRes?.data || reportRes;

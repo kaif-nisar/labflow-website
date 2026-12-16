@@ -162,11 +162,11 @@ function isPortalSubscriptionLocked(currentUser = user) {
   return getPortalSubscriptionState(currentUser)?.isActive === false;
 }
 
-function syncSubscriptionServerClock(serverDateHeaderOrIso) {
+function syncSubscriptionServerClock(serverDateHeaderOrIso, receivedAt) {
   if (!serverDateHeaderOrIso) return;
   const serverTime = new Date(serverDateHeaderOrIso).getTime();
   if (Number.isFinite(serverTime)) {
-    subscriptionServerOffsetMs = serverTime - Date.now();
+    subscriptionServerOffsetMs = serverTime - (Number.isFinite(receivedAt) ? receivedAt : Date.now());
   }
 }
 
@@ -3732,11 +3732,20 @@ function checkAndHidePrintSettingButton(currentUser) {
 
 async function verifyAccessToken() {
   try {
-    const response = await fetch(`${BASE_URL}/api/verify-token`, {
-      method: "GET",
-      credentials: "include"
-    });
-    syncSubscriptionServerClock(response.headers.get("date"));
+    // The first check of a page load uses the request admin.html already
+    // started in <head>, while the scripts were still downloading.
+    const earlyProbe = window.__lfAuthProbe;
+    window.__lfAuthProbe = null;
+    let response = earlyProbe ? await earlyProbe.catch(() => null) : null;
+    let receivedAt = response ? window.__lfAuthProbeReceivedAt : undefined;
+    if (!response) {
+      response = await fetch(`${BASE_URL}/api/verify-token`, {
+        method: "GET",
+        credentials: "include"
+      });
+      receivedAt = undefined;
+    }
+    syncSubscriptionServerClock(response.headers.get("date"), receivedAt);
 
     if (!response.ok) {
       console.error("Authentication failed");
@@ -4099,7 +4108,19 @@ function renderEmptyNotificationsState(container) {
   `;
 }
 
-async function fetchNotifications() {
+// Called on every page switch: a switch made while the previous request is
+// still running shares it instead of sending a second one.
+let notificationsInFlight = null;
+function fetchNotifications() {
+  if (!notificationsInFlight) {
+    notificationsInFlight = fetchNotificationsNow().finally(() => {
+      notificationsInFlight = null;
+    });
+  }
+  return notificationsInFlight;
+}
+
+async function fetchNotificationsNow() {
   try {
     const response = await fetch(`${BASE_URL}/api/v1/user/getnewnotificationforadmin`, {
       __topLoaderSilent: true
@@ -4526,6 +4547,14 @@ async function loadPage(page, Name, _id, customBaseUrl, name, options = {}) {
 
   fetchNotifications();
 
+  // Libraries this page uses (XLSX, jsPDF, Chart.js, CKEditor) download in
+  // parallel with its template; the page script runs once they are ready.
+  const pageVendorsReady = window.LFVendors
+    ? window.LFVendors.ensureForPage(page).catch((vendorErr) => {
+      console.warn(`Vendor libraries for "${page}" failed to load:`, vendorErr?.message || vendorErr);
+    })
+    : Promise.resolve();
+
   const prevHref = window.location.href;
   const prevState = window.history.state;
   const prevWindowCleanup = window.cleanupCurrentPage;
@@ -4538,13 +4567,12 @@ async function loadPage(page, Name, _id, customBaseUrl, name, options = {}) {
     }
 
     RouteBufferHud.setStage(26, "Fetching page template...");
-    const cacheBust = Date.now();
     let response = null;
     if (options.preFetchedHtmlPromise) {
       response = await options.preFetchedHtmlPromise;
     }
     if (!response) {
-      response = await fetch(`pages/pages/${page}.html?t=${cacheBust}`, {
+      response = await fetch(`pages/pages/${page}.html`, {
         __topLoaderSilent: true
       });
     }
@@ -4584,10 +4612,23 @@ async function loadPage(page, Name, _id, customBaseUrl, name, options = {}) {
 
     if (pageUsesEditor(stagingContainer)) {
       RouteBufferHud.setStage(52, "Loading rich editor...");
+      // CKEditor first, from the loader, so editor.js reuses it and its
+      // stylesheet sits where the shell's styles override it.
+      if (window.LFVendors) {
+        await window.LFVendors.ensure(["ckeditor"]).catch((vendorErr) => {
+          console.warn("CKEditor failed to load:", vendorErr?.message || vendorErr);
+        });
+      }
       await loadScript("./editor.js");
       if (activePageTransitionSession?.id !== transitionId) {
         return;
       }
+    }
+
+    // Before listener/timer capture starts, so nothing else is attributed to the page.
+    await pageVendorsReady;
+    if (activePageTransitionSession?.id !== transitionId) {
+      return;
     }
 
     RouteBufferHud.setStage(58, "Initializing page logic...");
@@ -4601,7 +4642,7 @@ async function loadPage(page, Name, _id, customBaseUrl, name, options = {}) {
 
     const scriptBaseKey = `pages/pages/${page}.js`;
     try {
-      await loadSubpageScriptForTransition(`${scriptBaseKey}?t=${cacheBust}`, scriptBaseKey, pendingPageState)
+      await loadSubpageScriptForTransition(scriptBaseKey, scriptBaseKey, pendingPageState)
         .catch((scriptErr) => {
           console.warn(`Optional/companion script notice for "${page}":`, scriptErr.message);
         });
@@ -4973,9 +5014,11 @@ document.addEventListener("DOMContentLoaded", async function () {
   } catch (e) {}
 
   // Kick off HTML fetch in parallel with session/token verification to minimize refresh latency
-  const preFetchedHtmlPromise = fetch(`pages/pages/${currentPage}.html?t=${Date.now()}`, {
+  const preFetchedHtmlPromise = fetch(`pages/pages/${currentPage}.html`, {
     __topLoaderSilent: true
   }).catch(() => null);
+  // Same for the libraries the first page needs (loadPage reuses this load).
+  window.LFVendors?.ensureForPage(currentPage).catch(() => {});
 
   // Verify token and initialize user data & permissions
   const isAuthorized = await verifyAccessToken();
@@ -5066,7 +5109,11 @@ document.addEventListener("DOMContentLoaded", async function () {
       preFetchedHtmlPromise,
       restoreScrollY: bootRestoreScrollY
     }
-  );
+  ).finally(() => {
+    // Once the first page is on screen, fetch the remaining shared libraries
+    // in the background, so any feature that uses one finds it loaded.
+    window.LFVendors?.warmUp();
+  });
 
   // Handle browser back/forward navigation cleanly without duplicating history entries
   window.addEventListener("popstate", (event) => {

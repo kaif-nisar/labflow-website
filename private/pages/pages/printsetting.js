@@ -2249,6 +2249,15 @@
 
             if (!res.ok) {
                 const failure = await res.json().catch(() => null);
+                if (failure?.code === 'WALLET_NEGATIVE') {
+                    // The sample report is on hold (negative booking wallet); the
+                    // notice explains it. A Save still stored the lab's settings.
+                    if (failure.settingsSaved) return;
+                    if (!customOverrides.persistCustomization) {
+                        showToast('PDF preview withheld: this report is on hold because the booking wallet balance is negative.', 'error');
+                        return;
+                    }
+                }
                 throw new Error(failure?.message || 'PDF Compiler failed to generate PDF.');
             }
 

@@ -1,5 +1,6 @@
 // tenant.model.js
 import mongoose, { Schema } from "mongoose";
+import { registerAuthCacheInvalidation } from "../utils/authSessionCache.js";
 
 const tenantSchema = new Schema(
   {
@@ -276,5 +277,8 @@ tenantSchema.statics.getExpiringSubscriptions = async function (days = 5) {
     "subscriptionPlan.isActive": true,
   });
 };
+
+// Tenants are part of every cached session (subscription gate, admin details).
+registerAuthCacheInvalidation(tenantSchema);
 
 export const Tenant = mongoose.model("Tenant", tenantSchema);

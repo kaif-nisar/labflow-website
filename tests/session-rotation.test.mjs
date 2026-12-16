@@ -11,10 +11,15 @@ process.env.SUPER_ADMIN_ACCESS_TOKEN_SECRET = "test-access-secret";
 process.env.SUPER_ADMIN_REFRESH_TOKEN_SECRET = "test-refresh-secret";
 process.env.ACCESS_TOKEN_EXPIRY = "1d";
 process.env.REFRESH_TOKEN_EXPIRY = "10d";
+// The session cache is covered by tests/auth-session-integration.test.mjs; here
+// every lookup goes to the (stubbed) model so the rotation logic is isolated.
+process.env.AUTH_SESSION_CACHE_TTL_MS = "0";
 
 const { SuperAdmin } = await import("../src/models/superAdmin.model.js");
 const { resolvePortalSession, isTokenValidationError } = await import("../middlewares/auth.middleware.js");
 const { hashRefreshToken } = await import("../src/utils/refreshTokenRegistry.js");
+const { AUTH_COOKIE_NAMES, accessTokenSignOptions, refreshTokenSignOptions } = await import("../src/config/auth.config.js");
+const { randomUUID } = await import("node:crypto");
 
 const results = [];
 const check = async (name, fn) => {
@@ -30,9 +35,7 @@ const check = async (name, fn) => {
 const adminId = new mongoose.Types.ObjectId();
 
 const signRefresh = () =>
-    jwt.sign({ _id: adminId }, process.env.SUPER_ADMIN_REFRESH_TOKEN_SECRET, {
-        expiresIn: process.env.REFRESH_TOKEN_EXPIRY,
-    });
+    jwt.sign({ _id: adminId }, process.env.SUPER_ADMIN_REFRESH_TOKEN_SECRET, refreshTokenSignOptions({ jwtid: randomUUID() }));
 
 const buildStoredDoc = (refreshToken) => {
     const doc = {
@@ -44,9 +47,7 @@ const buildStoredDoc = (refreshToken) => {
         refreshTokenHashes: [hashRefreshToken(refreshToken)],
         saves: 0,
         generateAccessToken() {
-            return jwt.sign({ _id: this._id, role: "superAdmin" }, process.env.SUPER_ADMIN_ACCESS_TOKEN_SECRET, {
-                expiresIn: process.env.ACCESS_TOKEN_EXPIRY,
-            });
+            return jwt.sign({ _id: this._id, role: "superAdmin" }, process.env.SUPER_ADMIN_ACCESS_TOKEN_SECRET, accessTokenSignOptions({ jwtid: randomUUID() }));
         },
         generateRefreshToken() {
             return signRefresh();
@@ -72,21 +73,25 @@ let rotationLoads = 0;
 // loadSuperAdminSessionForRotation() uses .select("-password") and needs the
 // stored token; loadSuperAdminSession() uses .select("-password -refreshToken")
 // so the payload sent to the browser can never contain the refresh token.
+// The session loader reads a plain snapshot (.lean()) and rebuilds the document.
 SuperAdmin.findById = () => ({
-    select: async (fields) => {
-        if (String(fields).includes("-refreshToken")) {
-            return buildSafeDoc(storedDoc);
-        }
+    select: (fields) => {
+        const load = async () => {
+            if (String(fields).includes("-refreshToken")) {
+                return buildSafeDoc(storedDoc);
+            }
 
-        rotationLoads += 1;
-        return storedDoc;
+            rotationLoads += 1;
+            return storedDoc;
+        };
+        return { lean: load, then: (resolve, reject) => load().then(resolve, reject) };
     },
 });
 
 const makeRequest = ({ accessToken = null, refreshToken = null } = {}) => ({
     cookies: {
-        ...(accessToken ? { accessToken } : {}),
-        ...(refreshToken ? { refreshToken } : {}),
+        ...(accessToken ? { [AUTH_COOKIE_NAMES.access]: accessToken } : {}),
+        ...(refreshToken ? { [AUTH_COOKIE_NAMES.refresh]: refreshToken } : {}),
     },
     headers: {},
     body: {},
@@ -114,14 +119,17 @@ await check("an expired/missing access token + valid refresh cookie restores the
 });
 
 await check("a racing request with the SAME old cookie replays the rotated tokens", async () => {
-    const firstRotation = await resolvePortalSession(makeRequest({ refreshToken: storedDoc.refreshToken }), {
+    // Both tabs hold the same cookie. (Read it once: the rotation below stores
+    // the new token on the account, and every token is unique since it got a jti.)
+    const oldCookie = storedDoc.refreshToken;
+    const firstRotation = await resolvePortalSession(makeRequest({ refreshToken: oldCookie }), {
         type: "superAdmin",
         strict: true,
         allowRefresh: true,
     });
 
     // Simulates the second tab that still sends the already rotated cookie.
-    const racingRotation = await resolvePortalSession(makeRequest({ refreshToken: storedDoc.refreshToken }), {
+    const racingRotation = await resolvePortalSession(makeRequest({ refreshToken: oldCookie }), {
         type: "superAdmin",
         strict: true,
         allowRefresh: true,
@@ -171,9 +179,7 @@ await check("a valid access token never rotates the refresh token", async () => 
 await check("an unknown token for this account is rejected (logout is still possible)", async () => {
     // A token signed with the right secret but never issued/stored for this
     // account (different payload -> different signature).
-    const forgedToken = jwt.sign({ _id: adminId, nonce: "forged-by-someone-else" }, process.env.SUPER_ADMIN_REFRESH_TOKEN_SECRET, {
-        expiresIn: "10d",
-    });
+    const forgedToken = jwt.sign({ _id: adminId, nonce: "forged-by-someone-else" }, process.env.SUPER_ADMIN_REFRESH_TOKEN_SECRET, refreshTokenSignOptions({ expiresIn: "10d" }));
 
     const session = await resolvePortalSession(makeRequest({ refreshToken: forgedToken }), {
         type: "superAdmin",
@@ -195,6 +201,55 @@ await check("an expired token is reported as a token error (401, not 503)", () =
     }
 
     assert.equal(isTokenValidationError(new Error("MongoServerSelectionError: connection timed out")), false);
+});
+
+await check("a token without issuer/audience (old format or another app) is rejected", async () => {
+    const legacyAccess = jwt.sign({ _id: adminId, role: "superAdmin" }, process.env.SUPER_ADMIN_ACCESS_TOKEN_SECRET, { expiresIn: "1d" });
+    const legacyRefresh = jwt.sign({ _id: adminId }, process.env.SUPER_ADMIN_REFRESH_TOKEN_SECRET, { expiresIn: "10d" });
+    storedDoc.refreshTokenHashes.push(hashRefreshToken(legacyRefresh));
+
+    const session = await resolvePortalSession(makeRequest({ accessToken: legacyAccess, refreshToken: legacyRefresh }), {
+        type: "superAdmin",
+        strict: true,
+        allowRefresh: true,
+    });
+
+    assert.equal(session, null, "tokens without iss/aud must not sign anyone in");
+});
+
+await check("a token from another app with the SAME secret is rejected", async () => {
+    const foreignAccess = jwt.sign({ _id: adminId, role: "superAdmin" }, process.env.SUPER_ADMIN_ACCESS_TOKEN_SECRET, {
+        expiresIn: "1d",
+        issuer: "other-site.example",
+        audience: "other-portal",
+    });
+
+    const session = await resolvePortalSession(makeRequest({ accessToken: foreignAccess }), {
+        type: "superAdmin",
+        strict: true,
+        allowRefresh: false,
+    });
+
+    assert.equal(session, null);
+});
+
+await check("a refresh token can never be used as an access token", async () => {
+    const session = await resolvePortalSession(makeRequest({ accessToken: storedDoc.refreshToken }), {
+        type: "superAdmin",
+        strict: true,
+        allowRefresh: false,
+    });
+
+    assert.equal(session, null);
+});
+
+await check("cookies with the old generic names are ignored", async () => {
+    const request = makeRequest();
+    request.cookies = { accessToken: storedDoc.generateAccessToken(), refreshToken: storedDoc.refreshToken };
+
+    const session = await resolvePortalSession(request, { type: "superAdmin", strict: true, allowRefresh: true });
+
+    assert.equal(session, null);
 });
 
 console.log(results.join("\n"));

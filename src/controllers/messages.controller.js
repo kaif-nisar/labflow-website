@@ -107,6 +107,27 @@ const getConversationByBookingId = async (req, res) => {
   }
 };
 
+// Attaches each conversation's booking with ONE query (+ one populate) instead
+// of one findOne per conversation. Same documents as before: the first
+// booking per bookingId in natural order, exactly what findOne returned.
+const attachRelatedBookings = async (conversations, bookingFilter) => {
+  const bookingIds = [...new Set(conversations.map((conv) => conv.bookingId).filter((id) => id !== undefined && id !== null))];
+  const bookings = bookingIds.length
+    ? await newBooking.find({ ...bookingFilter, bookingId: { $in: bookingIds } })
+      .populate("createdBy", SAFE_USER_FIELDS)
+      .lean()
+    : [];
+  const byBookingId = new Map();
+  for (const booking of bookings) {
+    const key = String(booking.bookingId);
+    if (!byBookingId.has(key)) byBookingId.set(key, booking);
+  }
+  return conversations.map((conv) => {
+    conv.relatedbooking = byBookingId.get(String(conv.bookingId)) || null;
+    return conv;
+  });
+};
+
 const getnewnotificationforadmin = async (req, res) => {
   const tenantId = req.user.tenantId._id;
 
@@ -127,23 +148,7 @@ const getnewnotificationforadmin = async (req, res) => {
     return res.status(200).json({ message: "no messages for admin", status: "empty" });
   }
 
-  // Use Promise.all to fetch all related bookings in parallel
-  const enrichedConversations = await Promise.all(
-    notseenconversation.map(async (conv) => {
-      const relatedBooking = await newBooking.findOne({
-        bookingId: conv.bookingId,
-        tenantId: tenantId
-      }).populate("createdBy", SAFE_USER_FIELDS).lean();
-
-      if (relatedBooking) {
-        conv.relatedbooking = relatedBooking;
-      } else {
-        conv.relatedbooking = null; // optional: if no booking found
-      }
-
-      return conv;
-    })
-  );
+  const enrichedConversations = await attachRelatedBookings(notseenconversation, { tenantId: tenantId });
 
   return res.status(200).json(enrichedConversations);
 };
@@ -170,18 +175,10 @@ const getnewnotificationforfranshisee = async (req, res) => {
     return res.status(200).json({ message: "no messages for franchisee", status: "empty" });
   }
 
-  const enrichedConversations = await Promise.all(
-    notseenconversation.map(async (conv) => {
-      const relatedBooking = await newBooking.findOne({
-        bookingId: conv.bookingId,
-        createdBy: userId,
-        tenantId: tenantId
-      }).populate("createdBy", SAFE_USER_FIELDS).lean();
-
-      conv.relatedbooking = relatedBooking || null; // add null if not found
-      return conv;
-    })
-  );
+  const enrichedConversations = await attachRelatedBookings(notseenconversation, {
+    createdBy: userId,
+    tenantId: tenantId
+  });
 
   return res.status(200).json(enrichedConversations);
 };

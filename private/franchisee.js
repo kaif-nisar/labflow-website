@@ -268,7 +268,24 @@ async function fetchNotifications() {
 }
 
 
-document.getElementById('pdfBtn').addEventListener('click', function () {
+// jsPDF + AutoTable load on demand (see /js/lf-vendor-loader.js). Runs the
+// handler at once when they are loaded, otherwise right after they arrive.
+const FRANCHISE_VENDOR_LIBS = ["xlsx", "pdf", "chart"];
+function withPdfLibrary(handler) {
+  return function (event) {
+    const self = this;
+    const run = () => handler.call(self, event);
+    const jsPDF = window.jspdf && window.jspdf.jsPDF;
+    if ((jsPDF && jsPDF.API && typeof jsPDF.API.autoTable === "function") || !window.LFVendors) {
+      return run();
+    }
+    window.LFVendors.ensure(["pdf"]).then(run, (error) => {
+      console.error("PDF library failed to load:", error);
+    });
+  };
+}
+
+document.getElementById('pdfBtn').addEventListener('click', withPdfLibrary(function () {
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF();
 
@@ -310,7 +327,7 @@ document.getElementById('pdfBtn').addEventListener('click', function () {
 
   // Save the PDF
   doc.save('test_profiles.pdf');
-});
+}));
 
 // fetch the assigned tests and populate the table
 async function fetchAssignedTests() {
@@ -756,6 +773,17 @@ async function loadPage(page, Name, _id, BASE_URL, name) {
   const routeToken = window.AppTopLoader?.start(`route:${page}`);
   fetchNotifications();
 
+  // The page template and the libraries it uses download while the session
+  // is checked (they used to wait for it). Template URLs are stable: the
+  // server answers 304 when the file has not changed.
+  const htmlRequest = fetch(`pages/pages/${page}.html`, { __topLoaderSilent: true })
+    .catch((fetchError) => ({ fetchError }));
+  const vendorsReady = window.LFVendors
+    ? window.LFVendors.ensureForPage(page, FRANCHISE_VENDOR_LIBS).catch((error) => {
+      console.warn(`Vendor libraries for "${page}" failed to load:`, error?.message || error);
+    })
+    : Promise.resolve();
+
   const isAuthorized = await verifyAccessToken(); // Verify access token before loading the page
 
   if (!isAuthorized) {
@@ -769,8 +797,11 @@ async function loadPage(page, Name, _id, BASE_URL, name) {
   // Step 1: Clear the old page content and scripts
   clearOldPage();
 
-  return fetch(`pages/pages/${page}.html`, { __topLoaderSilent: true })
+  return htmlRequest
     .then(response => {
+      if (response.fetchError) {
+        throw response.fetchError;
+      }
       if (!response.ok) {
         throw new Error(`Failed to load page (${response.status})`);
       }
@@ -801,12 +832,13 @@ async function loadPage(page, Name, _id, BASE_URL, name) {
         });
       });
 
-      return new Promise((resolve, reject) => {
+      return vendorsReady.then(() => new Promise((resolve, reject) => {
         const script = document.createElement('script');
         script.src = `pages/pages/${page}.js`;
 
         script.onload = function () {
           BASE_URL;
+          window.LFVendors?.warmUp(FRANCHISE_VENDOR_LIBS);
           resolve();
         };
 
@@ -823,7 +855,7 @@ async function loadPage(page, Name, _id, BASE_URL, name) {
         };
 
         container.appendChild(script);
-      });
+      }));
     })
     .catch(error => {
       console.error(error);

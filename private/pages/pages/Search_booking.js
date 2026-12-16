@@ -91,6 +91,11 @@ document.querySelector(".table-container").addEventListener("click", async funct
     try {
         showLoader(); // ✅ Loader start karein
         const patientDetails = await fetchreport(bookingId);
+        if (patientDetails?.walletHold) {
+            // Held on the server (negative booking wallet): explain, never download.
+            window.LabFlowReportHold?.show(patientDetails.walletHold);
+            return;
+        }
         if (!patientDetails) {
             console.error("Patient details not found");
             hideLoader(); // ❌ Agar error aaye toh loader band karein
@@ -117,6 +122,9 @@ async function fetchreport(value1) {
         });
 
         if (!response.ok) {
+            const failure = await response.json().catch(() => null);
+            // Negative booking wallet: the server holds the report.
+            if (failure?.code === 'WALLET_NEGATIVE') return { walletHold: failure };
             throw new Error("Something went wrong");
         }
 
@@ -151,7 +159,7 @@ async function autogeneratingpdf({
             })
         });
 
-        if (!response.ok) { const failure = await response.json().catch(() => null); throw Object.assign(new Error('PDF generation failed'), { serverMessage: failure?.message }); }
+        if (!response.ok) { const failure = await response.json().catch(() => null); throw Object.assign(new Error('PDF generation failed'), { serverMessage: failure?.message, code: failure?.code }); }
 
         // Create a Blob from the response
         const pdfBlob = await response.blob();
@@ -168,7 +176,8 @@ async function autogeneratingpdf({
 
     } catch (error) {
         console.error('Error generating PDF:', error);
-        alert(error?.serverMessage || 'Failed to generate PDF. Please try again.');
+        // A wallet hold is explained by the report-hold notice already on screen.
+        if (error?.code !== 'WALLET_NEGATIVE') alert(error?.serverMessage || 'Failed to generate PDF. Please try again.');
     } finally {
         hideLoader(); // ✅ PDF download hone ke baad loader band karein
     }

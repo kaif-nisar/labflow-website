@@ -5,7 +5,9 @@
  * The server decides whether the patient may have the report: while money is
  * due on the booking, both /ReportData-user and /get-pdf-user answer
  * HTTP 402 with { code: "PAYMENT_DUE", payment, contact } and no report data.
- * This page only renders that decision.
+ * While the report is on hold for the collection centre's account (negative
+ * booking wallet) they answer 402 with { code: "WALLET_NEGATIVE", contact }.
+ * This page only renders those decisions.
  */
 (function () {
     'use strict';
@@ -19,6 +21,7 @@
     const tenantId = (params.get('id') || '').trim();
 
     const PAYMENT_DUE = 'PAYMENT_DUE';
+    const WALLET_HOLD = 'WALLET_NEGATIVE';
     const $ = (name) => root.querySelector(`[data-dlr="${name}"]`);
     const downloadBtn = root.querySelector('#download-btn');
 
@@ -103,6 +106,13 @@
         showState('ready');
     }
 
+    function showHeld(payload) {
+        report = null;
+        setLabName(payload?.contact?.labName);
+        setReference(payload?.booking?.bookingId);
+        showError(payload?.title || 'Report on hold', payload?.message || 'Your report cannot be downloaded right now. Please contact your lab.');
+    }
+
     function showLocked(payload) {
         report = null;
         const booking = payload?.booking || {};
@@ -182,6 +192,10 @@
             showLocked(data);
             return;
         }
+        if (response.status === 402 && data?.code === WALLET_HOLD) {
+            showHeld(data);
+            return;
+        }
         if (!response.ok || !data || !data._id) {
             showError(
                 'Report not found',
@@ -233,6 +247,10 @@
                 const data = await readJson(response);
                 if (data?.code === PAYMENT_DUE) {
                     showLocked(data);
+                    return;
+                }
+                if (data?.code === WALLET_HOLD) {
+                    showHeld(data);
                     return;
                 }
                 throw new Error(data?.message || 'PDF generation failed');

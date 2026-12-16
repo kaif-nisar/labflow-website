@@ -121,6 +121,24 @@
             fetchreport(),
             window.ReportActionHelpers?.loadClinicalRangeEvaluator?.(),
         ]);
+        if (rawReport?.walletHold && !rawReport?._id) {
+            // Held for this account (negative booking wallet): no report, only the reason.
+            const holdContainer = document.getElementById('container');
+            if (holdContainer) {
+                const holdBox = document.createElement('div');
+                holdBox.style.cssText = 'padding:32px 24px;text-align:center;color:#7f1d1d;font-size:15px;line-height:1.6;';
+                holdBox.textContent = 'This report is on hold and is not shown here: the wallet balance of the account that booked it is negative. Details are in the notice above.';
+                holdContainer.replaceChildren(holdBox);
+            }
+            window.LabFlowReportHold?.applyToPage(rawReport.walletHold, holdContainer);
+            if (typeof markPageReady === 'function') markPageReady();
+            return;
+        }
+        if (rawReport?.walletHold) {
+            // The lab still sees a held report (results, sign-off); download /
+            // print / share stay blocked and the reason is shown.
+            window.LabFlowReportHold?.applyToPage(rawReport.walletHold, document.getElementById('container'));
+        }
         const selectiveCtx = window.ReportActionHelpers?.resolveInitialSelectiveReport
             ? await window.ReportActionHelpers.resolveInitialSelectiveReport(rawReport, rawReport?.bookingId)
             : { fullReport: rawReport, activeReport: rawReport, initialManifest: null, barcodeMeta: null, isSelective: false };
@@ -577,10 +595,35 @@
             });
         }
 
+        // Server check before an on-screen print (fails closed).
+        async function rf4ReportMayLeave() {
+            if (window.LabFlowReportHold?.guardPrint) {
+                return window.LabFlowReportHold.guardPrint(value1, report?.bookingId);
+            }
+            try {
+                const response = await fetch('/api/v1/user/report-download-check', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ value1, bookingId: report?.bookingId }),
+                });
+                if (response.ok) return true;
+                const failure = await response.json().catch(() => null);
+                alert(failure?.message || 'This report cannot be printed right now.');
+            } catch (_) {
+                alert('This report could not be checked right now. Please try again.');
+            }
+            return false;
+        }
+
         async function fetchreport() {
             try {
                 const r = await fetch(`/api/v1/user/ReportData`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ value1 }) });
-                if (!r.ok) throw new Error('fetch failed');
+                if (!r.ok) {
+                    const failure = await r.json().catch(() => null);
+                    // Negative booking wallet: the server holds the report.
+                    if (failure?.code === 'WALLET_NEGATIVE') return { walletHold: failure };
+                    throw new Error('fetch failed');
+                }
                 return await r.json();
             } catch (e) { console.log(e); }
         }
@@ -950,15 +993,23 @@
             });
         }
 
-        document.getElementById('BrowserPrint').addEventListener('click', e => {
+        document.getElementById('BrowserPrint').addEventListener('click', async e => {
             const button = e.currentTarget;
+            // Browser print never asks /get-pdf, so the server is asked first: a
+            // held report (negative booking wallet) is not printed. The window is
+            // opened inside the click (popup blockers) and filled only after.
+            const reservedPrintWindow = window.open('', '_blank');
+            if (!(await rf4ReportMayLeave())) {
+                try { reservedPrintWindow?.close(); } catch (_) {}
+                return;
+            }
             const loader = button.closest('.downloadDiv')?.querySelector('#loadingOverlay');
             if (loader) loader.style.display = 'flex';
             button.disabled = true;
             try {
                 const html = document.getElementById('container').innerHTML;
                 const css  = document.getElementById('stying').innerHTML;
-                const w    = window.open('', '_blank');
+                const w    = reservedPrintWindow && !reservedPrintWindow.closed ? reservedPrintWindow : window.open('', '_blank');
                 if (!w) throw new Error('Popup blocked');
                 w.document.open();
                 w.document.write(`<html><head><title>Print</title><style>${css} body{font-family:Arial;margin:20px;}</style></head><body onload="window.print();window.close();">${html}</body></html>`);

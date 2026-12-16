@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { parseTokenDurationToMs } from "../middlewares/auth.middleware.js";
+import { clearAuthCookies, parseTokenDurationToMs } from "../middlewares/auth.middleware.js";
 import {
     MAX_TRACKED_REFRESH_TOKENS,
     clearRefreshTokens,
@@ -95,6 +95,29 @@ check("a racing request replays the already rotated session", () => {
 
     assert.deepEqual(readRotatedRefreshToken("previous-token"), rotatedSession);
     assert.equal(readRotatedRefreshToken("other-token"), null);
+});
+
+// --- old cookie names ("accessToken"/"refreshToken") -----------------------
+// Expired only on this app's own domains. On localhost, a bare IP or a dotless
+// host, the other copy of the app (another port) may own those names.
+const legacyCookiesClearedOn = (hostname) => {
+    const cleared = [];
+    const res = {
+        req: { hostname, cookies: { accessToken: "x", refreshToken: "y" } },
+        cookie() { return this; },
+        clearCookie(name) { cleared.push(name); return this; },
+    };
+    clearAuthCookies(res);
+    return cleared.includes("accessToken") && cleared.includes("refreshToken");
+};
+check("old cookie names are expired on the site's domain", () => {
+    assert.equal(legacyCookiesClearedOn("labflowlis.com"), true);
+    assert.equal(legacyCookiesClearedOn("www.labflowlis.com"), true);
+});
+check("old cookie names are kept on shared dev / LAN hosts", () => {
+    for (const host of ["localhost", "127.0.0.1", "192.168.1.20", "::1", "[::1]", "devbox", "app.localhost"]) {
+        assert.equal(legacyCookiesClearedOn(host), false, host);
+    }
 });
 
 console.log(results.join("\n"));

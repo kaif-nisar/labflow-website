@@ -235,6 +235,9 @@ function lfBookedBy(booking) {
         });
 
         if (!response.ok) {
+          const failure = await response.json().catch(() => null);
+          // Negative booking wallet: the server holds the report.
+          if (failure?.code === 'WALLET_NEGATIVE') return { walletHold: failure };
           throw new Error("Something went wrong");
         }
 
@@ -281,7 +284,7 @@ function lfBookedBy(booking) {
           })
         });
 
-        if (!response.ok) { const failure = await response.json().catch(() => null); throw Object.assign(new Error('PDF generation failed'), { serverMessage: failure?.message }); }
+        if (!response.ok) { const failure = await response.json().catch(() => null); throw Object.assign(new Error('PDF generation failed'), { serverMessage: failure?.message, code: failure?.code }); }
 
         const pdfBlob = await response.blob();
         const pdfUrl = URL.createObjectURL(pdfBlob);
@@ -296,7 +299,8 @@ function lfBookedBy(booking) {
 
       } catch (error) {
         console.error('Error generating PDF:', error);
-        alert(error?.serverMessage || 'Failed to generate PDF. Please try again.');
+        // A wallet hold is explained by the report-hold notice already on screen.
+        if (error?.code !== 'WALLET_NEGATIVE') alert(error?.serverMessage || 'Failed to generate PDF. Please try again.');
       } finally {
         hideLoader();
       }
@@ -333,7 +337,13 @@ function lfBookedBy(booking) {
       try {
         showLoader();
         const patientDetails = await fetchreport(bookingId);
-        
+
+        if (patientDetails?.walletHold) {
+          // Held on the server (negative booking wallet): explain, never download.
+          window.LabFlowReportHold?.show(patientDetails.walletHold);
+          hideLoader();
+          return;
+        }
         if (!patientDetails) {
           console.error("Patient details not found");
           alert("Failed to fetch patient details");

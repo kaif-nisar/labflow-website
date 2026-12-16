@@ -631,6 +631,11 @@
       signal,
     });
     if (!response.ok) {
+      const failure = await response.json().catch(() => null);
+      // Negative booking wallet: the server holds the report.
+      if (failure?.code === "WALLET_NEGATIVE") {
+        throw Object.assign(new Error(failure.message || "This report is on hold."), { walletHold: failure });
+      }
       throw new Error(`Failed to fetch report (${response.status})`);
     }
     return await response.json();
@@ -2677,6 +2682,12 @@
         throw new Error("Report data not found for this booking.");
       }
 
+      // The lab still sees a held report (results, sign-off), but every
+      // download / print / share control is blocked and the reason is shown.
+      if (reportData.walletHold) {
+        global.LabFlowReportHold?.applyToPage(reportData.walletHold, document.getElementById("oh5PageRoot"));
+      }
+
       state.fullReport = reportData;
       state.reportId = String(reportData._id);
       state.bookingId = String(reportData.bookingId || state.value1);
@@ -2829,6 +2840,19 @@
       }
     } catch (err) {
       console.error("[Format5] Initialization error:", err);
+      if (err?.walletHold) {
+        // Held for this account: no report at all, only the reason.
+        if (skeleton) {
+          skeleton.innerHTML = `
+          <div style="text-align:center;padding:36px 20px;color:#b91c1c;">
+            <h3 style="margin:0 0 6px;font-size:16px;">${escapeHtml(err.walletHold.title || "Report on hold")}</h3>
+            <p style="margin:0;color:#475569;font-size:13px;">This report is on hold and is not shown here: the wallet balance of the account that booked it is negative. Details are in the notice above.</p>
+          </div>
+        `;
+        }
+        global.LabFlowReportHold?.applyToPage(err.walletHold, skeleton);
+        return;
+      }
       if (skeleton) {
         skeleton.innerHTML = `
           <div style="text-align:center;padding:36px 20px;color:#b91c1c;">

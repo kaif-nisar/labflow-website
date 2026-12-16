@@ -36,6 +36,11 @@ const pannelSchema = new Schema({
 
 pannelSchema.index({ tenantId: 1, bookingId: 1 });
 pannelSchema.index({ tenantId: 1, "barcodes.barcode": 1 });
+// All Cases (getAllBookingsController) joins this collection with
+// `$lookup { localField: "bookingId", foreignField: "bookingId" }`, which can
+// only use an index that STARTS with bookingId. Without it every listed booking
+// scanned the whole collection (50 collection scans per page, ~1.2 s).
+pannelSchema.index({ bookingId: 1 });
 
 const acceptedBarcode = mongoose.model("acceptedBarcode", pannelSchema)
 

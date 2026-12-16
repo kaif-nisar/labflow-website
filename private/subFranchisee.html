@@ -8,12 +8,8 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <meta name="theme-color" content="#091a3b">
     <link rel="stylesheet" href="/portal-ui.css">
-    <script src="/vendor/xlsx/xlsx.full.min.js"></script>
-    <script src="/vendor/jspdf/jspdf.umd.min.js"></script>
-    <script src="/vendor/jspdf-autotable/jspdf.plugin.autotable.min.js"></script>
     <link rel="stylesheet" href="superFranchisee.css">
     <link rel="stylesheet" href="/css/offline-fonts.css">
-    <script src="/vendor/chart.js/chart.umd.min.js"></script>
     <link rel="stylesheet" href="/css/tailwind-offline.css">
 <link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css">
 
@@ -957,9 +953,12 @@
     <script src="/vendor/jsbarcode/JsBarcode.all.min.js"></script>
     <script src="/js/barcodePrintEngine.js?v=2"></script>
     <script src="/js/bookingPatientHelpers.js"></script>
+    <!-- XLSX, jsPDF and Chart.js load on demand, per page: see /js/lf-vendor-loader.js -->
+    <script src="/js/lf-vendor-loader.js"></script>
     <script src="/js/portal-guard.js?v=2"></script>
     <script src="/js/portal-ui.js"></script>
     <script src="/js/top-progress.js"></script>
+    <script src="/js/reportWalletHold.js?v=1"></script>
     <script src='subFranchisee.js'></script>
 </body>
 

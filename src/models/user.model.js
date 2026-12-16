@@ -3,6 +3,8 @@ import { Tenant } from "./tenant.model.js";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 import { randomUUID } from "node:crypto";
+import { accessTokenSignOptions, refreshTokenSignOptions } from "../config/auth.config.js";
+import { registerAuthCacheInvalidation } from "../utils/authSessionCache.js";
 
 const activeSessionSchema = new Schema(
   {
@@ -43,6 +45,17 @@ const activeSessionSchema = new Schema(
       type: Date,
       default: null,
       index: true,
+    },
+    // sha256 of the refresh token issued with this session, so a token refresh
+    // can move the session to the new access token instead of losing it.
+    refresh_token_hash: {
+      type: String,
+      default: "",
+    },
+    // Token format the session belongs to (see DEVICE_SESSION_SCHEME).
+    scheme: {
+      type: Number,
+      default: null,
     },
   },
   { _id: false }
@@ -603,10 +616,7 @@ userSchema.methods.generateAccessToken = function () {
       role: this.role,
     },
     process.env.SUPER_ADMIN_ACCESS_TOKEN_SECRET,
-    {
-      jwtid: randomUUID(),
-      expiresIn: process.env.ACCESS_TOKEN_EXPIRY,
-    }
+    accessTokenSignOptions({ jwtid: randomUUID() })
   );
 };
 
@@ -616,9 +626,8 @@ userSchema.methods.generateRefreshToken = function () {
       _id: this._id,
     },
     process.env.SUPER_ADMIN_REFRESH_TOKEN_SECRET,
-    {
-      expiresIn: process.env.REFRESH_TOKEN_EXPIRY,
-    }
+    // jwtid keeps two refreshes in the same second from producing identical tokens
+    refreshTokenSignOptions({ jwtid: randomUUID() })
   );
 };
 
@@ -998,5 +1007,9 @@ userSchema.statics.getExpiringSubscriptions = async function (days = 5) {
 
 userSchema.index({ tenantId: 1, role: 1, isActive: 1 });
 userSchema.index({ createdBy: 1, role: 1 });
+
+// The auth middleware caches session users for a few seconds; every write to
+// this collection made through Mongoose empties that cache.
+registerAuthCacheInvalidation(userSchema);
 
 export const User = mongoose.model("User", userSchema);

@@ -4,6 +4,7 @@ import { UPLOAD_ROOT } from "./src/utils/localStorage.js";
 import express from "express";
 import { configDotenv } from "dotenv";
 import cookieParser from "cookie-parser";
+import compression from "compression";
 import cors from "cors";
 import rateLimit from "express-rate-limit";
 import helmet from "helmet";
@@ -24,8 +25,12 @@ import {
     resolvePortalSession,
     applyPortalSessionCookies,
     clearAuthCookies,
-    isTokenValidationError
+    isTokenValidationError,
+    readAuthTokensFromRequest,
+    refreshExpiredPortalPageSession
 } from "./middlewares/auth.middleware.js";
+import { checkJwtSecrets } from "./src/config/auth.config.js";
+import { invalidateAuthSessionCache } from "./src/utils/authSessionCache.js";
 import { initializeSchedulers } from "./src/utils/subscriptionScheduler.js";
 import { toSafeSessionUser } from "./src/utils/sessionPayload.js";
 
@@ -201,7 +206,9 @@ if (process.env.NODE_ENV === 'production') {
     });
 
     app.use(generalLimiter);
-    app.use("/api/v1/user/login", authLimiter);
+    // "/login" is the super admin login; the portal login is "/login-admin",
+    // which app.use("/api/v1/user/login") does NOT match (path segments differ).
+    app.use(["/api/v1/user/login", "/api/v1/user/login-admin"], authLimiter);
     app.use("/api/v1/user", apiLimiter);
 
     console.log('🛡️ Production Rate Limiting: ACTIVE');
@@ -421,6 +428,26 @@ app.use((req, res, next) => {
 // 📋 STANDARD MIDDLEWARES
 // ========================
 
+// Brotli/gzip for every text response (HTML, JS, CSS, JSON, CSV). Production
+// nginx does not compress, so a cold portal load moved ~5.6 MB uncompressed.
+// Binary formats (PDF, images) are skipped by the default filter.
+app.use(compression({ threshold: 1024 }));
+
+// Server-Timing on API responses: the time the server spent on a request shows
+// in the browser's DevTools (Network > Timing), in production too.
+app.use("/api", (req, res, next) => {
+    const startedAt = process.hrtime.bigint();
+    const writeHead = res.writeHead;
+    res.writeHead = function writeHeadWithServerTiming(...args) {
+        if (!res.headersSent && !res.getHeader("Server-Timing")) {
+            const ms = Number(process.hrtime.bigint() - startedAt) / 1e6;
+            res.setHeader("Server-Timing", `app;dur=${ms.toFixed(1)}`);
+        }
+        return writeHead.apply(this, args);
+    };
+    next();
+});
+
 app.use(express.json({ limit: "100mb" }));
 app.use(express.urlencoded({ extended: true, limit: "100mb" }));
 app.use(cookieParser());
@@ -568,7 +595,15 @@ app.use("/api/v1/qr-reports", qrReportRouter);
 app.use("/api/v1/offline-reports", offlineReportRouter);
 app.use("/api/v1/offline-migration", offlineMigrationRouter);
 app.use("/api/v1/data-retention", dataRetentionRouter);
-app.use("/api/v1/super-users", userAdminRouter);
+// The super-user admin API changes users and tenants with the raw driver
+// (sign-outs, deactivation, deletion), which the model hooks do not see: drop
+// every cached session once such a request has finished.
+app.use("/api/v1/super-users", (req, res, next) => {
+    if (req.method !== "GET" && req.method !== "HEAD" && req.method !== "OPTIONS") {
+        res.on("finish", invalidateAuthSessionCache);
+    }
+    next();
+}, userAdminRouter);
 app.use("/r", qrReportRouter);
 app.use("/api/v1/target", targetRouter);
 app.use("/", marketingRouter);
@@ -704,7 +739,7 @@ app.get('/api/session', async (req, res) => {
             kind: session.kind,
             portalRole: session.portalRole,
             redirectTo: session.redirectTo,
-            accessToken: session?.tokens?.accessToken || req.cookies?.accessToken || null,
+            accessToken: session?.tokens?.accessToken || readAuthTokensFromRequest(req).accessToken || null,
             // never send token hashes, device records or the parent's /
             // lab admin's wallet and bank details to the browser
             user: session.user ? toSafeSessionUser(session.user) : null,
@@ -742,9 +777,12 @@ const protectedStatic = (directory) => {
         setHeaders: (res, path) => {
             // Root level portal scripts (main.js, franchisee.js, ...) carry the
             // session guard configuration and must never be served from a stale
-            // cache after a deploy.
+            // cache after a deploy. The shells request page files at stable URLs,
+            // so the browser keeps a copy and revalidates it (ETag -> 304, no
+            // body). "private": these sit behind the login, so a proxy or CDN
+            // must never keep a shared copy.
             if (/[/\\]private[/\\](?:pages[/\\]pages[/\\])?[^/\\]+\.(js|html)$/i.test(path)) {
-                res.setHeader("Cache-Control", "no-cache, must-revalidate");
+                res.setHeader("Cache-Control", "private, no-cache, must-revalidate");
             }
 
             if (path.endsWith('.js')) {
@@ -761,7 +799,7 @@ const protectedStatic = (directory) => {
 };
 
 // Admin routes
-app.use('/admin', verifyJWT, (req, res, next) => {
+app.use('/admin', refreshExpiredPortalPageSession('user'), verifyJWT, (req, res, next) => {
     const user = req.user;
 
     if (user.role === 'admin' || (user.role === 'staff' && user.parentRole === 'admin')) {
@@ -771,7 +809,7 @@ app.use('/admin', verifyJWT, (req, res, next) => {
     return res.redirect('/index.html');
 }, protectedStatic('private'));
 
-app.use('/superFranchisee', verifyJWT, (req, res, next) => {
+app.use('/superFranchisee', refreshExpiredPortalPageSession('user'), verifyJWT, (req, res, next) => {
     const user = req.user;
 
     if (user.role === 'superFranchisee' || (user.role === 'staff' && user.parentRole === 'superFranchisee')) {
@@ -781,7 +819,7 @@ app.use('/superFranchisee', verifyJWT, (req, res, next) => {
     return res.redirect('/index.html');
 }, protectedStatic('private'));
 
-app.use('/franchisee', verifyJWT, (req, res, next) => {
+app.use('/franchisee', refreshExpiredPortalPageSession('user'), verifyJWT, (req, res, next) => {
     const user = req.user;
 
     if (user.role === 'franchisee' || (user.role === 'staff' && user.parentRole === 'franchisee')) {
@@ -791,7 +829,7 @@ app.use('/franchisee', verifyJWT, (req, res, next) => {
     return res.redirect('/index.html');
 }, protectedStatic('private'));
 
-app.use('/subFranchisee', verifyJWT, (req, res, next) => {
+app.use('/subFranchisee', refreshExpiredPortalPageSession('user'), verifyJWT, (req, res, next) => {
     const user = req.user;
 
     if (user.role === 'subFranchisee' || (user.role === 'staff' && user.parentRole === 'subFranchisee')) {
@@ -801,7 +839,7 @@ app.use('/subFranchisee', verifyJWT, (req, res, next) => {
     return res.redirect('/index.html');
 }, protectedStatic('private'));
 
-app.use('/superAdmin', verifySuperAdmin, (req, res, next) => {
+app.use('/superAdmin', refreshExpiredPortalPageSession('superAdmin'), verifySuperAdmin, (req, res, next) => {
     if (req.superAdmin.role !== 'superAdmin' && req.superAdmin.role !== 'staff') {
         return res.redirect('/login.html');
     }
@@ -906,6 +944,10 @@ Connect_DB()
         const PORT = Number(process.env.PORT) || 3000;
         let portRetryCount = 0;
         const MAX_PORT_RETRIES = process.env.NODE_ENV === 'production' ? 2 : 8;
+
+        // Loud warning when the JWT secrets are missing, weak or placeholders
+        // (anyone who knows them can create valid login tokens).
+        checkJwtSecrets();
 
         const server = app.listen(PORT, () => {
             console.log(`✅ Server is running on port ${process.env.PORT || 3000}`);

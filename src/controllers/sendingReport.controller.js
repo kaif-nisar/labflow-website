@@ -7,6 +7,7 @@ import {
     findRecordedReportAction,
     recordReportAction,
 } from "../utils/reportActions.js";
+import { WALLET_HOLD_CODE, findReportWalletHolds } from "../utils/reportWalletHold.js";
 
 const isOfflineMode = String(process.env.OFFLINE_MODE || "").toLowerCase() === "true";
 const SIMPLE_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/i;
@@ -241,6 +242,29 @@ async function sendEmail(req, res) {
     if (!SIMPLE_EMAIL_REGEX.test(normalizedEmail)) {
         await removeTempFile(file.path);
         return res.status(400).json({ success: false, error: "Please enter a valid email address." });
+    }
+
+    // A report on hold (negative booking wallet) is not sent out by email
+    // either. This route has no login, so the answer names no account/balance.
+    let walletHolds;
+    try {
+        walletHolds = await findReportWalletHolds([reportId, bookingId]);
+    } catch (error) {
+        console.error("Report wallet check failed:", error?.message || error);
+        await removeTempFile(file.path);
+        return res.status(500).json({ success: false, error: "Could not check this report right now. Please try again." });
+    }
+    if (walletHolds.length) {
+        await removeTempFile(file.path);
+        const message = "This report cannot be emailed: its download is on hold because the wallet balance of the "
+            + "account that booked it is negative. Recharge the wallet to Rs 0 or more, then send it again.";
+        return res.status(402).json({
+            success: false,
+            code: WALLET_HOLD_CODE,
+            title: "Report on hold",
+            error: message,
+            message,
+        });
     }
 
     if (!transporter) {
