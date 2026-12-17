@@ -13,6 +13,38 @@ function lfBookedBy(booking) {
   return '<div style="font-size:11px;color:#6b7280">by ' + lfListEscape(owner.fullName || owner.username || '') + '</div>';
 }
 
+// Cancel: own bookings and the network's (the server checks the network and
+// gives back the booking amount + every commission paid on it).
+function lfCancelButton(booking) {
+  const status = String((booking && booking.status) || '').toLowerCase();
+  if (!booking || !booking.bookingId || status.startsWith('cancel') || status === 'completed' || booking.isreportready) return '';
+  return '<div><button type="button" class="lf-row-cancel-booking" data-booking-id="' + lfListEscape(booking.bookingId) + '" style="margin-top:6px;display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:6px;background:#fff1f2;color:#be123c;border:1px solid #fecdd3;font-family:sans-serif;font-size:11.5px;font-weight:700;cursor:pointer;" title="Cancel this booking: wallet refund and commission reversal"><i class="fas fa-ban"></i> Cancel</button></div>';
+}
+// X-Ray / ultrasound reports of the listed bookings: chip + view / send popup
+// (public/js/radiologyQuickActions.js, loaded on first use).
+function lfRadiologyDecorate(items, cellIndex) {
+  if (!items || !items.length) return;
+  const run = function () { window.LabFlowRadiologyQuick.decorate(items, { cellIndex: cellIndex }); };
+  if (window.LabFlowRadiologyQuick) return run();
+  const script = document.createElement('script');
+  script.src = '/js/radiologyQuickActions.js?v=1';
+  script.async = true;
+  script.onload = function () { if (window.LabFlowRadiologyQuick) run(); };
+  document.head.appendChild(script);
+}
+
+function lfLoadCancelDialogs() {
+  if (window.LabflowBookingCancel) return Promise.resolve(window.LabflowBookingCancel);
+  return new Promise(function (resolve, reject) {
+    const script = document.createElement('script');
+    script.src = '/js/bookingCancellation.js?v=20261205';
+    script.async = true;
+    script.onload = function () { window.LabflowBookingCancel ? resolve(window.LabflowBookingCancel) : reject(new Error('Cancel dialog failed to start.')); };
+    script.onerror = function () { reject(new Error('Cancel dialog could not be loaded.')); };
+    document.head.appendChild(script);
+  });
+}
+
 // ============= Utility Functions =============
 
 // Get date 24 hours ago
@@ -111,6 +143,7 @@ async function fetchBookings(startDate = '', endDate = '', franchiseeId = '') {
 
     // Create a document fragment
     const fragment = document.createDocumentFragment();
+    const radiologyItems = [];
 
     // Populate the table
     bookings.data.forEach((booking, index) => {
@@ -156,13 +189,15 @@ async function fetchBookings(startDate = '', endDate = '', franchiseeId = '') {
                 <i class="fas fa-barcode"></i> Print Labels
               </button>
             </td>
-            <td class="p-3 border font-bold">${booking.status}</td>
+            <td class="p-3 border font-bold">${lfListEscape(booking.status)}${lfCancelButton(booking)}</td>
           `;
 
       fragment.appendChild(row);
+      radiologyItems.push({ row: row, bookingId: booking.bookingId, patientName: booking.patientName });
     });
 
     tableBody.appendChild(fragment);
+    lfRadiologyDecorate(radiologyItems, 6);
 
   } catch (error) {
     console.error('Error fetching bookings:', error);
@@ -263,6 +298,22 @@ async function openFranchiseeBookingBarcodes(bookingIds) {
   if (tableContainer && !tableContainer.dataset.lfBarcodeBound) {
     tableContainer.dataset.lfBarcodeBound = '1';
     tableContainer.addEventListener('click', function (e) {
+      const cancelBtn = e.target.closest('.lf-row-cancel-booking');
+      if (cancelBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        const cancelId = cancelBtn.getAttribute('data-booking-id');
+        lfLoadCancelDialogs()
+          .then(function (dialogs) {
+            dialogs.open({
+              bookingId: cancelId,
+              mode: 'cancel',
+              onDone: function () { document.querySelector('#search-button')?.click(); },
+            });
+          })
+          .catch(function (error) { alert(error.message || 'Cancel dialog could not be opened.'); });
+        return;
+      }
       const btn = e.target.closest('.lf-row-print-barcodes');
       if (!btn) return;
       e.preventDefault();

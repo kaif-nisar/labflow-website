@@ -2738,42 +2738,7 @@
             <div id="actionFeedbackMessage" class="action-feedback-message" aria-live="polite"></div>
         </div>
 
-        <!-- Send Report Popup -->
-        <div id="popupModal" class="popup-modal">
-            <div class="popup-content">
-                <div class="popup-header">
-                    <div class="share-buttons">
-                        <div class="share-heading">
-                            <span id="shareTitle" class="share-title">Share Report</span>
-                            <p class="share-subtitle">Preview the PDF below, then send it through WhatsApp or Email.</p>
-                        </div>
-                        <div class="share-mode-switch">
-                            <button id="whatsappButton" class="share-mode-button" data-mode="whatsapp" type="button">
-                                <i class="fa-brands fa-whatsapp"></i><span>WhatsApp</span>
-                            </button>
-                            <button id="emailButton" class="share-mode-button" data-mode="email" type="button">
-                                <i class="fa-solid fa-envelope"></i><span>Email</span>
-                            </button>
-                        </div>
-                    </div>
-                    <div class="popup-header-actions">
-                        <button id="openPdfButton" type="button">Open PDF</button>
-                        <div class="closeBtnDiv"><span class="close-button">&times;</span></div>
-                    </div>
-                </div>
-                <p id="shareModeHint" class="share-mode-hint">A ready-to-send WhatsApp message with the report download
-                    link will open in a new chat.</p>
-                <div id="inputField" class="input-container">
-                    <input id="contactInput" type="tel" inputmode="numeric" autocomplete="tel"
-                        placeholder="Enter WhatsApp Number" />
-                    <button id="sendButton" type="button" data-mode="whatsapp">
-                        <i class="fa-brands fa-whatsapp"></i><span>Open WhatsApp</span>
-                    </button>
-                </div>
-                <div id="emailStatusMessage" class="email-status-message" aria-live="polite"></div>
-                <iframe id="pdfFrame" src="" class="pdf-viewer"></iframe>
-            </div>
-        </div>
+        <!-- Send Report: shared dialog (/js/reportShareDialog.js), opened from #sendReport -->
 
         <script src="/vendor/jsbarcode/JsBarcode.all.min.js"></script>
         <script src="/vendor/html2pdf/html2pdf.bundle.min.js"></script>

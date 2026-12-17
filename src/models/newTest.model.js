@@ -37,6 +37,24 @@ const parameterSchema = new Schema({
   upperRange: Number
 });
 
+const radiologyStudySchema = new Schema(
+  {
+    modality: {
+      type: String,
+      enum: ["XRAY", "USG", "CT", "MRI", "MAMMO", "DEXA", "OTHER"],
+      required: true,
+    },
+    templateId: { type: Schema.Types.ObjectId, ref: "radiologyTemplate", default: null },
+    views: { type: [String], default: [] },
+    bodyPart: { type: String, default: "" },
+    // PC&PNDT: obstetric / pregnancy-related ultrasound
+    pcpndt: { type: Boolean, default: false },
+    // stable key of the starter catalogue entry this test was installed from
+    catalogKey: { type: String, default: "" },
+  },
+  { _id: false }
+);
+
 const TestSchema = new Schema(
   {
     order: {
@@ -94,6 +112,19 @@ const TestSchema = new Schema(
     isDocumentedTest: {
       type: Boolean,
       default: false,
+    },
+    // Radiology study (X-Ray / Ultrasound ...). Absent on every pathology test.
+    // The test books, bills and edits exactly like any other test; the
+    // report is written in the Radiology module (src/models/radiology.model.js).
+    radiology: {
+      type: radiologyStudySchema,
+      default: undefined,
+    },
+    // false = hidden from the booking catalogue (existing bookings keep it).
+    // Missing on old tests, which therefore stay bookable.
+    isActive: {
+      type: Boolean,
+      default: true,
     },
 
     // Multi-tenant fields
@@ -168,6 +199,7 @@ TestSchema.index({ Name: 1, tenantId: 1 }, { unique: true });
 TestSchema.index({ tenantId: 1, Name: 1 });
 TestSchema.index({ tenantId: 1, "assignedPrices.userId": 1, Name: 1 });
 TestSchema.index({ tenantId: 1, bookingCode: 1 });
+TestSchema.index({ tenantId: 1, "radiology.modality": 1 });
 
 // Create the model
 const testSchema =

@@ -20,6 +20,7 @@ import {
     BOOKING_ITEM_MODEL_BY_TYPE,
     buildValidatedSelectionSnapshot,
     getDoctorDisplayName,
+    resolveBookingDoctor,
 } from "../utils/doctorPricing.js";
 import {
     validateBarcodesForBooking,
@@ -27,7 +28,7 @@ import {
     releasePrePrintedBarcodesForBooking,
 } from "./barcode.controller.js";
 import { hydrateCategoriesOnBarcodeResult } from "../utils/categorySnapshot.js";
-import { buildLabCommission, labCommissionLine } from "../utils/labCommission.js";
+import { buildLabCommission } from "../utils/labCommission.js";
 import {
     escapeRegex,
     getDownlineIds,
@@ -41,8 +42,11 @@ import {
     cancelBooking,
     resolveActor,
 } from "../utils/bookingCancellation.js";
+import { addLedgerRow, changeWallet, runMoneyWork } from "../utils/moneyWork.js";
+import { bookingOwnEntries, planLabRecordAdjustment } from "../utils/bookingLedger.js";
 import {
     BOOKING_STATUS,
+    CANCELLED_STATUS_VALUES,
     MANUAL_BOOKING_STATUSES,
     isCancelledStatus,
     buildBookingStatusFilter,
@@ -69,21 +73,28 @@ import {
     normalizeAgeText,
     resolveBookingLabName,
 } from "../utils/bookingHeaderMetadata.js";
+import {
+    buildBookingAccessQuery,
+    buildPricingRequest,
+    canManageBookingsAcrossTenant,
+    findBookingForEdit,
+    getEffectiveBookingUserId,
+    isManualFlagStatus,
+    pricingBookingUserId,
+    resolveEditContext,
+} from "../utils/bookingEditContext.js";
+import {
+    bookingItemKey,
+    planNetworkCharge,
+    summarizeItemLedger,
+} from "../utils/bookingWallet.js";
+import { stripRadiologyFromLabReport } from "../utils/radiology/studies.js";
 
 const bookingCatalogResolvers = createBookingCatalogResolvers({
     testSchema,
     addPannel,
     Package,
 });
-
-const getEffectiveBookingUserId = (req) => (
-    req.user.role === "staff" ? req.user.parentUser : req.user._id
-);
-
-const canManageBookingsAcrossTenant = (req) => (
-    req.user.role === "admin" ||
-    (req.user.role === "staff" && req.user.permissions?.canManageBookings)
-);
 
 const normalizeOptionalEmail = (value) => String(value || "").trim().toLowerCase();
 
@@ -114,20 +125,6 @@ const buildDoctorSnapshot = (doctor = {}, fallback = {}) => {
         lastName: String(doctor?.lastName || "").trim(),
         source: doctor?._id ? "doctor-ref" : "snapshot",
     };
-};
-
-const buildBookingAccessQuery = (req, bookingIdentifier, options = {}) => {
-    const { useDocumentId = false } = options;
-    const query = {
-        tenantId: req.user.tenantId._id,
-        [useDocumentId ? "_id" : "bookingId"]: bookingIdentifier
-    };
-
-    if (!canManageBookingsAcrossTenant(req)) {
-        query.createdBy = getEffectiveBookingUserId(req);
-    }
-
-    return query;
 };
 
 const mapAcceptedBarcodeEntries = (tableData = []) => (
@@ -762,95 +759,19 @@ const NewBookingcontroller = asyncHandler(async (req, res) => {
                 return res.status(402).json({ message: 'Insufficient Balance, recharge wallet' });
             }
 
-            const commissionRows = [];
-            const testDetailsForCurrentUser = [];
-            const parentUserCache = new Map();
-            const labCommissionLines = [];
-
-            for (const selectedItem of selectionSnapshot.selectedItems) {
-                const model = BOOKING_ITEM_MODEL_BY_TYPE[selectedItem.itemType];
-                const testOrPackage = model
-                    ? await model.findOne({ _id: selectedItem.itemId, tenantId: tenantId._id }).select("assignedPrices final_price").lean()
-                    : null;
-
-                if (!testOrPackage) {
-                    throw new ApiError(404, "Test/Package with ID " + selectedItem.itemId + " not found");
-                }
-
-                const assignedPrices = testOrPackage.assignedPrices || [];
-                let currentPrice = Number(selectedItem.price || 0);
-                const chargedPrice = currentPrice;
-                let paidToNetwork = 0;
-
-                testDetailsForCurrentUser.push({
-                    testName: selectedItem.itemName,
-                    testPrice: currentPrice,
-                });
-
-                // Each account above the booking user earns
-                // (price of the account below it) - (its own price).
-                let parentId = bookingUser.createdBy;
-                let childUsername = bookingUser.username;
-                const visited = new Set([String(bookingUser._id)]);
-
-                while (parentId && !visited.has(String(parentId))) {
-                    visited.add(String(parentId));
-                    let parentUser = parentUserCache.get(String(parentId));
-                    if (!parentUser) {
-                        parentUser = await User.findOne({ _id: parentId, tenantId: tenantId._id })
-                            .select("username role createdBy")
-                            .lean();
-                        if (!parentUser) {
-                            console.warn(`Commission chain ends: parent ${parentId} not found.`);
-                            break;
-                        }
-                        parentUserCache.set(String(parentId), parentUser);
-                    }
-
-                    const parentPrice = assignedPrices.find(price =>
-                        String(price.userId) === String(parentUser._id)
-                    )?.price;
-
-                    if (parentPrice === undefined || parentPrice === null) {
-                        // No price for this account: it earns nothing, the next one up
-                        // is compared with the same child price.
-                        parentId = parentUser.createdBy;
-                        continue;
-                    }
-
-                    const commissionForParent = Math.round((currentPrice - Number(parentPrice)) * 100) / 100;
-                    if (commissionForParent > 0) {
-                        paidToNetwork += commissionForParent;
-                        commissionRows.push({
-                            parentId: parentUser._id,
-                            parentUsername: parentUser.username,
-                            parentRole: parentUser.role,
-                            amount: commissionForParent,
-                            childUsername,
-                            childPrice: currentPrice,
-                            itemName: selectedItem.itemName,
-                        });
-                    }
-
-                    parentId = parentUser.createdBy;
-                    childUsername = parentUser.username;
-                    currentPrice = Number(parentPrice);
-                }
-
-                // what the lab keeps of this item, over its own price
-                labCommissionLines.push(labCommissionLine({
-                    item: selectedItem,
-                    chargedPrice,
-                    paidToNetwork,
-                    labPrice: testOrPackage.final_price,
-                }));
-            }
+            // Each account above the booking user earns
+            // (price of the account below it) - (its own price).
+            const charge = await planNetworkCharge({
+                tenantId: tenantId._id,
+                bookingUser,
+                items: selectionSnapshot.selectedItems,
+            });
 
             walletPlan = {
                 bookingUser,
-                commissionRows,
-                testDetailsForCurrentUser,
-                labCommission: buildLabCommission(labCommissionLines),
+                commissionRows: charge.commissionRows,
+                testDetailsForCurrentUser: charge.testDetails,
+                labCommission: buildLabCommission(charge.labCommissionLines),
             };
         }
 
@@ -950,141 +871,109 @@ const NewBookingcontroller = asyncHandler(async (req, res) => {
         }
 
         // ============================================================
-        // Franchise bookings: take the money with one atomic update.
-        // The wallet may go below 0 only within the account's overdraft.
+        // Money + booking, all or nothing: the wallet debit (never below the
+        // account's overdraft), the commissions up the network, the ledger
+        // rows and the booking itself. A failure anywhere leaves no trace.
         // ============================================================
-        let walletBalanceAfter = null;
-        if (walletPlan) {
-            const debited = await User.findOneAndUpdate(
-                {
-                    _id: walletPlan.bookingUser._id,
-                    tenantId: tenantId._id,
-                    $expr: {
-                        $gte: [
-                            { $subtract: [{ $ifNull: ["$bookingWallet", 0] }, parsedTotal] },
-                            {
-                                $multiply: [-1, {
-                                    $cond: [
-                                        { $eq: ["$overdraftAllowed", true] },
-                                        { $ifNull: ["$overdraftLimit", 0] },
-                                        0,
-                                    ],
-                                }],
-                            },
-                        ],
-                    },
-                },
-                { $inc: { bookingWallet: -parsedTotal } },
-                { new: true, projection: { bookingWallet: 1 } }
-            ).lean();
-            if (!debited) {
-                return res.status(402).json({ message: 'Insufficient Balance, recharge wallet' });
-            }
-            walletBalanceAfter = Math.round(Number(debited.bookingWallet || 0) * 100) / 100;
-        }
-
-        // ============================================================
-        // Create booking (on failure the wallet debit is given back)
-        // ============================================================
-        let createdBooking;
+        const bookingDocId = new mongoose.Types.ObjectId();
+        object._id = bookingDocId;
+        const labUser = isLabBooking ? await User.findById(user).select("username role").lean() : null;
+        let booking;
         try {
-            createdBooking = await newBooking.create([object]);
-            if (!createdBooking || createdBooking.length === 0) {
-                throw new ApiError(500, "Failed to create booking");
-            }
+            booking = await runMoneyWork(async (tx) => {
+                if (walletPlan) {
+                    const { bookingUser, commissionRows, testDetailsForCurrentUser } = walletPlan;
+                    const balanceAfter = await changeWallet(tx, {
+                        userId: bookingUser._id,
+                        tenantId: tenantId._id,
+                        delta: -parsedTotal,
+                        guard: true,
+                    });
+                    if (balanceAfter === null) {
+                        throw new ApiError(402, "Insufficient Balance, recharge wallet");
+                    }
+                    await addLedgerRow(tx, {
+                        userId: bookingUser._id,
+                        username: bookingUser.username,
+                        role: bookingUser.role,
+                        amount: parsedTotal,
+                        patientName: cleanPatientName,
+                        sampleBarcodeId: sampleBarcodeId,
+                        type: "debit",
+                        transactionId,
+                        description: `Booking for ${barcodeId}`,
+                        balanceAfterTransaction: balanceAfter,
+                        testDetails: testDetailsForCurrentUser,
+                        discountamount: discountAmountValue,
+                        discountunit: discountUnitValue,
+                        caseId: bookingDocId,
+                    });
+
+                    for (const row of commissionRows) {
+                        const credited = await changeWallet(tx, { userId: row.parentId, tenantId: tenantId._id, delta: row.amount });
+                        if (credited === null) continue; // the account is gone: nothing to pay it
+                        await addLedgerRow(tx, {
+                            userId: row.parentId,
+                            username: row.parentUsername,
+                            role: row.parentRole,
+                            amount: row.amount,
+                            type: "credit",
+                            transactionId,
+                            description: `${barcodeId}`,
+                            balanceAfterTransaction: credited,
+                            receivedFrom: row.childUsername,
+                            testDetails: [{
+                                testName: row.itemName,
+                                testPrice: row.childPrice,
+                                commissionAmount: row.amount,
+                                itemKey: row.itemKey,
+                            }],
+                            patientName: cleanPatientName,
+                            sampleBarcodeId: sampleBarcodeId,
+                            discountamount: discountAmountValue,
+                            discountunit: discountUnitValue,
+                            caseId: bookingDocId,
+                        });
+                    }
+                }
+
+                // Lab bookings move no wallet: one record row of the booking amount.
+                if (labUser) {
+                    await addLedgerRow(tx, {
+                        userId: labUser._id,
+                        username: labUser.username,
+                        role: labUser.role,
+                        amount: parsedTotal,
+                        patientName: cleanPatientName,
+                        sampleBarcodeId: sampleBarcodeId,
+                        type: "debit",
+                        transactionId,
+                        description: `Booking for ${barcodeId}`,
+                        discountamount: discountAmountValue,
+                        discountunit: discountUnitValue,
+                        caseId: bookingDocId,
+                    });
+                }
+
+                const [created] = await newBooking.create([object], tx.opts);
+                if (!created) throw new ApiError(500, "Failed to create booking");
+                tx.onUndo(() => newBooking.deleteOne({ _id: created._id }));
+                return created;
+            });
         } catch (error) {
-            if (walletPlan) {
-                await User.updateOne({ _id: walletPlan.bookingUser._id }, { $inc: { bookingWallet: parsedTotal } })
-                    .catch((refundError) => console.error("CRITICAL: booking failed and the wallet refund failed", {
-                        userId: String(walletPlan.bookingUser._id), amount: parsedTotal, refundError,
-                    }));
-            }
             if (error?.code === 11000) {
                 return res.status(400).json({ message: 'Booking already exists' });
+            }
+            if (Number(error?.statusCode) === 402) {
+                return res.status(402).json({ message: error.message || 'Insufficient Balance, recharge wallet' });
             }
             throw error;
         }
 
-        const booking = createdBooking[0];
-
         // ============================================================
-        // Ledger + commissions (franchise) / accepted samples + ledger (lab)
+        // Lab bookings: samples are accepted at once
         // ============================================================
-        if (walletPlan) {
-            const { bookingUser, commissionRows, testDetailsForCurrentUser } = walletPlan;
-            await Ledger.create({
-                userId: bookingUser._id,
-                username: bookingUser.username,
-                role: bookingUser.role,
-                amount: parsedTotal,
-                patientName: cleanPatientName,
-                sampleBarcodeId: sampleBarcodeId,
-                type: "debit",
-                transactionId,
-                description: `Booking for ${barcodeId}`,
-                balanceAfterTransaction: walletBalanceAfter,
-                testDetails: testDetailsForCurrentUser,
-                discountamount: discountAmountValue,
-                discountunit: discountUnitValue,
-                caseId: booking._id,
-            });
-
-            for (const row of commissionRows) {
-                try {
-                    const credited = await User.findOneAndUpdate(
-                        { _id: row.parentId },
-                        { $inc: { bookingWallet: row.amount } },
-                        { new: true, projection: { bookingWallet: 1 } }
-                    ).lean();
-                    if (!credited) continue;
-                    await Ledger.create({
-                        userId: row.parentId,
-                        username: row.parentUsername,
-                        role: row.parentRole,
-                        amount: row.amount,
-                        type: "credit",
-                        transactionId,
-                        description: `${barcodeId}`,
-                        balanceAfterTransaction: Math.round(Number(credited.bookingWallet || 0) * 100) / 100,
-                        receivedFrom: row.childUsername,
-                        testDetails: [{
-                            testName: row.itemName,
-                            testPrice: row.childPrice,
-                            commissionAmount: row.amount,
-                        }],
-                        patientName: cleanPatientName,
-                        sampleBarcodeId: sampleBarcodeId,
-                        discountamount: discountAmountValue,
-                        discountunit: discountUnitValue,
-                        caseId: booking._id,
-                    });
-                } catch (commissionError) {
-                    console.error("Commission credit failed", {
-                        bookingId: barcodeId, parentId: String(row.parentId), amount: row.amount, commissionError,
-                    });
-                }
-            }
-        }
-
         if (isLabBooking) {
-            const labUser = await User.findById(user).select("username role").lean();
-            if (labUser) {
-                await Ledger.create({
-                    userId: labUser._id,
-                    username: labUser.username,
-                    role: labUser.role,
-                    amount: parsedTotal,
-                    patientName: cleanPatientName,
-                    sampleBarcodeId: sampleBarcodeId,
-                    type: "debit",
-                    transactionId,
-                    description: `Booking for ${barcodeId}`,
-                    discountamount: discountAmountValue,
-                    discountunit: discountUnitValue,
-                    caseId: booking._id,
-                });
-            }
-
             const expandedRows = await resolveExpandedItemsForBookingRows({
                 rows: parsedTableData,
                 tenantId: tenantId._id,
@@ -1139,16 +1028,6 @@ const NewBookingcontroller = asyncHandler(async (req, res) => {
                     }
                 }
             );
-        }
-
-        // Update ledger with caseId
-        const savedcaseid = await Ledger.updateMany(
-            { transactionId },
-            { $set: { caseId: booking._id } }
-        );
-
-        if (!savedcaseid) {
-            throw new ApiError(500, "Failed to update ledger with caseId");
         }
 
         // Update target achievement
@@ -1332,679 +1211,1152 @@ const SearchBookingController = asyncHandler(async (req, res) => {
     }
 });
 
+// ============================================================
+// Edit Booking: tests, doctor, discount, payment
+// ------------------------------------------------------------
+// Who may change what is decided in utils/bookingEditContext.js; this
+// endpoint enforces it. The rules that keep the money right:
+// - booked tests keep the price they were booked at (re-rating is an explicit
+//   lab action on bookings that moved no wallet);
+// - on a wallet (franchise) booking, an added test is charged to the owner's
+//   wallet at the owner's rate with commissions up the network, and a removed
+//   test gives back exactly what the ledger shows it charged, commissions too;
+// - every edit names the version it was made on, and the write claims that
+//   version, so two people editing at once can never overwrite each other;
+// - dryRun=true answers with the full preview and writes nothing.
+// ============================================================
+
+const EDIT_TXN_PREFIX = "#EDT";
+const BOOKING_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._\-/]{0,49}$/;
+const PATIENT_GENDERS = ["Male", "Female", "Other"];
+
+const toPlainBooking = (booking) => (booking?.toObject ? booking.toObject() : { ...booking });
+const idText = (value) => (value && value._id ? String(value._id) : value ? String(value) : "");
+
+const parseJsonInput = (value, fallback) => {
+    if (value === undefined || value === null || value === "") return fallback;
+    if (typeof value !== "string") return value;
+    try {
+        return JSON.parse(value);
+    } catch {
+        throw new ApiError(400, "Invalid JSON format for booking data");
+    }
+};
+
+const readMoneyInput = (value, label) => {
+    if (value === undefined || value === null || String(value).trim() === "") return 0;
+    const amount = Number(value);
+    if (!Number.isFinite(amount) || amount < 0) {
+        throw new ApiError(400, `${label} must be 0 or more`);
+    }
+    return roundMoney(amount);
+};
+
+const normalizeSampleKey = (value) => String(value || "").trim().toLowerCase() || "unknown";
+
+const isUnavailableItemError = (error) => /not available for the chosen doctor/i.test(String(error?.message || ""));
+const isMissingDoctorError = (error) => /selected doctor was not found/i.test(String(error?.message || ""));
+
+/** Display names of catalog items (for messages and very old bookings). */
+const loadCatalogItemNames = async (items, tenantId) => {
+    const names = new Map();
+    for (const item of items) {
+        const model = BOOKING_ITEM_MODEL_BY_TYPE[item.itemType];
+        const doc = model
+            ? await model.findOne({ _id: item.itemId, tenantId }).select("Name name packageName").lean().catch(() => null)
+            : null;
+        names.set(
+            buildBookingSelectionKey(item.itemType, item.itemId),
+            String(doc?.Name || doc?.name || doc?.packageName || item.itemName || "").trim()
+        );
+    }
+    return names;
+};
+
+/** Booked items of a booking. Very old bookings list them only in tableData. */
+const readBookedItems = async (booking, tenantId) => {
+    const stored = Array.isArray(booking.selectedItems) ? booking.selectedItems : [];
+    if (stored.length > 0) {
+        return stored
+            .map((item) => {
+                const plain = item?.toObject?.() || item;
+                const itemType = normalizeBookingSelectionType(plain.itemType);
+                return { ...plain, itemType, itemId: idText(plain.itemId), price: roundMoney(plain.price), legacy: false };
+            })
+            .filter((item) => buildBookingSelectionKey(item.itemType, item.itemId));
+    }
+
+    const byKey = new Map();
+    (booking.tableData || []).forEach((row) => {
+        (row.ids || []).forEach((entry) => {
+            const itemType = normalizeBookingSelectionType(entry?.collectionName);
+            const itemId = idText(entry?.id);
+            const key = buildBookingSelectionKey(itemType, itemId);
+            if (!key || byKey.has(key)) return;
+            byKey.set(key, {
+                itemType,
+                itemId,
+                itemName: "",
+                shortName: "",
+                sampleTypes: [String(row.typeOfSample || "").trim()].filter(Boolean),
+                price: 0,
+                rateSource: "catalog-default",
+                legacy: true,
+            });
+        });
+    });
+    const items = [...byKey.values()];
+    if (items.length) {
+        const names = await loadCatalogItemNames(items, tenantId);
+        items.forEach((item) => {
+            item.itemName = names.get(buildBookingSelectionKey(item.itemType, item.itemId)) || "Unknown item";
+        });
+    }
+    return items;
+};
+
+/** Prices `items` in the booking's price context; strict = every item must be priced. */
+const priceItemsForEdit = async ({ pricingReq, bookingUserId, doctorId, items, strict, tenantId }) => {
+    const priced = new Map();
+    if (!items.length) return priced;
+
+    const run = async (list) => {
+        const snapshot = await buildValidatedSelectionSnapshot({
+            req: pricingReq,
+            bookingUserId,
+            doctorId,
+            selectedItems: list,
+        });
+        (snapshot?.selectedItems || []).forEach((item) => {
+            priced.set(buildBookingSelectionKey(item.itemType, item.itemId), item);
+        });
+    };
+
+    try {
+        await run(items);
+        return priced;
+    } catch (error) {
+        if (!isUnavailableItemError(error)) throw error;
+    }
+
+    // find which items this price list does not carry
+    const unavailable = [];
+    for (const item of items) {
+        try {
+            await run([item]);
+        } catch (error) {
+            if (!isUnavailableItemError(error)) throw error;
+            unavailable.push(item);
+        }
+    }
+    if (strict && unavailable.length) {
+        const names = await loadCatalogItemNames(unavailable, tenantId);
+        throw new ApiError(
+            400,
+            `Not available in this booking's price list: ${[...names.values()].filter(Boolean).join(", ") || "selected item"}. Remove it and try again.`
+        );
+    }
+    return priced;
+};
+
+const currentIstMonth = () => new Date(Date.now() + 330 * 60 * 1000).toISOString().slice(0, 7);
+
+/** Moves the owner's monthly target by what the edit added (or took back). */
+const adjustTargetForEdit = async ({ booking, ownerId, ownerName, amount, actor }) => {
+    const value = roundMoney(amount);
+    if (!value) return;
+    const target = await Target.findOne({ tenantId: booking.tenantId, "history.bookingId": booking._id });
+    if (target) {
+        target.achieved = Math.max(0, roundMoney(Number(target.achieved || 0) + value));
+        target.history.push({ date: new Date(), amount: value, bookingId: booking._id, description: "Booking edited" });
+        target.status = Target.statusFor(target.amount, target.achieved);
+        target.lastUpdated = new Date();
+        await target.save();
+        return;
+    }
+    if (value > 0) {
+        await Target.recordSale({
+            tenantId: booking.tenantId,
+            franchiseeId: ownerId,
+            month: currentIstMonth(),
+            amount: value,
+            bookingId: booking._id,
+            fullName: ownerName,
+            assignedBy: actor._id,
+        });
+    }
+};
+
+/** Renames the booking ID in every record that refers to it. */
+const cascadeBookingIdRename = async ({ tenantId, fromId, toId }) => {
+    const [{ OfflineReport }, { QrReportLink }, { invoices }, { customization }] = await Promise.all([
+        import("../models/offlineReport.model.js").catch(() => ({})),
+        import("../models/qrReportLink.model.js").catch(() => ({})),
+        import("../models/invoicepdf.model.js").catch(() => ({})),
+        import("../models/printsetting.model.js").catch(() => ({})),
+    ]);
+    const filter = { tenantId, bookingId: fromId };
+    const update = { $set: { bookingId: toId } };
+
+    const results = await Promise.allSettled([
+        acceptedBarcode.updateMany(filter, update),
+        reports.updateMany(filter, update),
+        OfflineReport?.updateMany?.(filter, update),
+        QrReportLink?.updateMany?.(filter, update),
+        invoices?.updateMany?.(filter, update),
+        customization?.updateMany?.(filter, update),
+    ]);
+    results
+        .filter((result) => result.status === "rejected")
+        .forEach((result) => console.error(`Booking ID rename ${fromId} -> ${toId}: a linked record was not renamed`, result.reason));
+};
+
+const sameValue = (a, b) => {
+    const norm = (value) => {
+        if (value === null || value === undefined) return "";
+        if (value instanceof Date) return value.toISOString().slice(0, 10);
+        return String(value).trim();
+    };
+    return norm(a) === norm(b);
+};
+
+const editBookingConflict = (res) => res.status(409).json({
+    message: "This booking was changed by someone else after you opened it. Reload to see the latest version, then make your change again.",
+    code: "BOOKING_VERSION_CONFLICT",
+});
+
 const editbookingbookedtests = async (req, res) => {
     try {
-        const {
-            barcodeId, date, time, courierName, courierId, patientName,
-            year, gender, patientPhone, doctorName, labName, franchisee,
-            clinicalHistory, subFranchisee, savedDoctor,
-            savedLab, subFranchiseeId, savedDoctorId, savedLabId, total, tableData, testIds,
-            selectedItems, createdbyuser, discountamount, discountunit, userId: incomingBookingUserId, savedDoctorEmail,
-            replaceExistingSelection
-        } = req.body;
+        const body = req.body || {};
+        const dryRun = parseBooleanFlag(body.dryRun);
 
-        const userId = getEffectiveBookingUserId(req);
-        const canManageAcrossTenant = canManageBookingsAcrossTenant(req);
-        const tenantId = req.user.tenantId;
-        let issinglelayeradmin = false;
-        issinglelayeradmin = tenantId.modelType === "1layer" && req.user.role === "admin";
-        const shouldReplaceSelection = parseBooleanFlag(replaceExistingSelection);
-
-        const parsedSubFranchiseeId = normalizeOptionalObjectIdInput(subFranchiseeId, "subFranchiseeId");
-        const parsedSavedDoctorId = normalizeOptionalObjectIdInput(savedDoctorId, "savedDoctorId");
-        const parsedSavedLabId = normalizeOptionalObjectIdInput(savedLabId, "savedLabId");
-        let tableData2 = tableData;
-        if (typeof tableData === "string") {
-            tableData2 = JSON.parse(tableData);
+        // ---------------------------------------------------- input (no DB)
+        const patientName = typeof body.patientName === "string" ? body.patientName.trim() : "";
+        if (!patientName) {
+            return res.status(400).json({ message: "Patient Name is required" });
         }
 
-        if (!Array.isArray(tableData2)) {
-            console.error("Error: tableData is not an array", tableData);
+        let rawRows;
+        try {
+            rawRows = parseJsonInput(body.tableData, null);
+        } catch {
             return res.status(400).json({ message: "Invalid booking sample data format" });
         }
-
-        // Ensure all barcodeIds are present (non-empty)
-        for (const element of tableData2) {
-            const barcodeValue = element.confirmBarcodeId || element.barcodeId;
-            if (!barcodeValue || barcodeValue.trim() === "") {
+        if (!Array.isArray(rawRows)) {
+            return res.status(400).json({ message: "Invalid booking sample data format" });
+        }
+        for (const element of rawRows) {
+            const code = String(element?.confirmBarcodeId || element?.barcodeId || "").trim();
+            if (!code) {
                 return res.status(400).json({
-                    message: `Barcode ID is missing for sample type "${element.typeOfSample || 'Unknown'}"`
+                    message: `Barcode ID is missing for sample type "${element?.typeOfSample || "Unknown"}"`,
                 });
             }
         }
 
-
-        if (!String(patientName || "").trim()) {
-            return res.status(400).json({ message: "Patient Name is required" });
+        // ---------------------------------------------------- the booking
+        const booking = await findBookingForEdit(req, {
+            id: body.id,
+            bookingId: body.originalBookingId || body.barcodeId || body.bookingId,
+        });
+        if (!booking) {
+            return res.status(404).json({ message: "Booking not found" });
+        }
+        if (isCancelledStatus(booking.status)) {
+            return res.status(400).json({ message: "This booking is cancelled. Restore it before editing." });
         }
 
-        // Get existing booking
-        const lookupBookingId = barcodeId || req.body.originalBookingId || req.body.bookingId;
-        let existingBooking = null;
-        if (lookupBookingId) {
-            existingBooking = await newBooking.findOne(
-                buildBookingAccessQuery(req, lookupBookingId)
-            );
-        }
-        if (!existingBooking && req.body.id) {
-            existingBooking = await newBooking.findById(req.body.id);
-        }
-
-        if (!existingBooking) {
-            return res.status(404).json({ message: 'Booking not found' });
-        }
-
-        if (isCancelledStatus(existingBooking.status)) {
-            return res.status(404).json({ message: 'Booking has been Cancelled' });
+        const expectedVersion = String(body.expectedVersion || "").trim();
+        if (expectedVersion && booking.updatedAt) {
+            const expectedTime = new Date(expectedVersion).getTime();
+            if (!Number.isFinite(expectedTime) || expectedTime !== new Date(booking.updatedAt).getTime()) {
+                return editBookingConflict(res);
+            }
         }
 
         // The edited booking must keep an age: the one sent, else the saved one.
-        const editAgeError = getPatientAgeError(year !== undefined ? year : existingBooking.year);
+        const editAgeError = getPatientAgeError(body.year !== undefined ? body.year : booking.year);
         if (editAgeError) {
             return res.status(400).json({ message: editAgeError });
         }
 
-        const previousBarcodeIds = (existingBooking.tableData || [])
-            .map(entry => entry?.barcodeId || entry?.confirmBarcodeId)
-            .filter(Boolean);
+        const plain = toPlainBooking(booking);
+        const tenantId = req.user.tenantId?._id || req.user.tenantId;
+        const ctx = await resolveEditContext(req, plain);
+        const perms = ctx.permissions;
+        const refuse = (message) => res.status(403).json({ message, code: "EDIT_NOT_ALLOWED" });
 
-        // Validate barcodes uniqueness & pre-printed pool rules (excluding current booking & cancelled bookings)
-        const excludedBookingIdsForValidation = [
-            ...new Set([
-                existingBooking.bookingId,
-                req.body.newBookingId,
-                req.body.bookingId
-            ].map(id => String(id || '').trim()).filter(Boolean))
-        ];
+        // ---------------------------------------------------- tests: kept / added / removed
+        const parsedSelectedItems = parseJsonInput(body.selectedItems, []);
+        const parsedTestIds = parseJsonInput(body.testIds, []);
+        const requested = normalizeRequestedSelectionItems(
+            Array.isArray(parsedSelectedItems) ? parsedSelectedItems : [],
+            Array.isArray(parsedTestIds) ? parsedTestIds : []
+        );
+        const bookedItems = await readBookedItems(plain, tenantId);
+        const bookedByKey = new Map(bookedItems.map((item) => [buildBookingSelectionKey(item.itemType, item.itemId), item]));
 
-        const editBarcodeValidation = await validateBarcodesForBooking({
-            tenantId: tenantId._id,
-            rows: tableData2,
-            currentUser: req.user,
-            excludeBookingDocId: existingBooking._id,
-            excludeBookingIds: excludedBookingIdsForValidation,
-        });
-
-        if (!editBarcodeValidation.valid) {
-            return res
-                .status(editBarcodeValidation.statusCode || 400)
-                .json({ message: editBarcodeValidation.message });
+        const requestedByKey = new Map();
+        for (const item of requested) {
+            let itemType = item.itemType;
+            if (!itemType) {
+                // ids without a type (old clients): only booked items can be recognised
+                itemType = bookedItems.find((booked) => String(booked.itemId) === String(item.itemId))?.itemType || null;
+            }
+            const key = buildBookingSelectionKey(itemType, item.itemId);
+            if (!key) {
+                return res.status(400).json({ message: "A selected item has no type (test, panel or package). Reload the page and try again." });
+            }
+            requestedByKey.set(key, { ...item, itemType });
+        }
+        if (requestedByKey.size === 0) {
+            return res.status(400).json({ message: "At least one test, panel or package must remain selected" });
         }
 
-        const effectiveSubFranchiseeId = parsedSubFranchiseeId ?? existingBooking.subFranchiseeId ?? null;
-        const effectiveSavedDoctorId = parsedSavedDoctorId ?? existingBooking.savedDoctorId ?? null;
-        const effectiveSavedLabId = parsedSavedLabId ?? existingBooking.savedLabId ?? null;
+        const keptKeys = [...requestedByKey.keys()].filter((key) => bookedByKey.has(key));
+        const addedKeys = [...requestedByKey.keys()].filter((key) => !bookedByKey.has(key));
+        const removedKeys = [...bookedByKey.keys()].filter((key) => !requestedByKey.has(key));
+        const selectionChanged = addedKeys.length > 0 || removedKeys.length > 0;
 
-        // Handle file upload
+        if (selectionChanged && !perms.canEditTests) {
+            return refuse("The lab booked these tests for you, so only the lab can change them.");
+        }
+        if (removedKeys.length > 0 && !perms.canRemoveBookedTests) {
+            const names = removedKeys.map((key) => bookedByKey.get(key)?.itemName).filter(Boolean).join(", ");
+            return refuse(`The report is already being processed, so booked tests can no longer be removed${names ? ` (${names})` : ""}.`);
+        }
+        const repriceExisting = parseBooleanFlag(body.repriceExisting) && perms.canReprice;
+
+        // ---------------------------------------------------- doctor + pricing context
+        const existingDoctorId = idText(plain.savedDoctorId);
+        const requestedDoctorId = normalizeOptionalObjectIdInput(body.savedDoctorId, "savedDoctorId");
+        const doctorChanged = Boolean(perms.canChangeDoctor && requestedDoctorId && requestedDoctorId !== existingDoctorId);
+        const pricingReq = buildPricingRequest(req, ctx);
+        const pricingUserId = pricingBookingUserId(req, ctx, plain);
+        let pricingDoctorId = doctorChanged ? requestedDoctorId : (existingDoctorId || null);
+        let doctorResolution;
+        try {
+            doctorResolution = await resolveBookingDoctor({ req: pricingReq, doctorId: pricingDoctorId });
+        } catch (error) {
+            if (!isMissingDoctorError(error)) throw error;
+            if (doctorChanged) {
+                return res.status(400).json({ message: "The selected doctor was not found. Refresh the doctor list and try again." });
+            }
+            // the booked doctor was deleted since: new tests use the default rates
+            pricingDoctorId = null;
+            doctorResolution = await resolveBookingDoctor({ req: pricingReq, doctorId: null });
+        }
+
+        const addedPriced = await priceItemsForEdit({
+            pricingReq,
+            bookingUserId: pricingUserId,
+            doctorId: pricingDoctorId,
+            items: addedKeys.map((key) => requestedByKey.get(key)),
+            strict: true,
+            tenantId,
+        });
+        const keptPriced = await priceItemsForEdit({
+            pricingReq,
+            bookingUserId: pricingUserId,
+            doctorId: pricingDoctorId,
+            items: keptKeys
+                .filter((key) => repriceExisting || bookedByKey.get(key).legacy)
+                .map((key) => requestedByKey.get(key)),
+            strict: false,
+            tenantId,
+        });
+
+        const nextSelectedItems = [];
+        for (const [key, requestedItem] of requestedByKey) {
+            const booked = bookedByKey.get(key);
+            if (booked) {
+                const repriced = keptPriced.get(key);
+                const { legacy, ...bookedFields } = booked;
+                nextSelectedItems.push({
+                    ...bookedFields,
+                    ...(repriced
+                        ? {
+                            itemName: repriced.itemName || bookedFields.itemName,
+                            shortName: repriced.shortName || bookedFields.shortName || "",
+                            sampleTypes: repriced.sampleTypes?.length ? repriced.sampleTypes : bookedFields.sampleTypes,
+                            price: roundMoney(repriced.price),
+                            basePrice: roundMoney(repriced.basePrice),
+                            mrpPrice: roundMoney(repriced.mrpPrice),
+                            rateSource: repriced.rateSource || bookedFields.rateSource,
+                        }
+                        : {}),
+                    itemId: new mongoose.Types.ObjectId(String(bookedFields.itemId)),
+                    itemName: (repriced?.itemName || bookedFields.itemName || "Unknown item"),
+                });
+                continue;
+            }
+            const priced = addedPriced.get(key);
+            if (!priced) {
+                return res.status(400).json({ message: "A selected item could not be priced. Remove it and try again." });
+            }
+            nextSelectedItems.push({
+                ...priced,
+                price: roundMoney(priced.price),
+                selectedViaGroupId: priced.selectedViaGroupId || (mongoose.Types.ObjectId.isValid(String(requestedItem.selectedViaGroupId || ""))
+                    ? new mongoose.Types.ObjectId(String(requestedItem.selectedViaGroupId))
+                    : null),
+                selectedViaGroupName: priced.selectedViaGroupName || requestedItem.selectedViaGroupName || "",
+            });
+        }
+
+        const previousTotal = roundMoney(plain.total);
+        const newTotal = roundMoney(nextSelectedItems.reduce((sum, item) => sum + roundMoney(item.price), 0));
+
+        // ---------------------------------------------------- discount
+        const previousDiscount = roundMoney(Math.min(Math.max(Number(plain.discountamount) || 0, 0), previousTotal));
+        let discountAmount;
+        if (perms.canEditDiscount && body.discountamount !== undefined) {
+            discountAmount = readMoneyInput(body.discountamount, "Discount");
+            if (discountAmount > newTotal) {
+                return res.status(400).json({
+                    message: `Discount (₹${discountAmount}) cannot be more than the bill total (₹${newTotal}).`,
+                });
+            }
+        } else {
+            discountAmount = Math.min(roundMoney(plain.discountamount), newTotal);
+        }
+        const discountUnit = newTotal > 0 ? roundMoney((discountAmount / newTotal) * 100) : 0;
+        const previousNet = roundMoney(Math.max(previousTotal - previousDiscount, 0));
+        const newNet = roundMoney(Math.max(newTotal - discountAmount, 0));
+
+        // ---------------------------------------------------- booking ID
+        const requestedBookingId = String(body.newBookingId ?? body.bookingId ?? "").trim() || plain.bookingId;
+        const bookingIdChanged = requestedBookingId !== plain.bookingId;
+        if (bookingIdChanged) {
+            if (!perms.canChangeBookingId) {
+                return refuse("Only the lab can change a booking ID.");
+            }
+            if (!BOOKING_ID_PATTERN.test(requestedBookingId)) {
+                return res.status(400).json({ message: "Booking ID can have letters, numbers and - _ . / only (up to 50 characters)." });
+            }
+            const taken = await newBooking.exists({ bookingId: requestedBookingId, _id: { $ne: plain._id } });
+            if (taken) {
+                return res.status(400).json({ message: `Booking ID "${requestedBookingId}" is already in use.` });
+            }
+        }
+        const finalBookingId = bookingIdChanged ? requestedBookingId : plain.bookingId;
+
+        // ---------------------------------------------------- samples & barcodes
+        const rows = normalizeBookingTableRows(rawRows);
+        if (rows.length === 0) {
+            return res.status(400).json({ message: "At least one sample is required" });
+        }
+        const rowKeys = new Set();
+        for (const row of rows) {
+            if (!row.ids.length) {
+                return res.status(400).json({ message: `Sample "${row.typeOfSample}" has no tests. Reload the page and try again.` });
+            }
+            row.ids.forEach((entry) => {
+                rowKeys.add(buildBookingSelectionKey(normalizeBookingSelectionType(entry.collectionName), entry.id));
+            });
+        }
+        const selectionKeys = new Set(nextSelectedItems.map((item) => buildBookingSelectionKey(item.itemType, item.itemId)));
+        const tableMismatch = [...selectionKeys].some((key) => !rowKeys.has(key))
+            || [...rowKeys].some((key) => !selectionKeys.has(key));
+        if (tableMismatch) {
+            return res.status(400).json({ message: "The sample table does not match the selected tests. Reload the page and try again." });
+        }
+
+        const previousBarcodeBySample = new Map();
+        (plain.tableData || []).forEach((row) => {
+            const code = String(row?.barcodeId || row?.confirmBarcodeId || "").trim();
+            if (code) previousBarcodeBySample.set(normalizeSampleKey(row.typeOfSample), code);
+        });
+        if (!perms.canEditBarcodes) {
+            const changedTubes = rows.filter((row) => {
+                const previous = previousBarcodeBySample.get(normalizeSampleKey(row.typeOfSample));
+                return previous && previous !== row.barcodeId;
+            });
+            if (changedTubes.length) {
+                return refuse(`The lab has accepted these samples: only the lab can change their barcodes (${changedTubes.map((row) => row.typeOfSample).join(", ")}).`);
+            }
+        }
+
+        const barcodeValidation = await validateBarcodesForBooking({
+            tenantId,
+            rows,
+            currentUser: req.user,
+            excludeBookingDocId: plain._id,
+            excludeBookingIds: [...new Set([plain.bookingId, finalBookingId].filter(Boolean))],
+        });
+        if (!barcodeValidation.valid) {
+            return res.status(barcodeValidation.statusCode || 400).json({
+                message: barcodeValidation.message,
+                barcode: barcodeValidation.barcode,
+            });
+        }
+
+        // ---------------------------------------------------- wallet (franchise bookings)
+        let walletPlan = null;
+        if (ctx.walletBooking && selectionChanged) {
+            const owner = ctx.owner;
+            if (!owner) {
+                return res.status(404).json({ message: "The account that made this booking was not found." });
+            }
+            const entries = await Ledger.find({ caseId: plain._id }).lean();
+            const ledgerSummary = summarizeItemLedger({ entries, bookerId: owner._id, items: bookedItems });
+            const refunds = removedKeys.map((key) => {
+                const item = bookedByKey.get(key);
+                const row = ledgerSummary.get(key);
+                return {
+                    key,
+                    item,
+                    amount: Math.max(roundMoney(row?.charged), 0),
+                    commissions: [...(row?.commissions?.values() || [])].filter((entry) => entry.amount > 0),
+                };
+            });
+            const addedItems = nextSelectedItems.filter((item) => addedKeys.includes(buildBookingSelectionKey(item.itemType, item.itemId)));
+            const charge = addedItems.length
+                ? await planNetworkCharge({ tenantId, bookingUser: owner, items: addedItems })
+                : { total: 0, commissionRows: [], testDetails: [], labCommissionLines: [] };
+            const refundTotal = roundMoney(refunds.reduce((sum, entry) => sum + entry.amount, 0));
+            const net = roundMoney(charge.total - refundTotal);
+            const balance = roundMoney(owner.bookingWallet);
+            const allowedNegative = owner.overdraftAllowed ? roundMoney(owner.overdraftLimit) : 0;
+            walletPlan = {
+                owner,
+                refunds,
+                refundTotal,
+                charge,
+                net,
+                balance,
+                balanceAfter: roundMoney(balance - net),
+                allowedNegative,
+                insufficient: net > 0 && roundMoney(balance - net) < -allowedNegative,
+                commissionReversed: roundMoney(refunds.reduce((sum, entry) => sum + entry.commissions.reduce((s, c) => s + c.amount, 0), 0)),
+                commissionPaid: roundMoney(charge.commissionRows.reduce((sum, row) => sum + row.amount, 0)),
+            };
+        }
+
+        // ---------------------------------------------------- ledger record (lab bookings)
+        // A lab booking moves no wallet, but its ledger record must always equal
+        // the booking total: an edit appends the difference (never rewrites history).
+        const labRecordPlan = ctx.walletBooking
+            ? null
+            : planLabRecordAdjustment({ entries: await bookingOwnEntries(plain._id), newTotal });
+
+        // ---------------------------------------------------- patient payment
+        const existingPayments = (Array.isArray(plain.payments) ? plain.payments : []).map((p) => p?.toObject?.() || p);
+        const paidSoFar = roundMoney(existingPayments.reduce((sum, p) => sum + roundMoney(p?.amount), 0));
+        const dueAfterEdit = roundMoney(Math.max(newNet - paidSoFar, 0));
+        const excessAfterEdit = roundMoney(Math.max(paidSoFar - newNet, 0));
+        const collectAmount = readMoneyInput(body.collectAmount, "Amount received");
+        const refundAmount = readMoneyInput(body.refundAmount, "Refund amount");
+        if (collectAmount > dueAfterEdit) {
+            return res.status(400).json({ message: `Amount received (₹${collectAmount}) is more than the balance due (₹${dueAfterEdit}).` });
+        }
+        if (refundAmount > excessAfterEdit) {
+            return res.status(400).json({ message: `Refund (₹${refundAmount}) is more than the extra amount paid (₹${excessAfterEdit}).` });
+        }
+        const newPaymentEntries = [];
+        if (collectAmount > 0) {
+            newPaymentEntries.push(buildPaymentEntry({ amount: collectAmount, mode: body.collectMode, note: body.collectNote, user: req.user }));
+        }
+        if (refundAmount > 0) {
+            const refundEntry = buildPaymentEntry({
+                amount: refundAmount,
+                mode: body.refundMode || body.collectMode,
+                note: String(body.refundNote || "").trim() || "Refund to patient (booking edited)",
+                user: req.user,
+            });
+            refundEntry.amount = -refundEntry.amount;
+            newPaymentEntries.push(refundEntry);
+        }
+        const trackPayment = Boolean(plain.paymentTracked) || newPaymentEntries.length > 0;
+        const nextPayments = [...existingPayments, ...newPaymentEntries];
+        const paymentAfter = computePaymentFields({ total: newTotal, discountamount: discountAmount, payments: nextPayments });
+        const excessAfterPayment = roundMoney(Math.max(paymentAfter.amountPaid - newNet, 0));
+
+        // ---------------------------------------------------- status
+        const testsChanged = selectionChanged || collectBookingTestNameKey(plain.tableData) !== collectBookingTestNameKey(rows);
+        // Results already saved + tests changed: the report is no longer complete.
+        // Anything else keeps its status (an edit never skips lab acceptance).
+        let nextStatus = plain.status;
+        if (ctx.reportExists && testsChanged && !isManualFlagStatus(plain.status)) {
+            nextStatus = BOOKING_STATUS.partial;
+        }
+
+        // ---------------------------------------------------- the other fields
+        const doctor = doctorResolution?.doctor || null;
+        const savedDoctorNext = doctorChanged
+            ? (String(body.savedDoctor || "").trim() || getDoctorDisplayName(doctor))
+            : (plain.savedDoctor || "");
+        const savedDoctorIdNext = doctorChanged ? (doctor?._id || requestedDoctorId) : (plain.savedDoctorId || null);
+        const savedDoctorEmailNext = doctorChanged
+            ? normalizeOptionalEmail(body.savedDoctorEmail || doctor?.email)
+            : normalizeOptionalEmail(plain.savedDoctorEmail);
+        // Fields the page did not send keep their saved value exactly.
+        const doctorTextNext = body.doctorName === undefined && !doctorChanged
+            ? (plain.doctorName ?? "")
+            : (String(body.doctorName ?? "").trim() || (doctorChanged ? savedDoctorNext : (plain.doctorName || plain.savedDoctor || "")));
+
+        const yearNext = body.year !== undefined ? normalizeAgeText(body.year) : (plain.year ?? "");
+        const genderNext = PATIENT_GENDERS.includes(String(body.gender || "").trim()) ? String(body.gender).trim() : plain.gender;
+        const phoneNext = body.patientPhone !== undefined ? String(body.patientPhone || "").trim().slice(0, 20) : (plain.patientPhone || "");
+        const textOr = (value, fallback, max = 2000) => (value !== undefined ? String(value ?? "").trim().slice(0, max) : (fallback || ""));
+
+        const savedLabIdNext = body.savedLabId !== undefined
+            ? normalizeOptionalObjectIdInput(body.savedLabId, "savedLabId")
+            : (plain.savedLabId || null);
+        const savedLabNext = body.savedLab !== undefined ? String(body.savedLab || "").trim() : (plain.savedLab || "");
+        const fallbackLabName = resolveBookingLabName(
+            {
+                labName: body.labName,
+                savedLab: savedLabNext,
+                subFranchisee: plain.subFranchisee,
+                franchisee: plain.franchisee,
+                createdbyuser: plain.createdbyuser,
+            },
+            { booking: plain, tenant: req.user.tenantId }
+        );
+        const labNameNext = body.labName === undefined && body.savedLab === undefined
+            ? (plain.labName ?? "")
+            : (cleanHeaderText(body.labName) || cleanHeaderText(plain.labName) || fallbackLabName);
+
+        let dateNext = plain.date;
+        // the same calendar day sent back must not move the stored timestamp
+        const storedDay = plain.date && !Number.isNaN(new Date(plain.date).getTime())
+            ? new Date(plain.date).toISOString().slice(0, 10)
+            : "";
+        if (body.date && String(body.date).trim().slice(0, 10) !== storedDay) {
+            const parsedDate = new Date(body.date);
+            if (Number.isNaN(parsedDate.getTime())) {
+                return res.status(400).json({ message: "Booking date is not a valid date." });
+            }
+            dateNext = parsedDate;
+        }
+        const timeNext = String(body.time || "").trim() || plain.time || "";
+
+        const tableNext = rows.map((row) => ({
+            typeOfSample: row.typeOfSample,
+            barcodeId: row.barcodeId,
+            testName: row.testName,
+            ids: row.ids,
+        }));
+
+        // ---------------------------------------------------- audit trail
+        const actorName = String(req.user.fullName || req.user.username || "").trim();
+        const editedAt = new Date();
+        const history = [];
+        const track = (fieldName, oldValue, newValue) => {
+            if (sameValue(oldValue, newValue)) return;
+            history.push({ fieldName, oldValue: oldValue ?? "", newValue: newValue ?? "", editedById: req.user._id, editedByName: actorName, editedAt });
+        };
+        track("bookingId", plain.bookingId, finalBookingId);
+        track("patientName", plain.patientName, patientName);
+        track("year", plain.year, yearNext);
+        track("gender", plain.gender, genderNext);
+        track("patientPhone", plain.patientPhone, phoneNext);
+        track("date", plain.date, dateNext);
+        track("time", plain.time, timeNext);
+        track("doctorName", plain.doctorName, doctorTextNext);
+        track("savedDoctor", plain.savedDoctor, savedDoctorNext);
+        track("labName", plain.labName, labNameNext);
+        track("clinicalHistory", plain.clinicalHistory, textOr(body.clinicalHistory, plain.clinicalHistory));
+        if (selectionChanged || repriceExisting) {
+            history.push({
+                fieldName: "tests",
+                oldValue: bookedItems.map((item) => `${item.itemName} (₹${roundMoney(item.price)})`),
+                newValue: nextSelectedItems.map((item) => `${item.itemName} (₹${roundMoney(item.price)})`),
+                editedById: req.user._id,
+                editedByName: actorName,
+                editedAt,
+            });
+        }
+        track("total", previousTotal, newTotal);
+        track("discountamount", previousDiscount, discountAmount);
+        // compared by sample key (case-insensitive), shown with the sample's own name
+        const barcodeEntries = (list) => list
+            .map((row) => ({
+                key: normalizeSampleKey(row?.typeOfSample),
+                label: String(row?.typeOfSample || "").trim() || "Sample",
+                code: String(row?.barcodeId || row?.confirmBarcodeId || "").trim(),
+            }))
+            .filter((entry) => entry.code)
+            .sort((a, b) => a.key.localeCompare(b.key));
+        const previousBarcodeEntries = barcodeEntries(plain.tableData || []);
+        const nextBarcodeEntries = barcodeEntries(rows);
+        const barcodeSignature = (entries) => entries.map((entry) => `${entry.key}:${entry.code}`).join(",");
+        if (barcodeSignature(previousBarcodeEntries) !== barcodeSignature(nextBarcodeEntries)) {
+            const barcodeText = (entries) => entries.map((entry) => `${entry.label}: ${entry.code}`).join(", ");
+            track("barcodes", barcodeText(previousBarcodeEntries), barcodeText(nextBarcodeEntries));
+        }
+        newPaymentEntries.forEach((entry) => {
+            history.push({
+                fieldName: entry.amount > 0 ? "paymentReceived" : "paymentRefunded",
+                oldValue: "",
+                newValue: `₹${Math.abs(entry.amount)} ${entry.mode}${entry.note ? ` (${entry.note})` : ""}`,
+                editedById: req.user._id,
+                editedByName: actorName,
+                editedAt,
+            });
+        });
+
+        // ---------------------------------------------------- preview
+        const warnings = [];
+        if (walletPlan) {
+            walletPlan.refunds
+                .filter((entry) => entry.amount <= 0)
+                .forEach((entry) => warnings.push(`No wallet charge was found for ${entry.item.itemName}, so removing it refunds nothing.`));
+        }
+        if (ctx.reportExists && testsChanged) {
+            warnings.push("Results are saved for this booking: it will show as Partially Completed until the report is saved again.");
+        }
+        if (excessAfterPayment > 0) {
+            warnings.push(`The patient has paid ₹${excessAfterPayment} more than the new bill. Record the refund when you return it.`);
+        }
+        if (!perms.canEditDiscount && roundMoney(plain.discountamount) > newTotal) {
+            warnings.push(`The discount was reduced to ₹${discountAmount} because the bill is now ₹${newTotal}.`);
+        }
+
+        const itemView = (item, extra = {}) => ({
+            key: buildBookingSelectionKey(item.itemType, item.itemId),
+            name: item.itemName,
+            type: item.itemType,
+            price: roundMoney(item.price),
+            ...extra,
+        });
+        const walletVisible = ctx.isLabSide || ctx.actorIsOwner;
+        const preview = {
+            bookingId: plain.bookingId,
+            newBookingId: finalBookingId,
+            items: {
+                kept: nextSelectedItems
+                    .filter((item) => bookedByKey.has(buildBookingSelectionKey(item.itemType, item.itemId)))
+                    .map((item) => itemView(item, {
+                        previousPrice: roundMoney(bookedByKey.get(buildBookingSelectionKey(item.itemType, item.itemId))?.price),
+                    })),
+                added: nextSelectedItems
+                    .filter((item) => addedKeys.includes(buildBookingSelectionKey(item.itemType, item.itemId)))
+                    .map((item) => itemView(item)),
+                removed: removedKeys.map((key) => itemView(bookedByKey.get(key), {
+                    refund: walletPlan ? (walletPlan.refunds.find((entry) => entry.key === key)?.amount || 0) : null,
+                })),
+            },
+            totals: {
+                previousTotal,
+                newTotal,
+                previousDiscount,
+                discount: discountAmount,
+                previousNet,
+                newNet,
+            },
+            payment: {
+                tracked: trackPayment,
+                paidSoFar,
+                dueAfterEdit,
+                excessAfterEdit,
+                collect: collectAmount,
+                refund: refundAmount,
+                dueAfterPayment: paymentAfter.dueAmount,
+                excessAfterPayment,
+            },
+            wallet: walletPlan
+                ? {
+                    ownerName: ctx.ownerName,
+                    isSelf: ctx.actorIsOwner,
+                    debit: walletPlan.charge.total,
+                    refund: walletPlan.refundTotal,
+                    net: walletPlan.net,
+                    balance: walletVisible ? walletPlan.balance : null,
+                    balanceAfter: walletVisible ? walletPlan.balanceAfter : null,
+                    allowedNegative: walletVisible ? walletPlan.allowedNegative : null,
+                    insufficient: walletPlan.insufficient,
+                    commissionReversed: walletPlan.commissionReversed,
+                    commissionPaid: walletPlan.commissionPaid,
+                }
+                : null,
+            // the lab's ledger record of the booking (lab bookings, lab side only)
+            ledger: labRecordPlan && ctx.isLabSide
+                ? { from: labRecordPlan.recorded, to: labRecordPlan.target, adjustment: labRecordPlan.delta }
+                : null,
+            status: { from: plain.status, to: nextStatus },
+            changes: history.map((entry) => ({ field: entry.fieldName, from: entry.oldValue, to: entry.newValue })),
+            warnings,
+        };
+
+        if (walletPlan?.insufficient) {
+            const who = ctx.actorIsOwner ? "Your booking wallet" : `${ctx.ownerName}'s booking wallet`;
+            return res.status(402).json({
+                message: `${who} has ₹${walletPlan.balance}${walletPlan.allowedNegative ? ` (overdraft up to ₹${walletPlan.allowedNegative})` : ""}, but these changes need ₹${walletPlan.net}. Recharge the wallet first.`,
+                code: "WALLET_INSUFFICIENT",
+                preview,
+            });
+        }
+
+        if (dryRun) {
+            return res.status(200).json(new ApiResponse(200, { preview, version: plain.updatedAt || null }, "Preview ready"));
+        }
+
+        // Accepted samples are re-synced only when the lab has accepted them:
+        // an On Hold franchise booking must not look accepted after an edit.
+        // (Built before any write: it refuses a barcode accepted on another booking.)
+        const acceptedRows = ctx.hasAcceptedBarcodes
+            ? await buildAcceptedBarcodeRowsForSync({
+                tenantId,
+                bookingId: finalBookingId,
+                originalBookingId: plain.bookingId,
+                existingBookingId: plain._id,
+                tableData: tableNext,
+            })
+            : null;
+
         let fileLink = null;
         if (req.files?.file?.length > 0) {
-            const uploadableFilepath = req.files.file[0].path;
-            fileLink = await storeLocalFile(uploadableFilepath, {
+            fileLink = await storeLocalFile(req.files.file[0].path, {
                 category: "documents",
                 fileName: req.files.file[0].originalname,
             });
         }
 
-        // Parse data
-        let parsedTableData, parsedSelectedTestIds, parsedSelectedItems;
-        try {
-            parsedTableData = JSON.parse(tableData);
-            parsedSelectedTestIds = JSON.parse(testIds);
-            parsedSelectedItems = typeof selectedItems === "string" ? JSON.parse(selectedItems) : selectedItems;
-        } catch (error) {
-            throw new ApiError(400, "Invalid JSON format for booking data");
+        const updateSet = {
+            bookingId: finalBookingId,
+            courierName: textOr(body.courierName, plain.courierName, 200),
+            courierId: textOr(body.courierId, plain.courierId, 200),
+            patientName,
+            year: yearNext,
+            gender: genderNext,
+            patientPhone: phoneNext,
+            date: dateNext,
+            time: timeNext,
+            doctorName: doctorTextNext,
+            savedDoctor: savedDoctorNext,
+            savedDoctorId: savedDoctorIdNext,
+            savedDoctorEmail: savedDoctorEmailNext,
+            savedDoctorMeta: doctorChanged
+                ? buildDoctorSnapshot(doctor, { savedDoctor: savedDoctorNext, doctorName: doctorTextNext, savedDoctorEmail: savedDoctorEmailNext })
+                : (plain.savedDoctorMeta || buildDoctorSnapshot(null, { savedDoctor: savedDoctorNext, doctorName: doctorTextNext, savedDoctorEmail: savedDoctorEmailNext })),
+            labName: labNameNext,
+            savedLab: savedLabNext,
+            savedLabId: savedLabIdNext,
+            clinicalHistory: textOr(body.clinicalHistory, plain.clinicalHistory),
+            tableData: tableNext,
+            selectedItems: nextSelectedItems,
+            total: newTotal,
+            discountamount: discountAmount,
+            discountunit: discountUnit,
+            status: nextStatus,
+        };
+        if (fileLink?.url) updateSet.file = fileLink.url;
+        if (walletPlan) {
+            const removedSet = new Set(removedKeys);
+            const keptLines = (plain.labCommission?.items || [])
+                .filter((line) => !removedSet.has(buildBookingSelectionKey(line.itemType, line.itemId)));
+            updateSet.labCommission = buildLabCommission(walletPlan.charge.labCommissionLines, { items: keptLines });
+        }
+        if (trackPayment) {
+            Object.assign(updateSet, {
+                paymentTracked: true,
+                payments: nextPayments,
+                paymentMode: plain.paymentMode || newPaymentEntries[0]?.mode || "Cash",
+                ...paymentAfter,
+            });
         }
 
-        parsedTableData = normalizeBookingTableRows(parsedTableData);
-        parsedSelectedTestIds = Array.isArray(parsedSelectedTestIds) ? parsedSelectedTestIds : [];
-        parsedSelectedItems = Array.isArray(parsedSelectedItems) ? parsedSelectedItems : [];
+        // The write claims the version that was read: a parallel edit makes it miss.
+        const claimFilter = {
+            _id: plain._id,
+            tenantId,
+            status: { $nin: [...CANCELLED_STATUS_VALUES, "Cancelled", "Canceled"] },
+            updatedAt: plain.updatedAt ? plain.updatedAt : { $exists: false },
+        };
+        const update = { $set: updateSet };
+        if (history.length) update.$push = { editHistory: { $each: history } };
 
-        const effectiveSelectionUserId = canManageAcrossTenant
-            ? (incomingBookingUserId || existingBooking.createdBy || userId)
-            : userId;
+        const sampleBarcodeIds = tableNext.map((row) => row.barcodeId);
+        const transactionId = `${EDIT_TXN_PREFIX}${Date.now()}${Math.floor(Math.random() * 1000)}`;
 
-        const selectionSnapshot = await buildEditSelectionSnapshot({
-            req,
-            bookingUserId: effectiveSelectionUserId,
-            doctorId: effectiveSavedDoctorId,
-            selectedItems: parsedSelectedItems,
-            fallbackIds: parsedSelectedTestIds,
-            existingBooking
-        });
+        const committed = await runMoneyWork(async (tx) => {
+            if (walletPlan) {
+                const { owner } = walletPlan;
+                const ledgerBase = {
+                    patientName,
+                    sampleBarcodeId: sampleBarcodeIds,
+                    caseId: plain._id,
+                    discountamount: 0,
+                    discountunit: 0,
+                };
 
-        if (
-            !selectionSnapshot
-            || Array.isArray(selectionSnapshot)
-            || !Array.isArray(selectionSnapshot.selectedItems)
-            || selectionSnapshot.selectedItems.length === 0
-        ) {
-            return res.status(400).json({
-                message: "At least one test, panel or package must remain selected"
-            });
-        }
-
-        const parsedTotal = selectionSnapshot.total;
-        const resolvedDoctorName = savedDoctor || existingBooking.savedDoctor || getDoctorDisplayName(selectionSnapshot.doctor) || "";
-        const resolvedDoctorId = selectionSnapshot.doctor?._id || effectiveSavedDoctorId || null;
-        const resolvedDoctorText = doctorName || existingBooking.doctorName || resolvedDoctorName;
-        const resolvedDoctorEmail = normalizeOptionalEmail(
-            savedDoctorEmail || existingBooking.savedDoctorEmail || selectionSnapshot.doctor?.email
-        );
-        const resolvedDoctorMeta = buildDoctorSnapshot(selectionSnapshot.doctor, {
-            savedDoctor: resolvedDoctorName,
-            doctorName: resolvedDoctorText,
-            savedDoctorEmail: resolvedDoctorEmail,
-        });
-
-        const sampleBarcodeId = parsedTableData.map(entry => entry.confirmBarcodeId).filter(id => id != null);
-        let nextTableData = [];
-        let nextSelectedItems = [];
-        let nextTotal = parsedTotal;
-        let acceptedBarcodeSyncMode = "merge";
-
-        if (shouldReplaceSelection) {
-            const rowBarcodeTypes = new Map();
-            const barcodeConflicts = [];
-
-            parsedTableData.forEach((entry) => {
-                const normalizedBarcode = entry.confirmBarcodeId || entry.barcodeId;
-                const normalizedSampleType = String(entry.typeOfSample || "").trim() || "Unknown";
-
-                const savedSampleType = rowBarcodeTypes.get(normalizedBarcode);
-                if (savedSampleType && savedSampleType !== normalizedSampleType) {
-                    barcodeConflicts.push(`${normalizedBarcode} (${savedSampleType} vs ${normalizedSampleType})`);
-                } else {
-                    rowBarcodeTypes.set(normalizedBarcode, normalizedSampleType);
-                }
-            });
-
-            if (barcodeConflicts.length > 0) {
-                return res.status(400).json({
-                    message: 'Same barcode cannot have different sample types',
-                    conflicts: [...new Set(barcodeConflicts)]
-                });
-            }
-
-            nextTableData = parsedTableData.map((entry) => ({
-                typeOfSample: entry.typeOfSample,
-                barcodeId: entry.confirmBarcodeId || entry.barcodeId,
-                testName: entry.testName || '',
-                ids: entry.ids || []
-            }));
-            nextSelectedItems = selectionSnapshot.selectedItems;
-            nextTotal = parsedTotal;
-            acceptedBarcodeSyncMode = "replace";
-        } else {
-            // === STRICT CHECK: Duplicate Tests in SAME Barcode + TypeOfSample ===
-            const existingTableData = existingBooking.tableData || [];
-            const duplicateTests = [];
-            const duplicateBarcodes = [];
-
-            // Check 1: Barcode uniqueness across entire database (excluding current booking)
-            for (const newEntry of parsedTableData) {
-                const barcodeInOtherBooking = await newBooking.findOne({
-                    tenantId: tenantId._id,
-                    _id: { $ne: existingBooking._id },
-                    bookingId: { $ne: existingBooking.bookingId },
-                    'tableData.barcodeId': newEntry.confirmBarcodeId || newEntry.barcodeId
-                });
-
-                if (barcodeInOtherBooking) {
-                    duplicateBarcodes.push(newEntry.confirmBarcodeId || newEntry.barcodeId);
-                }
-            }
-
-            if (duplicateBarcodes.length > 0) {
-                return res.status(400).json({
-                    message: 'Barcode already exists in another booking',
-                    duplicateBarcodes: [...new Set(duplicateBarcodes)]
-                });
-            }
-
-            // Check 2: Within current booking - same barcode can't have different typeOfSample
-            parsedTableData.forEach(newEntry => {
-                const newBarcodeId = newEntry.confirmBarcodeId || newEntry.barcodeId;
-                const newTypeOfSample = newEntry.typeOfSample;
-
-                existingTableData.forEach(existing => {
-                    if (existing.barcodeId === newBarcodeId && existing.typeOfSample !== newTypeOfSample) {
-                        duplicateBarcodes.push(`${newBarcodeId} (Type conflict: ${existing.typeOfSample} vs ${newTypeOfSample})`);
-                    }
-                });
-            });
-
-            if (duplicateBarcodes.length > 0) {
-                return res.status(400).json({
-                    message: 'Same barcode cannot have different sample types',
-                    conflicts: [...new Set(duplicateBarcodes)]
-                });
-            }
-
-            // Check 3: Duplicate tests in SAME barcode + SAME typeOfSample
-            parsedTableData.forEach(newEntry => {
-                const newBarcodeId = newEntry.confirmBarcodeId || newEntry.barcodeId;
-                const newTypeOfSample = newEntry.typeOfSample;
-
-                const matchingExisting = existingTableData.find(
-                    existing =>
-                        existing.barcodeId === newBarcodeId &&
-                        existing.typeOfSample === newTypeOfSample
-                );
-
-                if (matchingExisting) {
-                    if (matchingExisting.testName && newEntry.testName) {
-                        const existingTestNames = matchingExisting.testName.split(',').map(t => t.trim().toLowerCase());
-                        const newTestNames = newEntry.testName.split(',').map(t => t.trim().toLowerCase());
-
-                        newTestNames.forEach(testName => {
-                            if (existingTestNames.includes(testName)) {
-                                duplicateTests.push(testName);
-                            }
-                        });
-                    }
-
-                    const existingIds = matchingExisting.ids || [];
-                    const newIds = newEntry.ids || [];
-
-                    newIds.forEach(newId => {
-                        const isDuplicate = existingIds.some(
-                            existingId =>
-                                existingId.id.toString() === newId.id.toString() &&
-                                existingId.collectionName === newId.collectionName
-                        );
-                        if (isDuplicate) {
-                            duplicateTests.push(`${newId.collectionName}-${newId.id}`);
-                        }
-                    });
-                }
-            });
-
-            if (duplicateTests.length > 0) {
-                return res.status(400).json({
-                    message: 'Tests already exist in this booking',
-                    duplicateTests: [...new Set(duplicateTests)]
-                });
-            }
-
-            const mergedTableData = [...existingTableData];
-
-            parsedTableData.forEach(newEntry => {
-                const newBarcodeId = newEntry.confirmBarcodeId || newEntry.barcodeId;
-                const newTypeOfSample = newEntry.typeOfSample;
-
-                const matchingIndex = mergedTableData.findIndex(
-                    existing =>
-                        existing.barcodeId === newBarcodeId &&
-                        existing.typeOfSample === newTypeOfSample
-                );
-
-                if (matchingIndex !== -1) {
-                    const existing = mergedTableData[matchingIndex];
-                    const existingTestNames = existing.testName ? existing.testName.split(',').map(t => t.trim()) : [];
-                    const newTestNames = newEntry.testName ? newEntry.testName.split(',').map(t => t.trim()) : [];
-                    const mergedTestNames = [...new Set([...existingTestNames, ...newTestNames])];
-
-                    const existingIds = existing.ids || [];
-                    const newIds = newEntry.ids || [];
-                    const mergedIds = [...existingIds];
-
-                    newIds.forEach(newId => {
-                        const isDuplicate = existingIds.some(
-                            existingId =>
-                                existingId.id.toString() === newId.id.toString() &&
-                                existingId.collectionName === newId.collectionName
-                        );
-                        if (!isDuplicate) {
-                            mergedIds.push(newId);
-                        }
-                    });
-
-                    mergedTableData[matchingIndex] = {
-                        typeOfSample: newTypeOfSample,
-                        barcodeId: newBarcodeId,
-                        testName: mergedTestNames.join(', '),
-                        ids: mergedIds
-                    };
-                } else {
-                    mergedTableData.push({
-                        typeOfSample: newTypeOfSample,
-                        barcodeId: newBarcodeId,
-                        testName: newEntry.testName || '',
-                        ids: newEntry.ids || []
-                    });
-                }
-            });
-
-            const existingSelectedItems = Array.isArray(existingBooking.selectedItems)
-                ? existingBooking.selectedItems
-                : [];
-            const mergedSelectedItemsMap = new Map(
-                existingSelectedItems.map((item) => [
-                    `${item.itemType}:${item.itemId.toString()}`,
-                    item
-                ])
-            );
-
-            selectionSnapshot.selectedItems.forEach((item) => {
-                mergedSelectedItemsMap.set(
-                    `${item.itemType}:${item.itemId.toString()}`,
-                    item
-                );
-            });
-
-            nextTableData = mergedTableData;
-            nextSelectedItems = Array.from(mergedSelectedItemsMap.values());
-            nextTotal = existingBooking.total + parsedTotal;
-        }
-
-        // === Wallet and Ledger Logic (Non-Admin) ===
-        let addedLabCommissionLines = null;
-        if (!canManageAcrossTenant && !shouldReplaceSelection) {
-            const bookingUser = await User.findById(userId);
-            if (!bookingUser) {
-                throw new ApiError(404, "Booking user not found");
-            }
-
-            const balanceAfterTransaction = bookingUser.bookingWallet - parsedTotal;
-            const testDetailsForCurrentUser = [];
-            const transactionId = `#CR${Date.now()}${Math.floor(Math.random() * 1000)}`;
-            const parentUserCache = new Map();
-            addedLabCommissionLines = [];
-
-            for (const selectedItem of selectionSnapshot.selectedItems) {
-                const model = BOOKING_ITEM_MODEL_BY_TYPE[selectedItem.itemType];
-                const testOrPackage = model
-                    ? await model.findById(selectedItem.itemId)
-                    : null;
-
-                if (!testOrPackage) {
-                    throw new ApiError(404, `Test/Package with ID ${selectedItem.itemId} not found`);
-                }
-
-                const assignedPrices = testOrPackage.assignedPrices || [];
-                let currentPrice = Number(selectedItem.price || 0);
-                const chargedPrice = currentPrice;
-                let paidToNetwork = 0;
-
-                testDetailsForCurrentUser.push({
-                    testName: selectedItem.itemName,
-                    testPrice: currentPrice,
-                });
-
-                let parentId = bookingUser.createdBy;
-                let childUsername = bookingUser.username;
-
-                while (parentId) {
-                    let parentUser = parentUserCache.get(parentId.toString());
-                    if (!parentUser) {
-                        parentUser = await User.findById(parentId);
-                        if (!parentUser) break;
-                        parentUserCache.set(parentId.toString(), parentUser);
-                    }
-
-                    const parentPrice = assignedPrices.find(price => price.userId.toString() === parentUser._id.toString())?.price;
-
-                    if (parentPrice === undefined || parentPrice === null) {
-                        parentId = parentUser.createdBy;
-                        continue;
-                    }
-
-                    const commissionForParent = currentPrice - parentPrice;
-
-                    if (commissionForParent <= 0) {
-                        parentId = parentUser.createdBy;
-                        childUsername = parentUser.username;
-                        currentPrice = parentPrice;
-                        continue;
-                    }
-
-                    paidToNetwork += commissionForParent;
-                    const parentLedgerEntry = new Ledger({
-                        userId: parentUser._id,
-                        username: parentUser.username,
-                        amount: commissionForParent,
+                // 1. the booker: removed tests refunded, added tests charged
+                //    (the charge may not take the wallet below its overdraft)
+                if (walletPlan.refundTotal > 0) {
+                    const balance = await changeWallet(tx, { userId: owner._id, tenantId, delta: walletPlan.refundTotal });
+                    if (balance === null) throw new ApiError(404, "The account that made this booking was not found.");
+                    await addLedgerRow(tx, {
+                        ...ledgerBase,
+                        userId: owner._id,
+                        username: owner.username,
+                        role: owner.role,
+                        amount: walletPlan.refundTotal,
                         type: "credit",
                         transactionId,
-                        description: `${barcodeId}`,
-                        balanceAfterTransaction: parentUser.bookingWallet + commissionForParent,
-                        receivedFrom: childUsername,
-                        myAmount: currentPrice,
-                        testDetails: [{
-                            testName: selectedItem.itemName,
-                            testPrice: currentPrice,
-                            commissionAmount: commissionForParent,
-                        }],
-                        patientName: patientName,
-                        barcodeId: sampleBarcodeId,
+                        description: `Refund for tests removed from booking ${finalBookingId}`,
+                        balanceAfterTransaction: balance,
+                        testDetails: walletPlan.refunds
+                            .filter((entry) => entry.amount > 0)
+                            .map((entry) => ({ testName: entry.item.itemName, testPrice: entry.amount, itemKey: entry.key })),
                     });
-
-                    await parentLedgerEntry.save();
-                    parentUser.bookingWallet += commissionForParent;
-                    await parentUser.save();
-
-                    parentId = parentUser.createdBy;
-                    childUsername = parentUser.username;
-                    currentPrice = parentPrice;
+                }
+                if (walletPlan.charge.total > 0) {
+                    const balance = await changeWallet(tx, { userId: owner._id, tenantId, delta: -walletPlan.charge.total, guard: true });
+                    if (balance === null) {
+                        const short = new ApiError(402, "Insufficient wallet balance for the added tests. Recharge the wallet first.");
+                        short.code = "WALLET_INSUFFICIENT";
+                        throw short;
+                    }
+                    await addLedgerRow(tx, {
+                        ...ledgerBase,
+                        userId: owner._id,
+                        username: owner.username,
+                        role: owner.role,
+                        amount: walletPlan.charge.total,
+                        type: "debit",
+                        transactionId,
+                        description: `Tests added to booking ${finalBookingId}`,
+                        balanceAfterTransaction: balance,
+                        testDetails: walletPlan.charge.testDetails,
+                    });
                 }
 
-                addedLabCommissionLines.push(labCommissionLine({
-                    item: selectedItem,
-                    chargedPrice,
-                    paidToNetwork,
-                    labPrice: testOrPackage.final_price,
-                }));
+                // 2. the accounts above: commission of removed tests taken back,
+                //    commission of added tests paid
+                for (const refund of walletPlan.refunds) {
+                    for (const commission of refund.commissions) {
+                        const balance = await changeWallet(tx, { userId: commission.userId, tenantId, delta: -commission.amount });
+                        if (balance === null) continue; // the account is gone
+                        await addLedgerRow(tx, {
+                            ...ledgerBase,
+                            userId: commission.userId,
+                            username: commission.username,
+                            role: commission.role,
+                            amount: commission.amount,
+                            type: "debit",
+                            transactionId,
+                            description: `Commission reversed: ${refund.item.itemName} removed from booking ${finalBookingId}`,
+                            balanceAfterTransaction: balance,
+                            receivedFrom: owner.username,
+                            testDetails: [{
+                                testName: refund.item.itemName,
+                                testPrice: refund.amount,
+                                commissionAmount: commission.amount,
+                                itemKey: refund.key,
+                            }],
+                        });
+                    }
+                }
+                for (const row of walletPlan.charge.commissionRows) {
+                    const balance = await changeWallet(tx, { userId: row.parentId, tenantId, delta: row.amount });
+                    if (balance === null) continue; // the account is gone
+                    await addLedgerRow(tx, {
+                        ...ledgerBase,
+                        userId: row.parentId,
+                        username: row.parentUsername,
+                        role: row.parentRole,
+                        amount: row.amount,
+                        type: "credit",
+                        transactionId,
+                        description: `Commission: tests added to booking ${finalBookingId}`,
+                        balanceAfterTransaction: balance,
+                        receivedFrom: row.childUsername,
+                        testDetails: [{
+                            testName: row.itemName,
+                            testPrice: row.childPrice,
+                            commissionAmount: row.amount,
+                            itemKey: row.itemKey,
+                        }],
+                    });
+                }
             }
 
-            const bookingLedgerEntry = new Ledger({
-                userId: bookingUser._id,
-                username: bookingUser.username,
-                amount: parsedTotal,
-                patientName: patientName,
-                sampleBarcodeId: sampleBarcodeId,
-                type: "debit",
-                transactionId,
-                description: `Booking for ${barcodeId}`,
-                balanceAfterTransaction,
-                testDetails: testDetailsForCurrentUser,
-            });
-
-            await bookingLedgerEntry.save();
-            bookingUser.bookingWallet = balanceAfterTransaction;
-            await bookingUser.save();
-        }
-
-        // === Update Booking Document ===
-        const incomingEditYear = year !== undefined ? normalizeAgeText(year) : "";
-        const editYear = year !== undefined ? incomingEditYear : normalizeAgeText(existingBooking.year);
-        const editLabName = resolveBookingLabName(
-            {
-                labName,
-                savedLab,
-                subFranchisee,
-                franchisee,
-                createdbyuser,
-            },
-            {
-                booking: existingBooking,
-                tenant: tenantId,
+            // 3. lab bookings: the ledger record follows the new total
+            if (labRecordPlan) {
+                await addLedgerRow(tx, {
+                    userId: labRecordPlan.userId,
+                    username: labRecordPlan.username,
+                    role: labRecordPlan.role,
+                    amount: Math.abs(labRecordPlan.delta),
+                    type: labRecordPlan.delta > 0 ? "debit" : "credit",
+                    transactionId,
+                    description: `Booking ${finalBookingId} edited: amount ₹${labRecordPlan.recorded} → ₹${labRecordPlan.target}`,
+                    patientName,
+                    sampleBarcodeId: sampleBarcodeIds,
+                    caseId: plain._id,
+                    discountamount: 0,
+                    discountunit: 0,
+                });
             }
-        );
-        const updateObject = {
-            courierName,
-            courierId,
-            patientName,
-            year: editYear,
-            gender,
-            patientPhone,
-            doctorName: resolvedDoctorText,
-            labName: cleanHeaderText(labName) || cleanHeaderText(existingBooking.labName) || editLabName,
-            franchisee: franchisee || existingBooking.franchisee || "",
-            clinicalHistory,
-            file: fileLink?.url || existingBooking.file,
-            tableData: nextTableData,
-            selectedItems: nextSelectedItems,
-            total: nextTotal,
-            subFranchisee: subFranchisee || existingBooking.subFranchisee || "",
-            subFranchiseeId: effectiveSubFranchiseeId,
-            savedDoctor: resolvedDoctorName,
-            savedDoctorId: resolvedDoctorId,
-            savedDoctorEmail: resolvedDoctorEmail,
-            savedDoctorMeta: resolvedDoctorMeta,
-            savedLab: savedLab || existingBooking.savedLab || "",
-            savedLabId: effectiveSavedLabId,
-            discountamount: issinglelayeradmin ? Number(discountamount) : existingBooking.discountamount,
-            discountunit: issinglelayeradmin ? Number(discountunit) : existingBooking.discountunit,
-            createdbyuser: createdbyuser,
-            status: BOOKING_STATUS.pending,
-            isreportready: false,
-        };
-        // tests a franchise added (and paid for) join the lab's commission
-        if (addedLabCommissionLines) {
-            updateObject.labCommission = buildLabCommission(addedLabCommissionLines, existingBooking.labCommission);
-        }
 
-        // Editing a booking must not throw away an already-saved report's status.
-        // Same tests  -> keep status from report (completed / Partially Completed).
-        // Tests changed -> "Partially Completed" (new tests still need results).
-        const existingReportForStatus = await reports.findOne({
-            tenantId: tenantId._id,
-            bookingId: existingBooking.bookingId,
-        }).select("status completionMeta").lean();
-
-        if (existingReportForStatus) {
-            const previousTests = collectBookingTestNameKey(existingBooking.tableData);
-            const nextTests = collectBookingTestNameKey(nextTableData);
-            updateObject.isreportready = true;
-            updateObject.status = previousTests === nextTests
-                ? resolveBookingStatusFromReport(existingReportForStatus)
-                : BOOKING_STATUS.partial;
-        }
-
-        if (date) {
-            const parsedDate = new Date(date);
-            if (!Number.isNaN(parsedDate.getTime())) {
-                updateObject.date = parsedDate;
+            // 4. the booking itself, last: when a parallel edit got there first
+            //    the claim misses and everything above is undone
+            const updated = await newBooking.findOneAndUpdate(claimFilter, update, { new: true, ...tx.opts });
+            if (!updated) {
+                const conflict = new ApiError(409, "This booking was changed by someone else after you opened it. Reload to see the latest version, then make your change again.");
+                conflict.code = "BOOKING_VERSION_CONFLICT";
+                throw conflict;
             }
-        }
-
-        if (time !== undefined && time !== null && String(time).trim()) {
-            updateObject.time = String(time).trim();
-        }
-
-        const requestedBookingId = String(
-            req.body.newBookingId || req.body.bookingId || ""
-        ).trim();
-
-        if (requestedBookingId && requestedBookingId !== existingBooking.bookingId) {
-            const duplicateBooking = await newBooking.findOne({
-                tenantId: tenantId._id,
-                _id: { $ne: existingBooking._id },
-                bookingId: requestedBookingId
-            });
-            if (duplicateBooking) {
-                return res.status(400).json({ message: `Booking ID "${requestedBookingId}" already exists.` });
-            }
-            updateObject.bookingId = requestedBookingId;
-        }
-
-        const updatedDoc = await newBooking.findOneAndUpdate(
-            { _id: existingBooking._id },
-            { $set: updateObject },
-            { new: true, returnDocument: "after" }
-        );
-
-        if (!updatedDoc) {
-            throw new ApiError(404, "Failed to update booking");
-        }
-
-        // Total / discount may have changed — keep paid & due figures consistent.
-        if (updatedDoc.paymentTracked) {
-            const paymentFields = computePaymentFields(updatedDoc);
-            await newBooking.updateOne({ _id: updatedDoc._id }, { $set: paymentFields });
-            Object.assign(updatedDoc, paymentFields);
-        }
-
-        const finalBookingId = updateObject.bookingId || existingBooking.bookingId;
-
-        if (updateObject.bookingId && updateObject.bookingId !== existingBooking.bookingId) {
-            const { samples } = await import("../models/samples.model.js");
-            const { reportData } = await import("../models/reportData.model.js");
-            const { offlineReport } = await import("../models/offlineReport.model.js");
-            const { qrReportLink } = await import("../models/qrReportLink.model.js");
-            const { invoicepdf } = await import("../models/invoicepdf.model.js");
-            const { printsetting } = await import("../models/printsetting.model.js").catch(() => ({}));
-
-            await Promise.allSettled([
-                samples?.updateMany({ tenantId: tenantId._id, bookingId: existingBooking.bookingId }, { $set: { bookingId: updateObject.bookingId } }),
-                acceptedBarcode.updateMany({ tenantId: tenantId._id, bookingId: existingBooking.bookingId }, { $set: { bookingId: updateObject.bookingId } }),
-                reports.updateMany({ tenantId: tenantId._id, bookingId: existingBooking.bookingId }, { $set: { bookingId: updateObject.bookingId } }),
-                offlineReport?.updateMany({ tenantId: tenantId._id, bookingId: existingBooking.bookingId }, { $set: { bookingId: updateObject.bookingId } }),
-                qrReportLink?.updateMany({ tenantId: tenantId._id, bookingId: existingBooking.bookingId }, { $set: { bookingId: updateObject.bookingId } }),
-                invoicepdf?.updateMany({ tenantId: tenantId._id, bookingId: existingBooking.bookingId }, { $set: { bookingId: updateObject.bookingId } }),
-                printsetting?.updateMany?.({ tenantId: tenantId._id, bookingId: existingBooking.bookingId }, { $set: { bookingId: updateObject.bookingId } }),
-            ]);
-        }
-
-        // Keep accepted barcode data in sync for all booking edits
-        const acceptedBarcodeRows = await buildAcceptedBarcodeRowsForSync({
-            tenantId: tenantId._id,
-            bookingId: finalBookingId,
-            originalBookingId: existingBooking.bookingId,
-            existingBookingId: existingBooking._id,
-            tableData: shouldReplaceSelection ? nextTableData : parsedTableData
+            return updated;
         });
 
-        await syncAcceptedBarcodesForBooking({
-            tenantId: tenantId._id,
-            bookingId: finalBookingId,
-            tableData: acceptedBarcodeRows,
-            mode: acceptedBarcodeSyncMode
-        });
+        const updatedDoc = committed;
 
+        // ---------------------------------------------------- after the write
+        if (bookingIdChanged) {
+            await cascadeBookingIdRename({ tenantId, fromId: plain.bookingId, toId: finalBookingId });
+        }
+        if (acceptedRows) {
+            await syncAcceptedBarcodesForBooking({
+                tenantId,
+                bookingId: finalBookingId,
+                tableData: acceptedRows,
+                mode: "replace",
+            });
+        }
         await syncPrePrintedBarcodesForBooking({
-            tenantId: tenantId._id,
+            tenantId,
             bookingDoc: updatedDoc,
             tableData: updatedDoc.tableData,
-            previousBarcodes: previousBarcodeIds,
+            previousBarcodes: [...previousBarcodeBySample.values()],
             actorUser: req.user,
         });
 
-        if (req.user.role === 'staff') {
+        if (walletPlan && walletPlan.net !== 0) {
+            try {
+                await adjustTargetForEdit({
+                    booking: { _id: plain._id, tenantId },
+                    ownerId: walletPlan.owner._id,
+                    ownerName: ctx.ownerName,
+                    amount: walletPlan.net,
+                    actor: req.user,
+                });
+            } catch (targetError) {
+                console.error(`Could not move the monthly target for edited booking ${finalBookingId}:`, targetError);
+            }
+        }
+
+        if (req.user.role === "staff") {
             await User.findByIdAndUpdate(req.user._id, {
                 $push: {
                     activities: {
-                        activityType: "other",
+                        activityType: "booking_updated",
                         details: {
                             staffId: req.user._id,
                             staffName: req.user.fullName,
-                            action: `${req.user.fullName} edited booked tests in a booking`,
+                            action: `${req.user.fullName} edited booking ${finalBookingId}`,
                             bookingName: updatedDoc.patientName,
                             bookingId: updatedDoc.bookingId,
-
                         },
-                        reference: {
-                            model: "Booking",
-                            id: updatedDoc._id
-                        },
-                        timestamp: new Date()
-                    }
-                }
-            });
+                        reference: { model: "Booking", id: updatedDoc._id },
+                        timestamp: new Date(),
+                    },
+                },
+            }).catch((error) => console.error("Staff activity log failed", error));
         }
 
         return res.status(200).json(new ApiResponse(
             200,
-            updatedDoc,
-            shouldReplaceSelection ? "Booking updated successfully" : "Test edited successfully and commissions distributed"
+            { booking: updatedDoc, bookingId: updatedDoc.bookingId, version: updatedDoc.updatedAt, summary: preview },
+            history.length ? "Booking updated successfully" : "No changes to save"
         ));
-
     } catch (err) {
-        console.error("Error in editbookingbookedtests:", err);
-        return res.status(err.statusCode || 500).json({
-            message: err.message || "Failed to edit booking"
+        const statusCode = Number(err?.statusCode) || 500;
+        if (statusCode >= 500) console.error("Error in editbookingbookedtests:", err);
+        return res.status(statusCode).json({
+            message: statusCode >= 500 ? "Booking could not be updated. Please try again." : err.message,
+            ...(err?.code && typeof err.code === "string" ? { code: err.code } : {}),
         });
     }
-}
+};
+
+/**
+ * GET /bookings/edit-context?id=<booking _id>&bookingId=<booking ID>
+ * The booking as the edit page needs it, plus what this user may change.
+ */
+const getBookingEditContextController = asyncHandler(async (req, res) => {
+    const tenantId = req.user.tenantId?._id || req.user.tenantId;
+    const booking = await findBookingForEdit(req, {
+        id: req.query.id,
+        bookingId: req.query.bookingId,
+    });
+    if (!booking) {
+        return res.status(404).json({ message: "Booking not found, or you don't have access to it." });
+    }
+    const plain = toPlainBooking(booking);
+    if (isCancelledStatus(plain.status)) {
+        return res.status(409).json({
+            message: "This booking is cancelled. Restore it from Cancelled bookings before editing.",
+            code: "BOOKING_CANCELLED",
+            bookingId: plain.bookingId,
+        });
+    }
+
+    const ctx = await resolveEditContext(req, plain);
+    const bookedItems = await readBookedItems(plain, tenantId);
+
+    let itemCharges = null;
+    if (ctx.walletBooking && ctx.owner) {
+        const entries = await Ledger.find({ caseId: plain._id }).lean();
+        const ledgerSummary = summarizeItemLedger({ entries, bookerId: ctx.owner._id, items: bookedItems });
+        itemCharges = {};
+        ledgerSummary.forEach((row, key) => {
+            itemCharges[key] = Math.max(roundMoney(row.charged), 0);
+        });
+    }
+
+    const paymentView = plain.paymentTracked ? plain : { ...plain, ...computePaymentFields(plain) };
+    const walletVisible = ctx.isLabSide || ctx.actorIsOwner;
+    const history = Array.isArray(plain.editHistory) ? plain.editHistory : [];
+
+    return res.status(200).json(new ApiResponse(200, {
+        booking: {
+            ...plain,
+            // priceLocked: false only for very old bookings that never stored a price
+            selectedItems: bookedItems.map(({ legacy, ...item }) => ({
+                ...item,
+                itemKey: bookingItemKey(item.itemType, item.itemId),
+                priceLocked: !legacy,
+            })),
+            editHistory: undefined,
+            cancellation: undefined,
+            cancellationLog: undefined,
+        },
+        version: plain.updatedAt || null,
+        permissions: ctx.permissions,
+        notes: ctx.notes,
+        owner: ctx.owner
+            ? { id: String(ctx.owner._id), name: ctx.ownerName, role: ctx.owner.role, isSelf: ctx.actorIsOwner }
+            : null,
+        wallet: ctx.walletBooking
+            ? {
+                isWalletBooking: true,
+                ownerName: ctx.ownerName,
+                isSelf: ctx.actorIsOwner,
+                balance: walletVisible && ctx.owner ? roundMoney(ctx.owner.bookingWallet) : null,
+                overdraftLimit: walletVisible && ctx.owner?.overdraftAllowed ? roundMoney(ctx.owner.overdraftLimit) : 0,
+            }
+            : { isWalletBooking: false },
+        itemCharges,
+        report: {
+            exists: ctx.reportExists,
+            processed: ctx.reportProcessed,
+            status: ctx.report?.status || "",
+        },
+        samplesAccepted: ctx.hasAcceptedBarcodes,
+        payment: serializeBookingPayment(paymentView),
+        lastEdits: history.slice(-12).reverse().map((entry) => ({
+            field: entry.fieldName,
+            from: entry.oldValue,
+            to: entry.newValue,
+            by: entry.editedByName || "",
+            at: entry.editedAt,
+        })),
+        tenantModelType: String(req.user?.tenantId?.modelType || ""),
+    }, "Booking ready to edit"));
+});
 
 const editBookingBarcodes = async (req, res) => {
     try {
@@ -3175,7 +3527,7 @@ const rejectBookingcontroller = async (req, res) => {
         }
         const actor = resolveActor(req.user);
         const booking = await newBooking.findOne({ tenantId: actor.tenantId, bookingId: cleanBookingId }).lean();
-        assertCanManage(booking, actor, "cancel");
+        await assertCanManage(booking, actor, "cancel");
 
         const result = await cancelBooking({
             booking,
@@ -3674,6 +4026,9 @@ const getTestNameController = async (req, res) => {
             resolvers: bookingCatalogResolvers,
             hydrateCategories: hydrateCategoriesOnBarcodeResult,
         });
+
+        // X-ray / ultrasound studies are reported in the Radiology module
+        stripRadiologyFromLabReport(mergedResult);
 
         return res.status(200).json([mergedResult]);
     } catch (error) {
@@ -4867,6 +5222,7 @@ canceledBookings,
     updategeneratedbillvariable,
     HoldBookings,
     editbookingbookedtests,
+    getBookingEditContextController,
     editBookingBarcodes,
     getDashboardDataController,
     countBookingsForAllTenants,

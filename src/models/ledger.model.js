@@ -40,6 +40,9 @@ const ledgerSchema = new mongoose.Schema({
             testName: String,
             testPrice: Number,
             commissionAmount: Number,
+            // "test:<id>" / "panel:<id>" / "package:<id>": ties the line to the
+            // booked item, so a booking edit refunds exactly what it charged
+            itemKey: String,
         }
     ],
     sampleBarcodeId: [String],

@@ -14,6 +14,7 @@ import mongoSanitize from "express-mongo-sanitize";
 import Connect_DB from "./src/db/index.js";
 import userRouter from "./src/routes/user.routes.js";
 import qrReportRouter from "./src/routes/qrReport.routes.js";
+import radiologyRouter from "./src/routes/radiology.routes.js";
 import offlineReportRouter from "./src/routes/offlineReport.routes.js";
 import marketingRouter from "./src/routes/marketing.routes.js";
 import offlineMigrationRouter from "./src/routes/offlineMigration.routes.js";
@@ -606,6 +607,7 @@ app.use("/api/v1/super-users", (req, res, next) => {
 }, userAdminRouter);
 app.use("/r", qrReportRouter);
 app.use("/api/v1/target", targetRouter);
+app.use("/api/v1/radiology", radiologyRouter);
 app.use("/", marketingRouter);
 
 // ========================

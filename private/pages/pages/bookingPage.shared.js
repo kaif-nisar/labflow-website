@@ -367,7 +367,7 @@
         const BASE = window.BASE_URL || window.location.origin;
 
         const refs = {
-            loader: document.querySelector('.loader'),
+            loader: (isEditMode && document.getElementById('eb-loader')) || document.querySelector('.loader'),
             feedback: document.getElementById('successMessage'),
             bookingId: document.getElementById('random-id'),
             bookingDate: getElementByIds(['booking-date', 'dob']),
@@ -464,6 +464,66 @@
             closeEditPopup: document.getElementById('closeEditPopup'),
             saveEditForm: document.getElementById('saveEditForm'),
             cancelBookingBtn: document.getElementById('cancelbooking'),
+            // Edit Booking page only (editbooking.html)
+            editPage: document.getElementById('eb-page'),
+            editLayout: document.getElementById('eb-layout'),
+            editBlocked: document.getElementById('eb-blocked'),
+            editBlockedTitle: document.getElementById('eb-blocked-title'),
+            editBlockedText: document.getElementById('eb-blocked-text'),
+            editBlockedBack: document.getElementById('eb-blocked-back'),
+            editBackBtn: document.getElementById('eb-back-btn'),
+            editCode: document.getElementById('eb-booking-code'),
+            editHeadSub: document.getElementById('eb-head-sub'),
+            editStatusPill: document.getElementById('eb-status-pill'),
+            editPayPill: document.getElementById('eb-pay-pill'),
+            editNotes: document.getElementById('eb-notes'),
+            editBookingIdHint: document.getElementById('eb-booking-id-hint'),
+            editDoctorHint: document.getElementById('eb-doctor-hint'),
+            editTestsSummary: document.getElementById('eb-tests-summary'),
+            editTestsLock: document.getElementById('eb-tests-lock'),
+            editHistory: document.getElementById('eb-history'),
+            editHistoryList: document.getElementById('eb-history-list'),
+            editHistoryPeek: document.getElementById('eb-history-peek'),
+            editBookedTotal: document.getElementById('eb-booked-total'),
+            editAddedRow: document.getElementById('eb-added-row'),
+            editAddedCount: document.getElementById('eb-added-count'),
+            editAddedTotal: document.getElementById('eb-added-total'),
+            editRemovedRow: document.getElementById('eb-removed-row'),
+            editRemovedCount: document.getElementById('eb-removed-count'),
+            editRemovedTotal: document.getElementById('eb-removed-total'),
+            editRepriceWrap: document.getElementById('eb-reprice-wrap'),
+            editRepriceToggle: document.getElementById('eb-reprice-toggle'),
+            editWallet: document.getElementById('eb-wallet'),
+            editWalletTitle: document.getElementById('eb-wallet-title'),
+            editWalletDebitRow: document.getElementById('eb-wallet-debit-row'),
+            editWalletDebit: document.getElementById('eb-wallet-debit'),
+            editWalletRefundRow: document.getElementById('eb-wallet-refund-row'),
+            editWalletRefund: document.getElementById('eb-wallet-refund'),
+            editWalletBalanceRow: document.getElementById('eb-wallet-balance-row'),
+            editWalletBalance: document.getElementById('eb-wallet-balance'),
+            editPaidSoFar: document.getElementById('eb-paid-so-far'),
+            editCollectWrap: document.getElementById('eb-collect-wrap'),
+            editCollectAmount: document.getElementById('eb-collect-amount'),
+            editCollectFull: document.getElementById('eb-collect-full'),
+            editCollectNone: document.getElementById('eb-collect-none'),
+            editRefundWrap: document.getElementById('eb-refund-wrap'),
+            editRefundAmount: document.getElementById('eb-refund-amount'),
+            editRefundFull: document.getElementById('eb-refund-full'),
+            editModeWrap: document.getElementById('eb-mode-wrap'),
+            editDueLabel: document.getElementById('eb-due-label'),
+            editSubmitLabel: document.getElementById('eb-submit-label'),
+            editChangeCount: document.getElementById('eb-change-count'),
+            editResetBtn: document.getElementById('eb-reset-btn'),
+            editLoaderText: document.getElementById('eb-loader-text'),
+            editReview: document.getElementById('eb-review'),
+            editReviewTitle: document.getElementById('eb-review-title'),
+            editReviewSub: document.getElementById('eb-review-sub'),
+            editReviewBody: document.getElementById('eb-review-body'),
+            editReviewClose: document.getElementById('eb-review-x'),
+            editReviewBack: document.getElementById('eb-review-back'),
+            editReviewReload: document.getElementById('eb-review-reload'),
+            editReviewPrint: document.getElementById('eb-review-print'),
+            editReviewConfirm: document.getElementById('eb-review-confirm'),
         };
 
         const state = {
@@ -488,12 +548,27 @@
             groupSelectionId: '',
             fastScanMode: localStorage.getItem('lf_fast_scan_mode') !== 'false',
             liveBarcodeValidation: new Map(),
+            imagingAutoTried: new Set(),
             autoPromptAfterBooking: false,
             // "Full" payment follows the net amount until the user types a custom amount
             paymentFollowsNet: true,
             patientLookupTimer: null,
             patientLookupPhone: '',
             patientLookupData: null,
+            // ---- Edit Booking ----
+            // What the server allows this user on this booking (GET /bookings/edit-context)
+            editContext: null,
+            // updatedAt of the version on screen; the save is refused if it moved
+            editVersion: '',
+            // booked items taken out in this session (key -> booked item), undoable
+            removedItems: new Map(),
+            // sample types whose collected barcode the user chose to change
+            unlockedSamples: new Set(),
+            repriceExisting: false,
+            collectFollowsDue: false,
+            // field values as loaded, to tell what the user changed
+            editInitial: null,
+            editReviewPending: null,
         };
 
         function syncIdentityState() {
@@ -541,9 +616,12 @@
             refs.feedback.style.display = 'none';
         }
 
-        function setLoading(isLoading) {
+        function setLoading(isLoading, text = '') {
             if (refs.loader) {
                 refs.loader.style.display = isLoading ? 'flex' : 'none';
+            }
+            if (refs.editLoaderText) {
+                refs.editLoaderText.textContent = text || 'Please wait…';
             }
 
             if (refs.submitBtn) {
@@ -1078,8 +1156,31 @@
             }));
         }
 
+        // Edit Booking: a booked item keeps the price it was booked at, unless the
+        // lab chose to re-rate (or the booking is so old it never stored a price).
+        function isRepricedBookedItem(key, item) {
+            if (!isEditMode || !state.lockedItems.has(key) || !state.catalogMap.has(key)) return false;
+            return Boolean(state.repriceExisting && editPerm('canReprice')) || item?.priceLocked === false;
+        }
+
+        function getItemEffectivePrice(item) {
+            const key = buildItemKey(item.itemType, item.itemId);
+            if (isRepricedBookedItem(key, item)) {
+                return toNumber(state.catalogMap.get(key)?.price);
+            }
+            return toNumber(item.price);
+        }
+
+        function getSelectionTotal(items = getCurrentSelectedItems()) {
+            return roundMoney(items.reduce((sum, item) => sum + getItemEffectivePrice(item), 0));
+        }
+
+        function editPerm(name) {
+            return Boolean(state.editContext?.permissions?.[name]);
+        }
+
         function syncDiscountDisplay() {
-            const currentTotal = getCurrentSelectedItems().reduce((sum, item) => sum + toNumber(item.price), 0);
+            const currentTotal = getSelectionTotal();
             const discountValue = toNumber(refs.discountAmount?.value);
             const payableAmount = Math.max(currentTotal - discountValue, 0);
             const discountPercentage = currentTotal > 0 ? ((Math.min(discountValue, currentTotal) / currentTotal) * 100).toFixed(2) : '0.00';
@@ -1103,6 +1204,9 @@
                 refs.selectedCount.classList.toggle('has-items', selectionCount > 0);
             }
 
+            if (isEditMode) {
+                syncEditBillDisplay(currentTotal);
+            }
             syncPaymentDisplay(payableAmount);
         }
 
@@ -1111,7 +1215,7 @@
         }
 
         function getNetPayable() {
-            const currentTotal = getCurrentSelectedItems().reduce((sum, item) => sum + toNumber(item.price), 0);
+            const currentTotal = getSelectionTotal();
             return Math.max(roundMoney(currentTotal - toNumber(refs.discountAmount?.value)), 0);
         }
 
@@ -1126,6 +1230,10 @@
             if (refs.mobileNet) refs.mobileNet.textContent = formatCurrency(net);
             if (refs.submitAmount) refs.submitAmount.textContent = formatCurrency(net);
             syncSubmitReadyState();
+            if (isEditMode) {
+                syncEditPaymentDisplay(net);
+                return;
+            }
             if (!refs.amountPaid) return;
 
             if (state.paymentFollowsNet) {
@@ -1155,13 +1263,17 @@
         // Save button glows once the minimum (patient name + one test) is filled.
         function syncSubmitReadyState() {
             if (!refs.submitBtn) return;
+            if (isEditMode) {
+                syncEditDirtyState();
+                return;
+            }
             const ready = Boolean(String(refs.patientName?.value || '').trim()) && getCurrentSelectionSize() > 0;
             refs.submitBtn.classList.toggle('is-ready', ready);
         }
 
         function applyDiscountPercent(pct) {
             if (!refs.discountAmount) return;
-            const currentTotal = getCurrentSelectedItems().reduce((sum, item) => sum + toNumber(item.price), 0);
+            const currentTotal = getSelectionTotal();
             const amount = roundMoney((currentTotal * toNumber(pct)) / 100);
             refs.discountAmount.value = amount > 0 ? String(amount) : '';
             refs.discountChips?.querySelectorAll('button[data-pct]').forEach((btn) => {
@@ -1414,8 +1526,8 @@
             }
         }
 
-        async function allocateServerAutoBarcodesForRows(targetSampleType = null) {
-            const targetRows = Array.from(state.rowState.values()).filter((r) => {
+        async function allocateServerAutoBarcodesForRows(targetSampleType = null, { rows = null } = {}) {
+            const targetRows = (rows || Array.from(state.rowState.values())).filter((r) => {
                 if (r.readOnly) return false;
                 if (targetSampleType) return r.sampleType === targetSampleType;
                 return true;
@@ -1723,13 +1835,27 @@
                             };
                     }
 
+                    // A collected tube keeps its barcode. Only the same sample type
+                    // matches: a new sample type always gets its own tube (it used
+                    // to borrow the only existing barcode and the save then failed
+                    // with "same barcode, different sample").
                     const lockedBarcode = state.existingSampleBarcodes.get(normalizedSample)
                         || state.existingSampleBarcodes.get(normalizedSample.toLowerCase())
-                        || (state.existingSampleBarcodes.size === 1 ? Array.from(state.existingSampleBarcodes.values())[0] : '');
+                        || '';
                     if (lockedBarcode) {
-                        existingRow.barcodeId = lockedBarcode;
-                        existingRow.confirmBarcodeId = lockedBarcode;
-                        existingRow.readOnly = true;
+                        existingRow.originalBarcode = lockedBarcode;
+                        const unlocked = isEditMode && state.unlockedSamples.has(normalizedSample.toLowerCase());
+                        if (!unlocked) {
+                            existingRow.barcodeId = lockedBarcode;
+                            existingRow.confirmBarcodeId = lockedBarcode;
+                            existingRow.readOnly = true;
+                        } else {
+                            existingRow.readOnly = false;
+                            if (!previousRows.has(normalizedSample)) {
+                                existingRow.barcodeId = lockedBarcode;
+                                existingRow.confirmBarcodeId = lockedBarcode;
+                            }
+                        }
                     }
 
                     const collectionName = item.collectionName || getSelectedGroupItemCollection(item.itemType);
@@ -1766,6 +1892,23 @@
             state.rowState = nextRows;
         }
 
+        // Imaging studies (X-Ray, ultrasound, CT ...) have no specimen tube. Their
+        // row still carries the tests, so it gets a unique auto ID once, instead
+        // of asking staff to scan a barcode that does not exist.
+        const IMAGING_SAMPLE_KEYS = new Set(['x-ray', 'xray', 'ultrasound', 'usg', 'ct scan', 'ct', 'mri', 'mammography', 'dexa', 'radiology']);
+        function autoFillImagingRows() {
+            const present = new Set(Array.from(state.rowState.values()).map((r) => String(r.sampleType || '').trim().toLowerCase()));
+            state.imagingAutoTried.forEach((key) => { if (!present.has(key)) state.imagingAutoTried.delete(key); });
+            const pending = Array.from(state.rowState.values()).filter((r) => {
+                const key = String(r.sampleType || '').trim().toLowerCase();
+                return !r.readOnly && !r.barcodeId && !r.confirmBarcodeId
+                    && IMAGING_SAMPLE_KEYS.has(key) && !state.imagingAutoTried.has(key);
+            });
+            if (pending.length === 0) return;
+            pending.forEach((r) => state.imagingAutoTried.add(String(r.sampleType).trim().toLowerCase()));
+            allocateServerAutoBarcodesForRows(null, { rows: pending });
+        }
+
         function renderRows() {
             if (!refs.tableBody) return;
 
@@ -1796,16 +1939,37 @@
                     ? `<div style="margin-top:3px;"><span style="display:inline-block;font-size:10px;font-weight:800;padding:1px 6px;border-radius:99px;background:${vacMeta.hex}18;color:${vacMeta.hex};border:1px solid ${vacMeta.hex}44;">${escapeHtml(vacMeta.code)} • ${escapeHtml(vacMeta.cap)}</span></div>`
                     : '';
 
+                let editRowTag = '';
+                let editRowToggle = '';
+                if (isEditMode) {
+                    const sampleKey = String(row.sampleType || '').toLowerCase();
+                    if (row.originalBarcode) {
+                        const changed = !row.readOnly && row.barcodeId && row.barcodeId !== row.originalBarcode;
+                        editRowTag = changed
+                            ? `<div><span class="eb-row-tag is-changed"><i class="fas fa-pen"></i> Was ${escapeHtml(row.originalBarcode)}</span></div>`
+                            : '<div><span class="eb-row-tag is-collected"><i class="fas fa-vial"></i> Collected</span></div>';
+                        if (editPerm('canEditBarcodes')) {
+                            editRowToggle = row.readOnly
+                                ? `<button type="button" class="eb-bc-toggle" data-action="unlock-barcode" data-sample="${escapeHtml(sampleKey)}" title="Is tube ka barcode badlein"><i class="fas fa-pen"></i> Change</button>`
+                                : `<button type="button" class="eb-bc-toggle" data-action="relock-barcode" data-sample="${escapeHtml(sampleKey)}" title="Purana barcode wapas lagayein"><i class="fas fa-undo"></i> Undo</button>`;
+                        }
+                    } else {
+                        editRowTag = '<div><span class="eb-row-tag is-new"><i class="fas fa-plus"></i> New tube</span></div>';
+                    }
+                }
+
                 tr.innerHTML = `
                     <td>${index}</td>
                     <td>
                         <div style="font-weight:700;">${escapeHtml(row.sampleType)}</div>
                         ${capBadgeHtml}
+                        ${editRowTag}
                     </td>
                     <td>
                         <div style="display:flex;align-items:center;gap:4px;">
                             <input type="text" name="barcodeId" placeholder="Scan or Enter Barcode" value="${escapeHtml(barcodeValue)}" ${row.readOnly ? 'readonly' : ''} style="margin-bottom:4px;${inputStyle}">
                             ${!row.readOnly ? `<button type="button" class="lf-row-auto-btn" title="Auto-generate unique barcode for this tube" style="height:34px;padding:0 8px;margin-bottom:4px;border:1px solid #cbd5e1;border-radius:6px;background:#f8fafc;color:#2563eb;cursor:pointer;flex-shrink:0;"><i class="fas fa-magic"></i></button>` : ''}
+                            ${editRowToggle}
                         </div>
                         <input type="text" name="confirmBarcodeId" placeholder="Confirm Barcode" value="${escapeHtml(confirmValue)}" ${row.readOnly ? 'readonly' : ''} style="margin-bottom:2px;${inputStyle}">
                         <div class="lf-row-bc-status"></div>
@@ -1838,6 +2002,10 @@
                     autoRowBtn?.addEventListener('click', () => {
                         allocateServerAutoBarcodesForRows(row.sampleType);
                     });
+                    if (isEditMode) {
+                        barcodeInput.addEventListener('input', () => syncEditDirtyState());
+                        confirmInput.addEventListener('input', () => syncEditDirtyState());
+                    }
                 }
 
                 refs.tableBody.appendChild(tr);
@@ -1845,6 +2013,8 @@
             });
 
             scheduleLiveBarcodeValidation();
+            if (isEditMode) syncEditDirtyState();
+            autoFillImagingRows();
         }
 
         function scoreSearchMatch(item, query) {
@@ -1923,11 +2093,12 @@
         }
 
         function getFilteredSelectedItems(query = String(refs.selectedSearch?.value || '').trim().toLowerCase()) {
+            const canRemoveBooked = isEditMode && editPerm('canRemoveBookedTests');
             const lockedItems = Array.from(state.lockedItems.values()).map((item) => ({
                 ...item,
                 isLocked: true,
                 isExisting: true,
-                isRemovable: isEditMode,
+                isRemovable: canRemoveBooked,
             }));
             const newItems = Array.from(state.newSelectedItems.values()).map((item) => ({
                 ...item,
@@ -1935,8 +2106,18 @@
                 isExisting: false,
                 isRemovable: true,
             }));
+            // removed booked items stay listed (struck through) so they can be undone
+            const removedItems = isEditMode
+                ? Array.from(state.removedItems.values()).map((item) => ({
+                    ...item,
+                    isLocked: false,
+                    isExisting: true,
+                    isRemoved: true,
+                    isRemovable: false,
+                }))
+                : [];
 
-            return [...lockedItems, ...newItems].filter((item) => {
+            return [...lockedItems, ...newItems, ...removedItems].filter((item) => {
                 if (!query) return true;
 
                 const searchPool = [
@@ -2025,6 +2206,19 @@
                 const sampleText = ensureArray(item.sampleTypes).join(', ') || '-';
                 const sourceLabel = item.rateSource === 'doctor-rate-card' ? 'Doctor Price' : 'Default Price';
                 const codeLabel = item.bookingCode ? ` | Code ${item.bookingCode}` : '';
+                const removedBooked = isEditMode ? state.removedItems.get(key) : null;
+                if (removedBooked) {
+                    // taking it back restores the booked line at its booked price
+                    return `
+                    <span class="tests-name-option" data-action="select-item" data-item-key="${escapeHtml(key)}" style="justify-content:space-between;gap:10px;">
+                        <span style="display:flex;flex-direction:column;">
+                            <strong>${escapeHtml(item.itemName)}${item.shortName ? ` (${escapeHtml(item.shortName)})` : ''}</strong>
+                            <small><span class="eb-tag is-restore">Was booked</span>Click to restore at booked price</small>
+                        </span>
+                        <span>Rs. ${formatCurrency(getItemEffectivePrice(removedBooked))}</span>
+                    </span>
+                `;
+                }
                 return `
                     <span class="tests-name-option" data-action="select-item" data-item-key="${escapeHtml(key)}" style="justify-content:space-between;gap:10px;">
                         <span style="display:flex;flex-direction:column;">
@@ -2045,6 +2239,11 @@
 
             if (selectedItems.length === 0) {
                 refs.selectedList.innerHTML = '<span class="realSelectedTests" style="cursor:default;">No items selected</span>';
+                return;
+            }
+
+            if (isEditMode) {
+                refs.selectedList.innerHTML = selectedItems.map(renderEditSelectedItem).join('');
                 return;
             }
 
@@ -2123,6 +2322,20 @@
                     ? item.sampleTypes
                     : catalogSampleTypes;
 
+                if (isEditMode) {
+                    // The catalog only fills gaps: a booked line keeps its booked
+                    // price and rate source (it used to show today's price).
+                    state.lockedItems.set(key, {
+                        ...item,
+                        itemName: item.itemName || catalogItem.itemName,
+                        shortName: item.shortName || catalogItem.shortName,
+                        bookingCode: catalogItem.bookingCode ?? item.bookingCode ?? null,
+                        collectionName: item.collectionName || catalogItem.collectionName,
+                        sampleTypes: mergedSampleTypes,
+                    });
+                    return;
+                }
+
                 state.lockedItems.set(key, {
                     ...item,
                     ...catalogItem,
@@ -2183,7 +2396,13 @@
         async function loadCatalog({ preserveSelection = true } = {}) {
             syncIdentityState();
             state.selectedDoctorId = getSelectedDoctorId() || state.selfDoctorId;
-            updateDoctorField();
+            // Edit: the "doctor on report" text is the booking's own until the
+            // user picks another doctor.
+            if (isEditMode) {
+                syncEditDoctorText();
+            } else {
+                updateDoctorField();
+            }
             setCatalogLoadingState(true);
 
             if (getBookingCatalogApiMode() === 'legacy') {
@@ -2194,11 +2413,20 @@
             }
 
             const searchParams = new URLSearchParams();
-            if (state.selectedDoctorId) {
-                searchParams.set('doctorId', state.selectedDoctorId);
-            }
-            if (state.bookingUserId) {
-                searchParams.set('bookingUserId', state.bookingUserId);
+            if (isEditMode && state.booking?._id) {
+                // Priced in the booking's own context (a franchise wallet booking
+                // stays on its owner's rates); the server picks the account.
+                searchParams.set('editBookingId', toId(state.booking._id));
+                if (editPerm('canChangeDoctor') && state.selectedDoctorId) {
+                    searchParams.set('doctorId', state.selectedDoctorId);
+                }
+            } else {
+                if (state.selectedDoctorId) {
+                    searchParams.set('doctorId', state.selectedDoctorId);
+                }
+                if (state.bookingUserId) {
+                    searchParams.set('bookingUserId', state.bookingUserId);
+                }
             }
 
             const response = await fetch(`${BASE}/api/v1/user/booking-doctor-catalog?${searchParams.toString()}`);
@@ -2275,6 +2503,22 @@
                 return false;
             }
 
+            if (isEditMode) {
+                // Re-adding a booked item that was removed here undoes the removal
+                // (booked price, no new wallet charge).
+                if (state.removedItems.has(key)) {
+                    state.lockedItems.set(key, state.removedItems.get(key));
+                    state.removedItems.delete(key);
+                    if (!options.skipRender) renderEverything();
+                    if (options.searchInput) resetSearchInput(options.searchInput);
+                    return true;
+                }
+                if (!editPerm('canAddTests')) {
+                    showMessage(editLockText('tests-locked', 'Is booking me tests sirf lab badal sakti hai.'), 'error');
+                    return false;
+                }
+            }
+
             state.newSelectedItems.set(key, {
                 ...item,
                 selectedViaGroupId: options.groupId || item.selectedViaGroupId || '',
@@ -2295,9 +2539,20 @@
                 return;
             }
 
+            if (isEditMode && getCurrentSelectionSize() <= 1
+                && (state.newSelectedItems.has(itemKey) || state.lockedItems.has(itemKey))) {
+                showMessage('Booking me kam se kam ek test rehna zaroori hai. Pehle naya test add karein, phir yeh hatayein — ya poori booking cancel karein.', 'error');
+                return;
+            }
+
             if (state.newSelectedItems.has(itemKey)) {
                 state.newSelectedItems.delete(itemKey);
             } else if (isEditMode && state.lockedItems.has(itemKey)) {
+                if (!editPerm('canRemoveBookedTests')) {
+                    showMessage(editLockText('remove-locked', 'Booked tests ab hataye nahi ja sakte.'), 'error');
+                    return;
+                }
+                state.removedItems.set(itemKey, state.lockedItems.get(itemKey));
                 state.lockedItems.delete(itemKey);
             } else {
                 return;
@@ -2447,14 +2702,15 @@
             };
         }
 
-        function appendCommonFormData(formData) {
+        function appendCommonFormData(formData, editOptions = {}) {
+            if (isEditMode) {
+                appendEditFormData(formData, editOptions);
+                return;
+            }
+
             const fields = getFormCommonFields();
             const currentSelectedItems = getCurrentSelectedItems();
             Object.entries(fields).forEach(([key, value]) => formData.append(key, value));
-
-            if (isEditMode && state.booking?._id) {
-                formData.append('id', String(state.booking._id));
-            }
 
             formData.append('subFranchisee', refs.franchiseeSelect?.value || '');
             formData.append('subFranchiseeId', getSelectedFranchiseeId() || '');
@@ -2471,12 +2727,9 @@
             formData.append('testIds', JSON.stringify(currentSelectedItems.map((item) => item.itemId)));
             formData.append('selectedItems', JSON.stringify(getSelectedItemsForSave(currentSelectedItems)));
             formData.append('tableData', JSON.stringify(buildTablePayload()));
-            if (isEditMode) {
-                formData.append('replaceExistingSelection', 'true');
-            }
 
             // Payment received at the counter (only on the new booking page).
-            if (!isEditMode && refs.amountPaid) {
+            if (refs.amountPaid) {
                 const net = getNetPayable();
                 const paid = Math.min(Math.max(roundMoney(refs.amountPaid.value), 0), net);
                 formData.append('amountPaid', String(paid));
@@ -2570,79 +2823,154 @@
             }
         }
 
-        async function submitEditedBooking(submitOpts = {}) {
-            const shouldPrint = Boolean(submitOpts?.printAfterSave);
-            hideMessage();
+        // =====================================================================
+        // Edit Booking
+        // ---------------------------------------------------------------------
+        // The server decides what this user may change on this booking
+        // (GET /bookings/edit-context) and enforces it again on save. The page
+        // only mirrors those rules: booked lines keep their booked price, removed
+        // lines can be undone, and nothing is written until the user has seen
+        // the server's own preview of the change (dry run) and confirmed it.
+        // =====================================================================
+        const EDIT_TEXT_FIELDS = ['bookingId', 'date', 'time', 'courierName', 'courierId', 'patientName', 'year', 'gender', 'patientPhone', 'doctorName', 'labName', 'clinicalHistory'];
 
-            if (reportRequiredFieldsError(getCurrentSelectionSize())) {
+        const EDIT_FIELD_LABELS = {
+            bookingId: 'Booking ID',
+            patientName: 'Patient name',
+            year: 'Age',
+            gender: 'Gender',
+            patientPhone: 'Mobile',
+            date: 'Booking date',
+            time: 'Booking time',
+            doctorName: 'Doctor on report',
+            savedDoctor: 'Referring doctor',
+            labName: 'Lab on report',
+            clinicalHistory: 'Clinical history',
+            courierName: 'Aadhar name',
+            courierId: 'Aadhar ID',
+            barcodes: 'Sample barcodes',
+            tests: 'Tests',
+            total: 'Bill total',
+            discountamount: 'Discount',
+            paymentReceived: 'Payment received',
+            paymentRefunded: 'Refund to patient',
+            status: 'Status',
+        };
+
+        const EDIT_STATUS_VIEW = {
+            'on hold': ['On Hold', 'is-amber'],
+            pending: ['Pending', 'is-blue'],
+            'partially completed': ['Partially Completed', 'is-amber'],
+            completed: ['Completed', 'is-green'],
+            hold: ['Hold', 'is-red'],
+            clinical: ['Clinical', 'is-red'],
+        };
+
+        function money(value) {
+            return `₹${formatCurrency(value)}`;
+        }
+
+        function safeDecode(value) {
+            const text = String(value || '').trim();
+            if (!text) return '';
+            try {
+                return decodeURIComponent(text);
+            } catch (_error) {
+                return text;
+            }
+        }
+
+        function isDocumentIdText(value) {
+            return /^[a-f0-9]{24}$/i.test(String(value || ''));
+        }
+
+        function formatDisplayDate(value, withTime = false) {
+            if (!value) return '';
+            const date = new Date(value);
+            if (Number.isNaN(date.getTime())) return String(value);
+            return withTime
+                ? date.toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+                : date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+        }
+
+        function editLockText(code, fallback) {
+            const note = ensureArray(state.editContext?.notes).find((entry) => entry?.code === code);
+            return note?.text || fallback;
+        }
+
+        // Which booking to open: ?Name=<booking ID>&_id=<document id>. The shells
+        // keep query parameters between pages, so the booking ID decides when
+        // both are present (the server applies the same rule).
+        function readEditTarget() {
+            const params = new URLSearchParams(window.location.search);
+            const rawId = safeDecode(params.get('id'));
+            let bookingId = safeDecode(params.get('Name'))
+                || safeDecode(params.get('value1'))
+                || (rawId && !isDocumentIdText(rawId) ? rawId : '');
+            const docIdText = safeDecode(params.get('_id')) || (isDocumentIdText(rawId) ? rawId : '');
+            const docId = isDocumentIdText(docIdText) ? docIdText : '';
+
+            if (!bookingId && !docId) {
+                const stored = safeJsonParse(sessionStorage.getItem('regId') || 'null', null)
+                    || safeJsonParse(localStorage.getItem('regId') || 'null', null);
+                bookingId = String(stored || '').trim();
+            }
+            return { bookingId, docId };
+        }
+
+        async function fetchEditContext({ bookingId = '', docId = '' } = {}) {
+            if (!bookingId && !docId) {
+                const error = new Error('Kaunsi booking edit karni hai, yeh pata nahi chala. Booking list se dobara "Edit" dabayein.');
+                error.status = 400;
+                throw error;
+            }
+            const query = new URLSearchParams();
+            if (docId) query.set('id', docId);
+            if (bookingId) query.set('bookingId', bookingId);
+
+            const response = await fetch(`${BASE}/api/v1/user/bookings/edit-context?${query.toString()}`, {
+                credentials: 'include',
+            });
+            const payload = await getResponseJson(response);
+            if (!response.ok) {
+                const error = new Error(getResponseMessage(payload, 'Booking load nahi ho saki.'));
+                error.status = response.status;
+                error.code = payload?.code || '';
+                throw error;
+            }
+            return payload?.data || payload;
+        }
+
+        function showEditBlocked(error, target = {}) {
+            if (refs.editLayout) refs.editLayout.hidden = true;
+            if (refs.cancelBookingBtn) refs.cancelBookingBtn.hidden = true;
+            if (refs.editCode) refs.editCode.textContent = target.bookingId || '—';
+            if (refs.editHeadSub) refs.editHeadSub.textContent = '';
+            if (refs.mobileSubmit) refs.mobileSubmit.closest('.nb-mobile-bar')?.setAttribute('hidden', '');
+
+            const status = Number(error?.status) || 0;
+            let title = 'Booking open nahi ho saki';
+            if (error?.code === 'BOOKING_CANCELLED') title = 'Yeh booking cancel ho chuki hai';
+            else if (status === 404) title = 'Booking nahi mili';
+            else if (status === 403) title = 'Is booking ko edit karne ki permission nahi hai';
+
+            if (refs.editBlockedTitle) refs.editBlockedTitle.textContent = title;
+            if (refs.editBlockedText) refs.editBlockedText.textContent = error?.message || '';
+            if (refs.editBlocked) refs.editBlocked.hidden = false;
+        }
+
+        function goBackToBookingList() {
+            if (typeof window.loadPage !== 'function') {
+                window.history.back();
                 return;
             }
-
-            try {
-                validateBarcodes();
-            } catch (error) {
-                showMessage(error.message || 'Barcode validation failed.', 'error');
-                return;
-            }
-
-            const formData = new FormData();
-            appendCommonFormData(formData);
-
-            setLoading(true);
-            try {
-                const response = await fetch(`${BASE}/api/v1/user/editbookingbookedtests`, {
-                    method: 'POST',
-                    body: formData,
-                });
-                const data = await getResponseJson(response);
-
-                if (!response.ok) {
-                    throw new Error(getResponseMessage(data, 'Booking update nahi ho saki'));
-                }
-
-                const finalBookingId = data?.data?.bookingId || data?.bookingId;
-                if (finalBookingId) {
-                    if (state.booking) state.booking.bookingId = finalBookingId;
-                    try {
-                        localStorage.setItem('regId', JSON.stringify(finalBookingId));
-                        sessionStorage.setItem('regId', JSON.stringify(finalBookingId));
-                        if (state.booking) {
-                            localStorage.setItem('booking', JSON.stringify(state.booking));
-                            sessionStorage.setItem('booking', JSON.stringify(state.booking));
-                        }
-                        const currentParams = new URLSearchParams(window.location.search);
-                        if (currentParams.get('Name')) {
-                            currentParams.set('Name', finalBookingId);
-                            window.history.replaceState({ page: 'editbooking' }, '', `?${currentParams.toString()}`);
-                        }
-                    } catch (e) {}
-                }
-
-                showMessage(data.message || 'Booking successfully update ho gayi.', 'success');
-                const goAfterEdit = () => {
-                    if (typeof window.loadPage === 'function') {
-                        const pathLower = String(window.location.pathname || '').toLowerCase();
-                        if (pathLower.includes('franchisee')) {
-                            window.loadPage('test_booking');
-                        } else {
-                            window.loadPage('allcases');
-                        }
-                    }
-                };
-                if (shouldPrint && (finalBookingId || state.booking?.bookingId)) {
-                    const engine = await ensureBarcodeEngine();
-                    await engine.openBookingPrintModal({
-                        title: `Print Tube Barcodes — #${finalBookingId || state.booking.bookingId}`,
-                        bookingIds: [finalBookingId || state.booking.bookingId],
-                        onClose: goAfterEdit,
-                    });
-                } else {
-                    setTimeout(goAfterEdit, 700);
-                }
-            } catch (error) {
-                showMessage(error.message || 'Booking edit karte waqt error aaya.', 'error');
-            } finally {
-                setLoading(false);
+            const path = String(window.location.pathname || '').toLowerCase();
+            if (path.includes('subfranchisee')) {
+                window.loadPage('test_booking_copy');
+            } else if (path.includes('franchisee')) {
+                window.loadPage('test_booking');
+            } else {
+                window.loadPage('allcases');
             }
         }
 
@@ -2659,146 +2987,76 @@
                 }
             });
 
-            if (ensureArray(booking?.selectedItems).length > 0) {
-                const itemSampleFromTable = new Map();
-                ensureArray(booking?.tableData).forEach((row) => {
-                    const st = String(row.typeOfSample || '').trim();
-                    if (!st) return;
-                    ensureArray(row.ids).forEach((entry) => {
-                        const iId = toId(entry.id);
-                        if (iId) {
-                            if (!itemSampleFromTable.has(iId)) {
-                                itemSampleFromTable.set(iId, new Set());
-                            }
-                            itemSampleFromTable.get(iId).add(st);
-                        }
-                    });
-                });
-
-                booking.selectedItems.forEach((item) => {
-                    const itemType = normalizeItemType(item.itemType || item.collectionName);
-                    const itemId = toId(item.itemId || item.id);
-                    if (!itemType || !itemId) return;
-
-                    let sampleTypes = ensureArray(item.sampleTypes).map(s => String(s).trim()).filter(Boolean);
-                    if (sampleTypes.length === 0 && itemSampleFromTable.has(itemId)) {
-                        sampleTypes = Array.from(itemSampleFromTable.get(itemId));
-                    }
-
-                    const key = buildItemKey(itemType, itemId);
-                    state.lockedItems.set(key, {
-                        itemType,
-                        itemId,
-                        collectionName: item.collectionName || COLLECTION_BY_TYPE[itemType],
-                        itemName: item.itemName || '',
-                        shortName: item.shortName || '',
-                        sampleTypes: sampleTypes,
-                        price: toNumber(item.price),
-                        selectedViaGroupId: toId(item.selectedViaGroupId),
-                        selectedViaGroupName: item.selectedViaGroupName || '',
-                    });
-                });
-                return;
-            }
-
+            // sample types per item, for items saved without them
+            const itemSampleFromTable = new Map();
             ensureArray(booking?.tableData).forEach((row) => {
+                const sampleType = String(row.typeOfSample || '').trim();
+                if (!sampleType) return;
                 ensureArray(row.ids).forEach((entry) => {
-                    const itemType = normalizeItemType(entry.collectionName);
-                    const itemId = toId(entry.id);
-                    if (!itemType || !itemId) return;
+                    const entryId = toId(entry?.id);
+                    if (!entryId) return;
+                    if (!itemSampleFromTable.has(entryId)) itemSampleFromTable.set(entryId, new Set());
+                    itemSampleFromTable.get(entryId).add(sampleType);
+                });
+            });
 
-                    const key = buildItemKey(itemType, itemId);
-                    if (state.lockedItems.has(key)) return;
+            ensureArray(booking?.selectedItems).forEach((item) => {
+                const itemType = normalizeItemType(item.itemType || item.collectionName);
+                const itemId = toId(item.itemId || item.id);
+                if (!itemType || !itemId) return;
 
-                    state.lockedItems.set(key, {
-                        itemType,
-                        itemId,
-                        collectionName: entry.collectionName || COLLECTION_BY_TYPE[itemType],
-                        itemName: '',
-                        shortName: '',
-                        sampleTypes: row.typeOfSample ? [row.typeOfSample] : [],
-                        price: 0,
-                        selectedViaGroupId: '',
-                        selectedViaGroupName: '',
-                    });
+                let sampleTypes = ensureArray(item.sampleTypes).map((sample) => String(sample).trim()).filter(Boolean);
+                if (sampleTypes.length === 0 && itemSampleFromTable.has(itemId)) {
+                    sampleTypes = Array.from(itemSampleFromTable.get(itemId));
+                }
+
+                state.lockedItems.set(buildItemKey(itemType, itemId), {
+                    itemType,
+                    itemId,
+                    collectionName: item.collectionName || COLLECTION_BY_TYPE[itemType],
+                    itemName: item.itemName || '',
+                    shortName: item.shortName || '',
+                    sampleTypes,
+                    price: toNumber(item.price),
+                    rateSource: item.rateSource || '',
+                    // false only for very old bookings that never stored a price
+                    priceLocked: item.priceLocked !== false,
+                    selectedViaGroupId: toId(item.selectedViaGroupId),
+                    selectedViaGroupName: item.selectedViaGroupName || '',
                 });
             });
         }
 
-        function populateEditBarcodeForm() {
-            if (!refs.editForm || !state.booking) return;
-
-            refs.editForm.innerHTML = '';
-
-            ensureArray(state.booking.tableData).forEach((row) => {
-                const wrapper = document.createElement('div');
-                wrapper.className = 'flex flex-col sm:flex-row sm:items-center gap-2 mb-3';
-                wrapper.innerHTML = `
-                    <span class="text-sm text-gray-600 w-32">${escapeHtml(row.typeOfSample || 'Sample Type')}</span>
-                    <input
-                        type="text"
-                        id="${escapeHtml(toId(row._id))}"
-                        value="${escapeHtml(row.barcodeId || row.confirmBarcodeId || '')}"
-                        class="mt-1 block w-full border border-gray-300 rounded px-3 py-2 focus:outline-none focus:ring focus:ring-blue-200"
-                    />
-                `;
-                refs.editForm.appendChild(wrapper);
-            });
-        }
-
-        async function loadExistingBooking() {
-            const urlParams = new URLSearchParams(window.location.search);
-            const storedRegId = safeJsonParse(localStorage.getItem('regId') || 'null', null);
-            const storedBooking = safeJsonParse(localStorage.getItem('booking') || 'null', null);
-            const sessionRegId = safeJsonParse(sessionStorage.getItem('regId') || 'null', null);
-            const sessionBooking = safeJsonParse(sessionStorage.getItem('booking') || 'null', null);
-            const bookingId = urlParams.get('id')
-                || urlParams.get('value1')
-                || urlParams.get('Name')
-                || sessionRegId
-                || storedRegId
-                || sessionBooking?.bookingId
-                || storedBooking?.bookingId;
-
-            const fallbackDocId = urlParams.get('_id')
-                || (urlParams.get('id') && urlParams.get('id').length === 24 ? urlParams.get('id') : null)
-                || storedBooking?._id
-                || sessionBooking?._id;
-
-            if (!bookingId && !fallbackDocId) {
-                throw new Error('Booking ID nahi mila');
-            }
-
-            const response = await fetch(`${BASE}/api/v1/user/getbooking`, {
-                method: 'POST',
-                credentials: 'include',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({
-                    value1: bookingId || fallbackDocId,
-                    id: fallbackDocId || ''
-                }),
-            });
-
-            const payload = await getResponseJson(response);
-            if (!response.ok) {
-                throw new Error(getResponseMessage(payload, 'Booking load nahi ho saki'));
-            }
-
-            const booking = payload.data || payload;
+        function applyEditContext(context) {
+            const booking = context?.booking || {};
+            state.editContext = context;
             state.booking = booking;
+            state.editVersion = context?.version ? String(context.version) : '';
+            state.removedItems = new Map();
+            state.unlockedSamples = new Set();
+            state.repriceExisting = false;
+            state.collectFollowsDue = false;
+            state.editInitial = null;
             state.bookingUserId = toId(booking.createdBy) || state.bookingUserId;
 
-            if (booking.bookingId) {
-                try {
-                    localStorage.setItem('regId', JSON.stringify(booking.bookingId));
-                    sessionStorage.setItem('regId', JSON.stringify(booking.bookingId));
-                    if (urlParams.get('Name') && urlParams.get('Name') !== booking.bookingId) {
-                        urlParams.set('Name', booking.bookingId);
-                        window.history.replaceState({ page: 'editbooking' }, '', `?${urlParams.toString()}`);
-                    }
-                } catch (e) {}
+            try {
+                sessionStorage.setItem('regId', JSON.stringify(booking.bookingId));
+                localStorage.setItem('regId', JSON.stringify(booking.bookingId));
+                const params = new URLSearchParams(window.location.search);
+                let changed = false;
+                if (safeDecode(params.get('Name')) !== booking.bookingId) {
+                    params.set('Name', booking.bookingId);
+                    changed = true;
+                }
+                if (params.has('_id') && safeDecode(params.get('_id')) !== toId(booking._id)) {
+                    params.set('_id', toId(booking._id));
+                    changed = true;
+                }
+                if (changed) {
+                    window.history.replaceState({ page: 'editbooking' }, '', `?${params.toString()}`);
+                }
+            } catch (_error) {
+                // storage / history can be blocked; the page works without them
             }
 
             if (refs.bookingId) refs.bookingId.value = booking.bookingId || '';
@@ -2812,16 +3070,839 @@
             });
             if (refs.patientPhone) refs.patientPhone.value = booking.patientPhone || '';
             if (refs.clinicalHistory) refs.clinicalHistory.value = booking.clinicalHistory || '';
-            if (refs.doctorName) refs.doctorName.value = booking.doctorName || booking.savedDoctor || '';
-            if (refs.labName) refs.labName.value = booking.labName || booking.savedLab || '';
-            if (refs.discountAmount) refs.discountAmount.value = toNumber(booking.discountamount) > 0 ? String(toNumber(booking.discountamount)) : '';
+            if (refs.fileInput) refs.fileInput.value = '';
+            restoreEditReportTexts();
+            if (refs.discountAmount) {
+                refs.discountAmount.value = toNumber(booking.discountamount) > 0 ? String(roundMoney(booking.discountamount)) : '';
+            }
+            refs.discountChips?.querySelectorAll('button[data-pct]').forEach((btn) => btn.classList.remove('is-active'));
+            if (refs.editRepriceToggle) refs.editRepriceToggle.checked = false;
+            if (refs.editCollectAmount) refs.editCollectAmount.value = '';
+            if (refs.editRefundAmount) refs.editRefundAmount.value = '';
+            if (refs.paymentNote) refs.paymentNote.value = '';
 
             const ageParts = parseAgeParts(booking.year);
             if (refs.ageValue) refs.ageValue.value = ageParts.ageValue;
             if (refs.ageUnit) refs.ageUnit.value = ageParts.ageUnit;
 
             hydrateLockedItemsFromBooking(booking);
-            populateEditBarcodeForm();
+            renderEditHeader();
+            renderEditNotes();
+            applyEditPermissionsUi();
+            renderEditHistory();
+            updateBookingMetaPeek();
+        }
+
+        // "Doctor / lab name on report" keep the booking's own text until the
+        // user picks another doctor or lab.
+        function restoreEditReportTexts() {
+            const booking = state.booking || {};
+            if (refs.doctorName) refs.doctorName.value = booking.doctorName || booking.savedDoctor || '';
+            if (refs.labName) refs.labName.value = booking.labName || booking.savedLab || '';
+        }
+
+        function syncEditDoctorText() {
+            if (state.editInitial && getSelectedDoctorId() !== state.editInitial.doctorId) {
+                updateDoctorField();
+                return;
+            }
+            const booking = state.booking || {};
+            if (refs.doctorName) refs.doctorName.value = booking.doctorName || booking.savedDoctor || '';
+        }
+
+        function renderEditHeader() {
+            const context = state.editContext || {};
+            const booking = state.booking || {};
+            if (refs.editCode) refs.editCode.textContent = booking.bookingId || '—';
+
+            const parts = [];
+            if (context.owner && !context.owner.isSelf) {
+                parts.push(`Booked by ${context.owner.name}`);
+            }
+            const when = [formatDisplayDate(booking.date), booking.time].filter(Boolean).join(', ');
+            if (when) parts.push(when);
+            if (context.report?.exists) parts.push('Report saved');
+            else if (context.samplesAccepted) parts.push('Samples accepted');
+            if (refs.editHeadSub) refs.editHeadSub.textContent = parts.join(' · ') || 'Patient, tests aur payment theek karein';
+
+            if (refs.editStatusPill) {
+                const view = EDIT_STATUS_VIEW[String(booking.status || '').trim().toLowerCase()] || [booking.status || 'Pending', 'is-blue'];
+                refs.editStatusPill.textContent = view[0];
+                refs.editStatusPill.className = `eb-badge ${view[1]}`;
+                refs.editStatusPill.hidden = false;
+            }
+
+            if (refs.editPayPill) {
+                const payment = context.payment || {};
+                if (payment.paymentTracked) {
+                    const status = String(payment.paymentStatus || '');
+                    const label = status === 'paid'
+                        ? 'Paid'
+                        : `${status === 'partial' ? 'Part paid' : 'Unpaid'} · due ${money(payment.dueAmount)}`;
+                    refs.editPayPill.textContent = label;
+                    refs.editPayPill.className = `eb-badge ${status === 'paid' ? 'is-green' : (status === 'partial' ? 'is-amber' : 'is-red')}`;
+                    refs.editPayPill.hidden = false;
+                } else {
+                    refs.editPayPill.hidden = true;
+                }
+            }
+
+            if (refs.cancelBookingBtn) refs.cancelBookingBtn.hidden = false;
+        }
+
+        function renderEditNotes() {
+            if (!refs.editNotes) return;
+            const notes = ensureArray(state.editContext?.notes).filter((note) => note?.text);
+            refs.editNotes.innerHTML = notes.map((note) => {
+                const warn = note.tone === 'warn';
+                return `<div class="eb-note${warn ? ' is-warn' : ''}"><i class="fas fa-${warn ? 'exclamation-triangle' : 'info-circle'}"></i><span>${escapeHtml(note.text)}</span></div>`;
+            }).join('');
+            refs.editNotes.hidden = notes.length === 0;
+        }
+
+        function applyEditPermissionsUi() {
+            const perms = state.editContext?.permissions || {};
+            const booking = state.booking || {};
+
+            if (refs.bookingId) refs.bookingId.readOnly = !perms.canChangeBookingId;
+            if (refs.editBookingIdHint) refs.editBookingIdHint.hidden = Boolean(perms.canChangeBookingId);
+
+            if (refs.openDoctorBtn) refs.openDoctorBtn.hidden = !perms.canChangeDoctor;
+            if (refs.editDoctorHint) {
+                refs.editDoctorHint.hidden = Boolean(perms.canChangeDoctor);
+                const textNode = refs.editDoctorHint.querySelector('span');
+                if (textNode) textNode.textContent = editLockText('doctor-locked', 'Referring doctor is booking ke liye fixed hai.');
+            }
+
+            refs.editPage?.classList.toggle('eb-no-add', !perms.canAddTests);
+            if (refs.editTestsLock) {
+                const lockText = !perms.canEditTests
+                    ? editLockText('tests-locked', 'Is booking ke tests sirf lab badal sakti hai.')
+                    : (!perms.canRemoveBookedTests ? editLockText('remove-locked', 'Booked tests ab hataye nahi ja sakte; naye tests add ho sakte hain.') : '');
+                refs.editTestsLock.hidden = !lockText;
+                const textNode = refs.editTestsLock.querySelector('span');
+                if (textNode) textNode.textContent = lockText;
+            }
+
+            // Discount: editable only where the booking page stores one.
+            const discountBox = refs.discountAmount?.closest('.nb-discount');
+            if (discountBox) {
+                const hasDiscount = toNumber(booking.discountamount) > 0;
+                discountBox.hidden = !perms.canEditDiscount && !hasDiscount;
+                if (refs.discountAmount) refs.discountAmount.readOnly = !perms.canEditDiscount;
+                if (refs.discountChips) refs.discountChips.hidden = !perms.canEditDiscount;
+            }
+
+            if (refs.editRepriceWrap) refs.editRepriceWrap.hidden = !perms.canReprice;
+        }
+
+        function editHistoryValue(field, value) {
+            if (Array.isArray(value)) return value.join(', ');
+            if (value === null || value === undefined || value === '') return '—';
+            if (field === 'date') return formatDisplayDate(value);
+            if (typeof value === 'object') return JSON.stringify(value);
+            return String(value);
+        }
+
+        function renderEditHistory() {
+            if (!refs.editHistoryList) return;
+            const edits = ensureArray(state.editContext?.lastEdits);
+            if (refs.editHistoryPeek) refs.editHistoryPeek.textContent = edits.length ? `· last ${edits.length} change${edits.length > 1 ? 's' : ''}` : '· no edits yet';
+            if (!edits.length) {
+                refs.editHistoryList.innerHTML = '<p class="eb-empty">Is booking me abhi tak koi edit nahi hua.</p>';
+                return;
+            }
+            refs.editHistoryList.innerHTML = edits.map((entry) => `
+                <li>
+                    <span class="eb-h-meta">${escapeHtml(formatDisplayDate(entry.at, true))}<br>${escapeHtml(entry.by || '')}</span>
+                    <span class="eb-h-change"><strong>${escapeHtml(EDIT_FIELD_LABELS[entry.field] || entry.field)}</strong>:
+                        <span class="eb-h-from">${escapeHtml(editHistoryValue(entry.field, entry.from))}</span>
+                        → ${escapeHtml(editHistoryValue(entry.field, entry.to))}</span>
+                </li>
+            `).join('');
+        }
+
+        function renderEditSelectedItem(item) {
+            const key = buildItemKey(item.itemType, item.itemId);
+            const safeKey = escapeHtml(key);
+            const name = `${escapeHtml(item.itemName || key)}${item.shortName ? ` (${escapeHtml(item.shortName)})` : ''}`;
+            const type = escapeHtml(item.itemType || '');
+            const rowStyle = 'justify-content:space-between;gap:10px;';
+
+            if (item.isRemoved) {
+                const isWallet = Boolean(state.editContext?.wallet?.isWalletBooking);
+                const refund = toNumber(state.editContext?.itemCharges?.[key]);
+                const refundText = isWallet ? (refund > 0 ? ` · wallet refund ${money(refund)}` : ' · no wallet refund') : '';
+                return `
+                    <span class="realSelectedTests eb-item is-removed" data-action="restore-item" data-item-key="${safeKey}" title="Undo: wapas booking me daalein" style="${rowStyle}">
+                        <span style="display:flex;flex-direction:column;">
+                            <strong>${name}</strong>
+                            <small><span class="eb-tag is-removed">Removed</span>Click to undo${escapeHtml(refundText)}</small>
+                        </span>
+                        <span>Rs. ${formatCurrency(item.price)}</span>
+                    </span>
+                `;
+            }
+
+            if (item.isExisting) {
+                const price = getItemEffectivePrice(item);
+                const repriced = isRepricedBookedItem(key, item) && roundMoney(price) !== roundMoney(item.price);
+                const priceNote = isRepricedBookedItem(key, item) ? 'current rate' : 'booked price';
+                const action = item.isRemovable ? 'remove-item' : 'locked-item';
+                const hint = item.isRemovable ? 'click to remove' : 'locked';
+                const title = item.isRemovable
+                    ? 'Click karke booking se hatayein (undo ho sakta hai)'
+                    : (editPerm('canEditTests')
+                        ? editLockText('remove-locked', 'Booked tests ab hataye nahi ja sakte.')
+                        : editLockText('tests-locked', 'Is booking ke tests sirf lab badal sakti hai.'));
+                return `
+                    <span class="realSelectedTests eb-item is-booked" data-action="${action}" data-item-key="${safeKey}" title="${escapeHtml(title)}" style="${rowStyle}">
+                        <span style="display:flex;flex-direction:column;">
+                            <strong>${name}</strong>
+                            <small><span class="eb-tag is-booked">Booked</span>${type} · ${priceNote} · ${hint}</small>
+                        </span>
+                        <span>${repriced ? `<span class="eb-old-price">${formatCurrency(item.price)}</span>` : ''}Rs. ${formatCurrency(price)}</span>
+                    </span>
+                `;
+            }
+
+            const sourceLabel = item.rateSource === 'doctor-rate-card' ? 'doctor price' : 'default price';
+            const groupLabel = item.selectedViaGroupName ? ` · ${escapeHtml(item.selectedViaGroupName)}` : '';
+            return `
+                <span class="realSelectedTests eb-item is-new" data-action="remove-item" data-item-key="${safeKey}" title="Click karke hatayein" style="${rowStyle}">
+                    <span style="display:flex;flex-direction:column;">
+                        <strong>${name}</strong>
+                        <small><span class="eb-tag is-new">New</span>${type} · ${sourceLabel}${groupLabel} · click to remove</small>
+                    </span>
+                    <span>Rs. ${formatCurrency(item.price)}</span>
+                </span>
+            `;
+        }
+
+        function getEditWalletEstimate() {
+            const wallet = state.editContext?.wallet;
+            if (!wallet?.isWalletBooking) return null;
+            const debit = roundMoney(Array.from(state.newSelectedItems.values()).reduce((sum, item) => sum + toNumber(item.price), 0));
+            const refund = roundMoney(Array.from(state.removedItems.keys()).reduce((sum, key) => sum + toNumber(state.editContext?.itemCharges?.[key]), 0));
+            const hasBalance = wallet.balance !== null && wallet.balance !== undefined;
+            const balanceAfter = hasBalance ? roundMoney(toNumber(wallet.balance) - debit + refund) : null;
+            const short = hasBalance && debit > refund && balanceAfter < -toNumber(wallet.overdraftLimit);
+            return { wallet, debit, refund, balanceAfter, short };
+        }
+
+        function syncEditBillDisplay() {
+            if (!state.editContext) return;
+            const booking = state.booking || {};
+            const added = Array.from(state.newSelectedItems.values());
+            const removed = Array.from(state.removedItems.values());
+            const addedTotal = roundMoney(added.reduce((sum, item) => sum + toNumber(item.price), 0));
+            const removedTotal = roundMoney(removed.reduce((sum, item) => sum + toNumber(item.price), 0));
+
+            if (refs.editBookedTotal) refs.editBookedTotal.textContent = formatCurrency(booking.total);
+            if (refs.editAddedRow) refs.editAddedRow.hidden = added.length === 0;
+            if (refs.editAddedCount) refs.editAddedCount.textContent = String(added.length);
+            if (refs.editAddedTotal) refs.editAddedTotal.textContent = formatCurrency(addedTotal);
+            if (refs.editRemovedRow) refs.editRemovedRow.hidden = removed.length === 0;
+            if (refs.editRemovedCount) refs.editRemovedCount.textContent = String(removed.length);
+            if (refs.editRemovedTotal) refs.editRemovedTotal.textContent = formatCurrency(removedTotal);
+
+            if (refs.editTestsSummary) {
+                const chips = [`<span class="eb-badge">${state.lockedItems.size} booked</span>`];
+                if (added.length) chips.push(`<span class="eb-badge is-green">+${added.length} new</span>`);
+                if (removed.length) chips.push(`<span class="eb-badge is-red">−${removed.length} removed</span>`);
+                refs.editTestsSummary.innerHTML = chips.join('');
+            }
+
+            const estimate = getEditWalletEstimate();
+            if (refs.editWallet) {
+                const show = Boolean(estimate && (estimate.debit > 0 || estimate.refund > 0));
+                refs.editWallet.hidden = !show;
+                if (show) {
+                    refs.editWallet.classList.toggle('is-short', estimate.short);
+                    if (refs.editWalletTitle) {
+                        refs.editWalletTitle.textContent = estimate.wallet.isSelf
+                            ? 'Your booking wallet'
+                            : `${estimate.wallet.ownerName || 'Booking account'} — booking wallet`;
+                    }
+                    if (refs.editWalletDebitRow) refs.editWalletDebitRow.hidden = estimate.debit <= 0;
+                    if (refs.editWalletDebit) refs.editWalletDebit.textContent = formatCurrency(estimate.debit);
+                    if (refs.editWalletRefundRow) refs.editWalletRefundRow.hidden = estimate.refund <= 0 && removed.length === 0;
+                    if (refs.editWalletRefund) refs.editWalletRefund.textContent = formatCurrency(estimate.refund);
+                    if (refs.editWalletBalanceRow) refs.editWalletBalanceRow.hidden = estimate.balanceAfter === null;
+                    if (refs.editWalletBalance && estimate.balanceAfter !== null) {
+                        refs.editWalletBalance.textContent = `${formatCurrency(estimate.balanceAfter)}${estimate.short ? ' (not enough)' : ''}`;
+                    }
+                }
+            }
+        }
+
+        function getEditPaymentState(net = getNetPayable()) {
+            const payment = state.editContext?.payment || {};
+            const paidSoFar = roundMoney(payment.amountPaid);
+            const due = roundMoney(Math.max(net - paidSoFar, 0));
+            const excess = roundMoney(Math.max(paidSoFar - net, 0));
+            const collect = Math.min(Math.max(roundMoney(refs.editCollectAmount?.value), 0), due);
+            const refund = Math.min(Math.max(roundMoney(refs.editRefundAmount?.value), 0), excess);
+            return {
+                tracked: Boolean(payment.paymentTracked),
+                net,
+                paidSoFar,
+                due,
+                excess,
+                collect,
+                refund,
+                dueAfter: roundMoney(Math.max(due - collect, 0)),
+                excessAfter: roundMoney(Math.max(excess - refund, 0)),
+                rawCollect: roundMoney(refs.editCollectAmount?.value),
+                rawRefund: roundMoney(refs.editRefundAmount?.value),
+            };
+        }
+
+        function syncEditPaymentDisplay(net) {
+            if (!state.editContext) return;
+            let pay = getEditPaymentState(net);
+            if (state.collectFollowsDue && refs.editCollectAmount) {
+                refs.editCollectAmount.value = pay.due > 0 ? String(pay.due) : '';
+                pay = getEditPaymentState(net);
+            }
+
+            if (refs.editPaidSoFar) {
+                refs.editPaidSoFar.textContent = pay.tracked || pay.paidSoFar > 0
+                    ? formatCurrency(pay.paidSoFar)
+                    : '0.00 (not recorded)';
+            }
+            if (refs.editCollectWrap) {
+                refs.editCollectWrap.hidden = pay.due <= 0;
+                if (pay.due <= 0 && refs.editCollectAmount) refs.editCollectAmount.value = '';
+            }
+            if (refs.editRefundWrap) {
+                refs.editRefundWrap.hidden = pay.excess <= 0;
+                if (pay.excess <= 0 && refs.editRefundAmount) refs.editRefundAmount.value = '';
+            }
+            pay = getEditPaymentState(net);
+            if (refs.editModeWrap) refs.editModeWrap.hidden = !(pay.rawCollect > 0 || pay.rawRefund > 0);
+
+            refs.editCollectFull?.classList.toggle('is-active', pay.due > 0 && pay.collect >= pay.due);
+            refs.editCollectNone?.classList.toggle('is-active', pay.collect <= 0);
+            refs.editRefundFull?.classList.toggle('is-active', pay.excess > 0 && pay.refund >= pay.excess);
+
+            const showExcess = pay.excessAfter > 0;
+            const amount = showExcess ? pay.excessAfter : pay.dueAfter;
+            if (refs.editDueLabel) refs.editDueLabel.textContent = showExcess ? 'Extra paid (refund due)' : 'Balance due after save';
+            if (refs.dueAmount) refs.dueAmount.textContent = formatCurrency(amount);
+            if (refs.dueBox) {
+                refs.dueBox.classList.toggle('is-due', !showExcess && pay.dueAfter > 0);
+                refs.dueBox.classList.toggle('is-paid', !showExcess && pay.dueAfter <= 0);
+                refs.dueBox.classList.toggle('is-excess', showExcess);
+            }
+            if (refs.paymentStatusPill) {
+                const paidAfter = pay.paidSoFar + pay.collect - pay.refund;
+                const status = showExcess ? 'excess' : (pay.dueAfter <= 0 ? 'paid' : (paidAfter > 0 ? 'partial' : 'unpaid'));
+                refs.paymentStatusPill.textContent = { excess: 'Overpaid', paid: 'Paid', partial: 'Partial', unpaid: 'Unpaid' }[status];
+                refs.paymentStatusPill.classList.toggle('is-partial', status === 'partial' || status === 'excess');
+                refs.paymentStatusPill.classList.toggle('is-unpaid', status === 'unpaid');
+            }
+            if (refs.mobileDue) refs.mobileDue.textContent = formatCurrency(pay.dueAfter);
+            refs.mobileDueWrap?.classList.toggle('is-due', pay.dueAfter > 0);
+        }
+
+        // ---------- change tracking ----------
+        function readEditFieldValues() {
+            const fields = getFormCommonFields();
+            return EDIT_TEXT_FIELDS.reduce((accumulator, key) => {
+                accumulator[key] = String(fields[key] ?? '').trim();
+                return accumulator;
+            }, {});
+        }
+
+        function readEditRowBarcodes() {
+            const values = new Map();
+            refs.tableBody?.querySelectorAll('tr[data-sample-type]').forEach((rowElement) => {
+                values.set(
+                    String(rowElement.getAttribute('data-sample-type') || '').toLowerCase(),
+                    String(rowElement.querySelector('input[name="barcodeId"]')?.value || '').trim()
+                );
+            });
+            return values;
+        }
+
+        function captureEditSnapshot() {
+            state.editInitial = {
+                fields: readEditFieldValues(),
+                doctorId: getSelectedDoctorId(),
+                labValue: refs.labSelect?.value || '',
+                discount: roundMoney(refs.discountAmount?.value),
+            };
+            syncEditDirtyState();
+        }
+
+        function isEditDoctorChanged() {
+            return Boolean(state.editInitial) && editPerm('canChangeDoctor') && getSelectedDoctorId() !== state.editInitial.doctorId;
+        }
+
+        function isEditLabChanged() {
+            return Boolean(state.editInitial) && Boolean(refs.labSelect) && refs.labSelect.value !== state.editInitial.labValue;
+        }
+
+        function getEditChangedFields() {
+            if (!state.editInitial) return [];
+            const now = readEditFieldValues();
+            return EDIT_TEXT_FIELDS.filter((key) => now[key] !== state.editInitial.fields[key]);
+        }
+
+        function getEditChangedBarcodeCount() {
+            let count = 0;
+            readEditRowBarcodes().forEach((barcode, sampleKey) => {
+                const original = state.existingSampleBarcodes.get(sampleKey);
+                if (original && barcode && barcode !== original) count += 1;
+            });
+            return count;
+        }
+
+        function computeEditChangeCount() {
+            if (!state.editInitial) return 0;
+            const pay = getEditPaymentState();
+            let count = getEditChangedFields().length;
+            if (isEditDoctorChanged()) count += 1;
+            if (isEditLabChanged()) count += 1;
+            count += state.newSelectedItems.size + state.removedItems.size;
+            count += getEditChangedBarcodeCount();
+            if (editPerm('canEditDiscount') && roundMoney(refs.discountAmount?.value) !== state.editInitial.discount) count += 1;
+            if (state.repriceExisting && editPerm('canReprice')) count += 1;
+            if (pay.collect > 0) count += 1;
+            if (pay.refund > 0) count += 1;
+            if (refs.fileInput?.files?.length) count += 1;
+            return count;
+        }
+
+        function syncEditDirtyState() {
+            if (!isEditMode || !refs.submitBtn) return;
+            const count = computeEditChangeCount();
+            refs.submitBtn.classList.toggle('is-ready', count > 0);
+            if (refs.editChangeCount) {
+                refs.editChangeCount.hidden = count === 0;
+                refs.editChangeCount.textContent = `${count} change${count === 1 ? '' : 's'}`;
+            }
+            if (refs.editSubmitLabel) refs.editSubmitLabel.textContent = count > 0 ? 'Review & save' : 'No changes yet';
+            if (refs.editResetBtn) refs.editResetBtn.disabled = count === 0;
+        }
+
+        // ---------- save ----------
+        function appendEditFormData(formData, { dryRun = false } = {}) {
+            const booking = state.booking || {};
+            const fields = readEditFieldValues();
+            const changedFields = new Set(getEditChangedFields());
+            const items = getCurrentSelectedItems();
+
+            formData.append('id', toId(booking._id));
+            formData.append('originalBookingId', booking.bookingId || '');
+            formData.append('expectedVersion', state.editVersion || '');
+            formData.append('dryRun', dryRun ? 'true' : 'false');
+
+            // Only what the user changed is sent: everything else keeps its saved
+            // value exactly (no silent re-formatting of untouched fields).
+            formData.append('patientName', fields.patientName);
+            EDIT_TEXT_FIELDS.forEach((key) => {
+                if (key === 'patientName' || !changedFields.has(key)) return;
+                if (key === 'bookingId') {
+                    if (editPerm('canChangeBookingId')) formData.append('newBookingId', fields.bookingId);
+                    return;
+                }
+                formData.append(key, fields[key]);
+            });
+
+            if (isEditDoctorChanged()) {
+                const option = refs.doctorSelect?.selectedOptions?.[0];
+                formData.append('savedDoctor', option?.textContent || '');
+                formData.append('savedDoctorId', getSelectedDoctorId() || '');
+                formData.append('savedDoctorEmail', option?.getAttribute('data-email') || '');
+                if (!changedFields.has('doctorName')) formData.append('doctorName', fields.doctorName);
+            }
+            if (isEditLabChanged()) {
+                const option = refs.labSelect?.selectedOptions?.[0];
+                formData.append('savedLab', refs.labSelect.value ? (option?.textContent || '') : '');
+                formData.append('savedLabId', getSelectedLabId() || '');
+                if (!changedFields.has('labName')) formData.append('labName', fields.labName);
+            }
+
+            if (editPerm('canEditDiscount')) {
+                formData.append('discountamount', String(Math.max(roundMoney(refs.discountAmount?.value), 0)));
+            }
+            if (state.repriceExisting && editPerm('canReprice')) {
+                formData.append('repriceExisting', 'true');
+            }
+
+            formData.append('selectedItems', JSON.stringify(getSelectedItemsForSave(items)));
+            formData.append('tableData', JSON.stringify(buildTablePayload()));
+
+            const pay = getEditPaymentState();
+            const mode = getSelectedPaymentMode();
+            const note = String(refs.paymentNote?.value || '').trim();
+            if (pay.collect > 0) {
+                formData.append('collectAmount', String(pay.collect));
+                formData.append('collectMode', mode);
+                formData.append('collectNote', note);
+            }
+            if (pay.refund > 0) {
+                formData.append('refundAmount', String(pay.refund));
+                formData.append('refundMode', mode);
+                formData.append('refundNote', note);
+            }
+
+            if (!dryRun && refs.fileInput?.files?.[0]) {
+                formData.append('file', refs.fileInput.files[0]);
+            }
+        }
+
+        // Checks the server would refuse anyway, answered before any request.
+        function getEditLocalError() {
+            const total = getSelectionTotal();
+            if (editPerm('canEditDiscount')) {
+                const discount = roundMoney(refs.discountAmount?.value);
+                if (discount < 0) return { message: 'Discount negative nahi ho sakta.', field: refs.discountAmount };
+                if (discount > total) {
+                    return { message: `Discount (${money(discount)}) bill total (${money(total)}) se zyada nahi ho sakta.`, field: refs.discountAmount };
+                }
+            }
+            const pay = getEditPaymentState();
+            if (pay.rawCollect > pay.due) {
+                return { message: `Receive amount (${money(pay.rawCollect)}) balance due (${money(pay.due)}) se zyada hai.`, field: refs.editCollectAmount };
+            }
+            if (pay.rawRefund > pay.excess) {
+                return { message: `Refund (${money(pay.rawRefund)}) extra paid amount (${money(pay.excess)}) se zyada hai.`, field: refs.editRefundAmount };
+            }
+            if (editPerm('canChangeBookingId')) {
+                const bookingId = String(refs.bookingId?.value || '').trim();
+                if (!bookingId) return { message: 'Booking ID khaali nahi ho sakti.', field: refs.bookingId };
+                if (!/^[A-Za-z0-9][A-Za-z0-9._\-/]{0,49}$/.test(bookingId)) {
+                    return { message: 'Booking ID me sirf letters, numbers aur - _ . / allowed hain (max 50).', field: refs.bookingId };
+                }
+            }
+            return null;
+        }
+
+        async function sendEditRequest({ dryRun }) {
+            const formData = new FormData();
+            appendEditFormData(formData, { dryRun });
+            const response = await fetch(`${BASE}/api/v1/user/editbookingbookedtests`, {
+                method: 'POST',
+                body: formData,
+                credentials: 'include',
+            });
+            const payload = await getResponseJson(response);
+            return { ok: response.ok, status: response.status, payload };
+        }
+
+        async function openBookingLabelPrint(bookingId) {
+            if (!bookingId) return;
+            try {
+                const engine = await ensureBarcodeEngine();
+                await engine.openBookingPrintModal({
+                    title: `Print Tube Barcodes — #${bookingId}`,
+                    bookingIds: [bookingId],
+                });
+            } catch (error) {
+                showMessage(error.message || 'Barcode print dialog open nahi ho saka.', 'error');
+            }
+        }
+
+        async function submitEditedBooking(submitOpts = {}) {
+            hideMessage();
+            if (!state.editContext) return;
+            const printAfterSave = Boolean(submitOpts?.printAfterSave);
+
+            if (computeEditChangeCount() === 0) {
+                if (printAfterSave) {
+                    await openBookingLabelPrint(state.booking?.bookingId);
+                    return;
+                }
+                showMessage('Abhi koi badlav nahi hua — save karne ko kuch nahi hai.', 'success');
+                return;
+            }
+
+            if (reportRequiredFieldsError(getCurrentSelectionSize())) {
+                return;
+            }
+            try {
+                validateBarcodes();
+            } catch (error) {
+                showMessage(error.message || 'Barcode validation failed.', 'error');
+                return;
+            }
+            const localError = getEditLocalError();
+            if (localError) {
+                showMessage(localError.message, 'error');
+                localError.field?.focus?.();
+                return;
+            }
+
+            setLoading(true, 'Changes check ho rahe hain…');
+            try {
+                const result = await sendEditRequest({ dryRun: true });
+                const message = getResponseMessage(result.payload, 'Changes check nahi ho paye.');
+                if (result.ok) {
+                    openEditReview({ preview: result.payload?.data?.preview, printAfterSave });
+                } else if (result.status === 402 && result.payload?.preview) {
+                    openEditReview({ preview: result.payload.preview, printAfterSave, blockingError: message });
+                } else if (result.status === 409) {
+                    openEditConflict(message);
+                } else {
+                    showMessage(message, 'error');
+                }
+            } catch (error) {
+                showMessage('Server tak pahunch nahi paaye. Internet check karke dobara try karein.', 'error');
+            } finally {
+                setLoading(false);
+                syncEditDirtyState();
+            }
+        }
+
+        function reviewRow(label, value, sub = '', extraClass = '') {
+            return `<li class="${extraClass}"><span>${escapeHtml(label)}${sub ? `<small>${escapeHtml(sub)}</small>` : ''}</span><span class="eb-rv-amt">${escapeHtml(value)}</span></li>`;
+        }
+
+        function reviewSection(title, rowsHtml) {
+            return rowsHtml ? `<div class="eb-rv-section"><h4>${escapeHtml(title)}</h4><ul class="eb-rv-list">${rowsHtml}</ul></div>` : '';
+        }
+
+        function reviewChangeText(from, to) {
+            return `${from || '—'} → ${to || '—'}`;
+        }
+
+        function renderEditReview(preview, { blockingError = '' } = {}) {
+            const parts = [];
+            const items = preview?.items || {};
+            const added = ensureArray(items.added);
+            const removed = ensureArray(items.removed);
+            const repriced = ensureArray(items.kept).filter((item) => roundMoney(item.price) !== roundMoney(item.previousPrice));
+
+            if (blockingError) {
+                parts.push(`<div class="eb-rv-alert is-error"><i class="fas fa-exclamation-circle"></i><span>${escapeHtml(blockingError)}</span></div>`);
+            }
+
+            const testRows = [
+                ...added.map((item) => reviewRow(item.name, `+${money(item.price)}`, `Added · ${item.type}`)),
+                ...removed.map((item) => reviewRow(
+                    item.name,
+                    `−${money(item.price)}`,
+                    item.refund === null || item.refund === undefined
+                        ? `Removed · ${item.type}`
+                        : `Removed · wallet refund ${money(item.refund)}`
+                )),
+                ...repriced.map((item) => reviewRow(item.name, `${money(item.previousPrice)} → ${money(item.price)}`, 'Re-rated to current price')),
+            ].join('');
+            parts.push(reviewSection('Tests', testRows));
+
+            const totals = preview?.totals || {};
+            const billChanged = roundMoney(totals.previousTotal) !== roundMoney(totals.newTotal)
+                || roundMoney(totals.previousDiscount) !== roundMoney(totals.discount)
+                || roundMoney(totals.previousNet) !== roundMoney(totals.newNet);
+            const billRows = !billChanged ? '' : [
+                reviewRow('Bill total', reviewChangeText(money(totals.previousTotal), money(totals.newTotal))),
+                roundMoney(totals.previousDiscount) !== roundMoney(totals.discount) || roundMoney(totals.discount) > 0
+                    ? reviewRow('Discount', reviewChangeText(money(totals.previousDiscount), money(totals.discount)))
+                    : '',
+                reviewRow('Net payable', reviewChangeText(money(totals.previousNet), money(totals.newNet)), '', 'is-total'),
+            ].join('');
+            parts.push(reviewSection('Bill', billRows));
+
+            const wallet = preview?.wallet;
+            if (wallet) {
+                const walletRows = [
+                    wallet.debit > 0 ? reviewRow('Charge for added tests', `−${money(wallet.debit)}`) : '',
+                    wallet.refund > 0 ? reviewRow('Refund for removed tests', `+${money(wallet.refund)}`) : '',
+                    wallet.commissionReversed > 0 ? reviewRow('Commission taken back from upline', money(wallet.commissionReversed)) : '',
+                    wallet.commissionPaid > 0 ? reviewRow('Commission paid to upline', money(wallet.commissionPaid)) : '',
+                    wallet.balanceAfter !== null && wallet.balanceAfter !== undefined
+                        ? reviewRow('Wallet balance', reviewChangeText(money(wallet.balance), money(wallet.balanceAfter)), '', 'is-total')
+                        : '',
+                ].join('');
+                parts.push(reviewSection(wallet.isSelf ? 'Your booking wallet' : `${wallet.ownerName || 'Booking account'} — wallet`, walletRows));
+            }
+
+            const ledger = preview?.ledger;
+            if (ledger && roundMoney(ledger.adjustment)) {
+                const adjustment = roundMoney(ledger.adjustment);
+                parts.push(reviewSection('Lab ledger record', reviewRow(
+                    'Booking amount in ledger',
+                    reviewChangeText(money(ledger.from), money(ledger.to)),
+                    adjustment > 0
+                        ? `Adjustment entry +${money(adjustment)}`
+                        : `Adjustment entry −${money(Math.abs(adjustment))}`,
+                    'is-total'
+                )));
+            }
+
+            const payment = preview?.payment || {};
+            if (payment.collect > 0 || payment.refund > 0 || payment.tracked) {
+                const paymentRows = [
+                    reviewRow('Paid so far', money(payment.paidSoFar)),
+                    payment.collect > 0 ? reviewRow('Receive now', `+${money(payment.collect)}`) : '',
+                    payment.refund > 0 ? reviewRow('Refund to patient', `−${money(payment.refund)}`) : '',
+                    payment.excessAfterPayment > 0
+                        ? reviewRow('Extra paid (refund due)', money(payment.excessAfterPayment), '', 'is-total')
+                        : reviewRow('Balance due after save', money(payment.dueAfterPayment), '', 'is-total'),
+                ].join('');
+                parts.push(reviewSection('Patient payment', paymentRows));
+            }
+
+            const status = preview?.status || {};
+            const hidden = new Set(['tests', 'total', 'discountamount', 'paymentReceived', 'paymentRefunded']);
+            const otherRows = ensureArray(preview?.changes)
+                .filter((change) => !hidden.has(change.field))
+                .map((change) => reviewRow(
+                    EDIT_FIELD_LABELS[change.field] || change.field,
+                    reviewChangeText(editHistoryValue(change.field, change.from), editHistoryValue(change.field, change.to))
+                ));
+            if (status.from !== status.to) {
+                otherRows.push(reviewRow('Status', reviewChangeText(status.from, status.to)));
+            }
+            parts.push(reviewSection('Other changes', otherRows.join('')));
+
+            ensureArray(preview?.warnings).forEach((warning) => {
+                parts.push(`<div class="eb-rv-alert"><i class="fas fa-info-circle"></i><span>${escapeHtml(warning)}</span></div>`);
+            });
+
+            if (!blockingError && !testRows && !otherRows.length && !(payment.collect > 0 || payment.refund > 0)
+                && !(ledger && roundMoney(ledger.adjustment))
+                && roundMoney(totals.previousNet) === roundMoney(totals.newNet)) {
+                parts.push('<div class="eb-rv-alert is-ok"><i class="fas fa-check-circle"></i><span>Server ke hisaab se koi asli badlav nahi hai. Save karne par sirf attachment / formatting update hogi.</span></div>');
+            }
+
+            return parts.filter(Boolean).join('');
+        }
+
+        function setReviewOpen(open) {
+            if (!refs.editReview) return;
+            refs.editReview.classList.toggle('is-open', open);
+            if (!open) state.editReviewPending = null;
+        }
+
+        function openEditReview({ preview, printAfterSave = false, blockingError = '' }) {
+            if (!refs.editReview || !refs.editReviewBody) return;
+            state.editReviewPending = { printAfterSave, blocked: Boolean(blockingError) };
+            if (refs.editReviewTitle) refs.editReviewTitle.textContent = 'Review changes';
+            if (refs.editReviewSub) refs.editReviewSub.textContent = `Booking #${state.booking?.bookingId || ''} — save karne se pehle ek baar check kar lijiye`;
+            refs.editReviewBody.innerHTML = renderEditReview(preview, { blockingError });
+            if (refs.editReviewConfirm) {
+                refs.editReviewConfirm.hidden = false;
+                refs.editReviewConfirm.disabled = Boolean(blockingError);
+            }
+            if (refs.editReviewPrint) {
+                refs.editReviewPrint.hidden = false;
+                refs.editReviewPrint.disabled = Boolean(blockingError);
+            }
+            if (refs.editReviewReload) refs.editReviewReload.hidden = true;
+            setReviewOpen(true);
+            window.requestAnimationFrame(() => {
+                (printAfterSave ? refs.editReviewPrint : refs.editReviewConfirm)?.focus?.();
+            });
+        }
+
+        function openEditConflict(message) {
+            if (!refs.editReview || !refs.editReviewBody) {
+                showMessage(message, 'error');
+                return;
+            }
+            state.editReviewPending = { conflict: true };
+            if (refs.editReviewTitle) refs.editReviewTitle.textContent = 'Booking badal chuki hai';
+            if (refs.editReviewSub) refs.editReviewSub.textContent = 'Aapke screen kholne ke baad kisi aur ne yeh booking update ki';
+            refs.editReviewBody.innerHTML = `
+                <div class="eb-rv-alert is-error"><i class="fas fa-users"></i><span>${escapeHtml(message || 'Booking kisi aur ne update kar di hai.')}</span></div>
+                <div class="eb-rv-alert"><i class="fas fa-info-circle"></i><span>Latest booking load karein, phir apne changes dobara karein. Purane version par save karne se dusre ka kaam mit jaata, isliye save roka gaya.</span></div>
+            `;
+            if (refs.editReviewConfirm) refs.editReviewConfirm.hidden = true;
+            if (refs.editReviewPrint) refs.editReviewPrint.hidden = true;
+            if (refs.editReviewReload) refs.editReviewReload.hidden = false;
+            refs.editReview.classList.add('is-open');
+        }
+
+        async function confirmEditSave({ print = false } = {}) {
+            const pending = state.editReviewPending;
+            if (!pending || pending.blocked || pending.conflict) return;
+            const printAfterSave = Boolean(print || pending.printAfterSave);
+
+            if (refs.editReviewConfirm) refs.editReviewConfirm.disabled = true;
+            if (refs.editReviewPrint) refs.editReviewPrint.disabled = true;
+            setLoading(true, 'Booking save ho rahi hai…');
+            try {
+                const result = await sendEditRequest({ dryRun: false });
+                const message = getResponseMessage(result.payload, 'Booking update nahi ho saki.');
+                if (!result.ok) {
+                    if (result.status === 409) {
+                        openEditConflict(message);
+                    } else {
+                        refs.editReviewBody?.insertAdjacentHTML(
+                            'afterbegin',
+                            `<div class="eb-rv-alert is-error"><i class="fas fa-exclamation-circle"></i><span>${escapeHtml(message)}</span></div>`
+                        );
+                        refs.editReviewBody?.scrollTo?.({ top: 0, behavior: 'smooth' });
+                    }
+                    return;
+                }
+
+                setReviewOpen(false);
+                const savedBookingId = result.payload?.data?.bookingId || state.booking?.bookingId;
+                patientTitleController.recordTitleUsage(refs.patientTitle?.value || '');
+
+                try {
+                    await reloadEditBooking({ bookingId: savedBookingId, docId: toId(state.booking?._id) });
+                    showMessage(`${result.payload?.message || 'Booking update ho gayi.'} ✓`, 'success');
+                } catch (reloadError) {
+                    showMessage('Booking save ho gayi, lekin naya data load nahi hua. Page refresh karke dekhein.', 'success');
+                }
+
+                if (printAfterSave) {
+                    await openBookingLabelPrint(savedBookingId);
+                }
+            } catch (error) {
+                refs.editReviewBody?.insertAdjacentHTML(
+                    'afterbegin',
+                    '<div class="eb-rv-alert is-error"><i class="fas fa-wifi"></i><span>Server tak pahunch nahi paaye. Booking save hui ya nahi, yeh "Load latest" se check karein.</span></div>'
+                );
+                if (refs.editReviewReload) refs.editReviewReload.hidden = false;
+            } finally {
+                setLoading(false);
+                if (state.editReviewPending && !state.editReviewPending.conflict) {
+                    if (refs.editReviewConfirm) refs.editReviewConfirm.disabled = false;
+                    if (refs.editReviewPrint) refs.editReviewPrint.disabled = false;
+                }
+                syncEditDirtyState();
+            }
+        }
+
+        async function reloadEditBooking(target = null) {
+            const context = await fetchEditContext(target || {
+                bookingId: state.booking?.bookingId || '',
+                docId: toId(state.booking?._id),
+            });
+            applyEditContext(context);
+            if (editPerm('canChangeDoctor') && state.doctors.length === 0) {
+                await fetchDoctors(toId(state.booking?.savedDoctorId));
+            }
+            setDoctorFromBooking();
+            setLabFromBooking();
+            restoreEditReportTexts();
+            await loadCatalogSafely({ preserveSelection: false });
+            restoreEditReportTexts();
+            renderEverything();
+            captureEditSnapshot();
+        }
+
+        async function discardEditChanges() {
+            if (computeEditChangeCount() > 0 && !window.confirm('Aapke saare unsaved changes hata diye jayenge. Continue?')) {
+                return;
+            }
+            hideMessage();
+            setLoading(true, 'Booking dobara load ho rahi hai…');
+            try {
+                await reloadEditBooking();
+            } catch (error) {
+                showMessage(error.message || 'Booking reload nahi ho saki.', 'error');
+            } finally {
+                setLoading(false);
+                syncEditDirtyState();
+            }
         }
 
         async function loadLastBooking() {
@@ -2853,6 +3934,31 @@
             if (!refs.doctorSelect) return;
 
             const bookingDoctorId = toId(state.booking?.savedDoctorId);
+            const bookingDoctorLabel = String(state.booking?.savedDoctor || state.booking?.doctorName || '').trim();
+
+            if (isEditMode) {
+                const bookedOptionHtml = `<option value="${escapeHtml(bookingDoctorId)}" doctor-id="${escapeHtml(bookingDoctorId)}" data-email="${escapeHtml(state.booking?.savedDoctorEmail || '')}" data-booked="true">${escapeHtml(bookingDoctorLabel || 'Self')}</option>`;
+                if (!editPerm('canChangeDoctor')) {
+                    // fixed: the booking's doctor (the owner's rate card) only
+                    refs.doctorSelect.innerHTML = bookedOptionHtml;
+                    refs.doctorSelect.disabled = true;
+                    refs.doctorSelect.value = bookingDoctorId;
+                    state.selectedDoctorId = bookingDoctorId;
+                    return;
+                }
+                // a doctor deleted since the booking stays selectable as it was
+                if (bookingDoctorId && !Array.from(refs.doctorSelect.options).some((option) => option.value === bookingDoctorId)) {
+                    refs.doctorSelect.insertAdjacentHTML('afterbegin', bookedOptionHtml);
+                    refs.doctorSelect.disabled = false;
+                }
+                refs.doctorSelect.value = bookingDoctorId && Array.from(refs.doctorSelect.options).some((option) => option.value === bookingDoctorId)
+                    ? bookingDoctorId
+                    : (state.selfDoctorId || refs.doctorSelect.value);
+                state.selectedDoctorId = refs.doctorSelect.value;
+                updateDoctorField();
+                return;
+            }
+
             const doctorIdToSelect = bookingDoctorId && state.doctors.some((doctor) => toId(doctor._id) === bookingDoctorId)
                 ? bookingDoctorId
                 : (state.selfDoctorId || refs.doctorSelect.value);
@@ -3208,11 +4314,7 @@
             dialogs.open({
                 bookingId: state.booking.bookingId,
                 onDone: () => {
-                    setTimeout(() => {
-                        if (typeof window.loadPage === 'function') {
-                            window.loadPage('allcases');
-                        }
-                    }, 700);
+                    setTimeout(goBackToBookingList, 700);
                 },
             });
         }
@@ -3497,7 +4599,7 @@
                     if (window.__lfBookingHotkeys === handler) window.__lfBookingHotkeys = null;
                     return;
                 }
-                if (document.querySelector('.modal.active')) return;
+                if (document.querySelector('.modal.active, .eb-review.is-open')) return;
 
                 const mod = event.ctrlKey || event.metaKey;
                 if (mod && event.key === 'Enter') {
@@ -3609,23 +4711,157 @@
         function bindEditModeEvents() {
             if (!isEditMode) return;
 
-            refs.submitBtn?.addEventListener('click', submitEditedBooking);
+            refs.submitBtn?.addEventListener('click', () => submitEditedBooking());
             refs.cancelBookingBtn?.addEventListener('click', async () => {
+                if (computeEditChangeCount() > 0
+                    && !window.confirm('Is booking me unsaved changes hain. Unhe chhodkar booking cancel karein?')) {
+                    return;
+                }
                 try {
                     await cancelCurrentBooking();
                 } catch (error) {
                     showMessage(error.message || 'Booking cancel nahi ho saki.', 'error');
                 }
             });
-            refs.openEditPopup?.addEventListener('click', () => refs.editPopup?.classList.remove('hidden'));
-            refs.closeEditPopup?.addEventListener('click', () => refs.editPopup?.classList.add('hidden'));
-            refs.saveEditForm?.addEventListener('click', async () => {
-                try {
-                    await saveEditedBarcodes();
-                } catch (error) {
-                    showMessage(error.message || 'Barcode update nahi ho paye.', 'error');
+
+            const leave = () => {
+                if (computeEditChangeCount() > 0
+                    && !window.confirm('Aapke unsaved changes save nahi hue hain. Bina save kiye wapas jaayein?')) {
+                    return;
+                }
+                goBackToBookingList();
+            };
+            refs.editBackBtn?.addEventListener('click', leave);
+            refs.editBlockedBack?.addEventListener('click', goBackToBookingList);
+            refs.editResetBtn?.addEventListener('click', discardEditChanges);
+
+            // Booked lines: remove is handled by the shared list; here undo and
+            // the reason a line is locked.
+            refs.selectedList?.addEventListener('click', (event) => {
+                const restore = event.target.closest('[data-action="restore-item"]');
+                if (restore) {
+                    const key = restore.getAttribute('data-item-key');
+                    const item = state.removedItems.get(key);
+                    if (item) {
+                        state.lockedItems.set(key, item);
+                        state.removedItems.delete(key);
+                        renderEverything();
+                    }
+                    return;
+                }
+                const locked = event.target.closest('[data-action="locked-item"]');
+                if (locked) {
+                    showMessage(locked.getAttribute('title') || 'Yeh test is booking se hataya nahi ja sakta.', 'error');
                 }
             });
+
+            refs.tableBody?.addEventListener('click', (event) => {
+                const toggle = event.target.closest('[data-action="unlock-barcode"], [data-action="relock-barcode"]');
+                if (!toggle) return;
+                syncRowsFromDom();
+                const sampleKey = String(toggle.getAttribute('data-sample') || '').toLowerCase();
+                if (toggle.getAttribute('data-action') === 'unlock-barcode') {
+                    state.unlockedSamples.add(sampleKey);
+                } else {
+                    state.unlockedSamples.delete(sampleKey);
+                }
+                renderRows();
+                if (toggle.getAttribute('data-action') === 'unlock-barcode') {
+                    const rowElement = Array.from(refs.tableBody.querySelectorAll('tr[data-sample-type]'))
+                        .find((row) => String(row.getAttribute('data-sample-type') || '').toLowerCase() === sampleKey);
+                    const input = rowElement?.querySelector('input[name="barcodeId"]');
+                    input?.focus();
+                    input?.select?.();
+                }
+            });
+
+            refs.editRepriceToggle?.addEventListener('change', () => {
+                state.repriceExisting = Boolean(refs.editRepriceToggle.checked);
+                renderEverything();
+            });
+
+            refs.labSelect?.addEventListener('change', () => {
+                // back on the booked lab: its own report text comes back too
+                if (state.editInitial && refs.labSelect.value === state.editInitial.labValue && refs.labName) {
+                    refs.labName.value = state.booking?.labName || state.booking?.savedLab || '';
+                }
+                syncEditDirtyState();
+            });
+
+            // ---- patient payment ----
+            refs.editCollectAmount?.addEventListener('input', () => {
+                state.collectFollowsDue = false;
+                syncPaymentDisplay();
+            });
+            refs.editCollectAmount?.addEventListener('blur', () => {
+                const pay = getEditPaymentState();
+                if (pay.rawCollect > pay.due) refs.editCollectAmount.value = pay.due > 0 ? String(pay.due) : '';
+                if (pay.rawCollect < 0) refs.editCollectAmount.value = '';
+                syncPaymentDisplay();
+            });
+            refs.editCollectFull?.addEventListener('click', () => {
+                state.collectFollowsDue = true;
+                syncPaymentDisplay();
+            });
+            refs.editCollectNone?.addEventListener('click', () => {
+                state.collectFollowsDue = false;
+                if (refs.editCollectAmount) refs.editCollectAmount.value = '';
+                syncPaymentDisplay();
+            });
+            refs.editRefundAmount?.addEventListener('input', () => syncPaymentDisplay());
+            refs.editRefundAmount?.addEventListener('blur', () => {
+                const pay = getEditPaymentState();
+                if (pay.rawRefund > pay.excess) refs.editRefundAmount.value = pay.excess > 0 ? String(pay.excess) : '';
+                if (pay.rawRefund < 0) refs.editRefundAmount.value = '';
+                syncPaymentDisplay();
+            });
+            refs.editRefundFull?.addEventListener('click', () => {
+                const pay = getEditPaymentState();
+                if (refs.editRefundAmount) refs.editRefundAmount.value = pay.excess > 0 ? String(pay.excess) : '';
+                syncPaymentDisplay();
+            });
+
+            // any other field: refresh the change counter
+            let dirtyFrame = 0;
+            const scheduleDirty = () => {
+                if (dirtyFrame) return;
+                dirtyFrame = window.requestAnimationFrame(() => {
+                    dirtyFrame = 0;
+                    syncEditDirtyState();
+                });
+            };
+            refs.editLayout?.addEventListener('input', scheduleDirty);
+            refs.editLayout?.addEventListener('change', scheduleDirty);
+
+            // ---- review dialog ----
+            const closeReview = () => setReviewOpen(false);
+            refs.editReviewClose?.addEventListener('click', closeReview);
+            refs.editReviewBack?.addEventListener('click', closeReview);
+            refs.editReview?.addEventListener('click', (event) => {
+                if (event.target === refs.editReview) closeReview();
+            });
+            refs.editReviewConfirm?.addEventListener('click', () => confirmEditSave({ print: false }));
+            refs.editReviewPrint?.addEventListener('click', () => confirmEditSave({ print: true }));
+            refs.editReviewReload?.addEventListener('click', async () => {
+                setReviewOpen(false);
+                hideMessage();
+                setLoading(true, 'Latest booking load ho rahi hai…');
+                try {
+                    await reloadEditBooking();
+                    showMessage('Latest booking load ho gayi. Ab apne changes dobara karein.', 'success');
+                } catch (error) {
+                    showMessage(error.message || 'Booking reload nahi ho saki.', 'error');
+                } finally {
+                    setLoading(false);
+                    syncEditDirtyState();
+                }
+            });
+            document.addEventListener('keydown', (event) => {
+                if (event.key === 'Escape' && refs.editReview?.classList.contains('is-open') && refs.editReview.isConnected) {
+                    closeReview();
+                }
+            });
+            bindModalElevation(refs.editReview, (el) => el.classList.contains('is-open'));
         }
 
         function bindNewModeEvents() {
@@ -3665,26 +4901,42 @@
 
         async function initializeEditBookingPage() {
             hideSingleLayerFields();
+            const target = readEditTarget();
+            if (refs.editCode && target.bookingId) refs.editCode.textContent = target.bookingId;
 
-            await loadExistingBooking();
-            await settleInitializationTasks([
-                { label: 'Doctors list', run: () => fetchDoctors(toId(state.booking?.savedDoctorId)) },
-                { label: 'Labs list', run: () => fetchLabs(toId(state.booking?.savedLabId)) },
-                {
-                    label: 'Franchisee list',
-                    run: () => fetchSubFranchisees(
-                        toId(state.booking?.subFranchiseeId),
-                        state.booking?.subFranchisee || state.booking?.franchisee || ''
-                    ),
-                },
-                { label: 'Last booking summary', run: () => loadLastBooking() },
-            ]);
+            setLoading(true, 'Booking load ho rahi hai…');
+            try {
+                let context;
+                try {
+                    context = await fetchEditContext(target);
+                } catch (error) {
+                    showEditBlocked(error, target);
+                    return;
+                }
 
-            setDoctorFromBooking();
-            setLabFromBooking();
-            setFranchiseeFromBooking();
-            await loadCatalogSafely({ preserveSelection: false });
-            renderEverything();
+                if (refs.editBlocked) refs.editBlocked.hidden = true;
+                if (refs.editLayout) refs.editLayout.hidden = false;
+                applyEditContext(context);
+
+                await settleInitializationTasks([
+                    {
+                        label: 'Doctors list',
+                        run: () => (editPerm('canChangeDoctor') ? fetchDoctors(toId(state.booking?.savedDoctorId)) : Promise.resolve([])),
+                    },
+                    { label: 'Labs list', run: () => fetchLabs(toId(state.booking?.savedLabId)) },
+                ]);
+
+                setDoctorFromBooking();
+                setLabFromBooking();
+                restoreEditReportTexts();
+                await loadCatalogSafely({ preserveSelection: false });
+                restoreEditReportTexts();
+                renderEverything();
+                captureEditSnapshot();
+            } finally {
+                setLoading(false);
+                syncEditDirtyState();
+            }
         }
 
         try {

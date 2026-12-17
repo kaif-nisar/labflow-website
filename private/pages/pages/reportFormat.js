@@ -143,6 +143,30 @@
   /* ── Tiny Safe Utilities ────────────────────────────────────────────── */
   const helpers = () => window.ReportActionHelpers || {};
 
+  /** Loads /pages/pages/reportAction.shared.js once if no page has loaded it yet. */
+  let reportHelpersPromise = null;
+  function loadReportActionHelpers() {
+    if (typeof window.ReportActionHelpers?.openSendReportDialog === "function") {
+      return Promise.resolve(window.ReportActionHelpers);
+    }
+    if (!reportHelpersPromise) {
+      reportHelpersPromise = new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = `pages/pages/reportAction.shared.js?t=${Date.now()}`;
+        script.async = false;
+        script.dataset.reportActionHelper = "true";
+        script.onload = () => resolve(helpers());
+        script.onerror = () => {
+          reportHelpersPromise = null;
+          script.remove();
+          reject(new Error("reportAction.shared.js could not be loaded"));
+        };
+        document.body.appendChild(script);
+      });
+    }
+    return reportHelpersPromise;
+  }
+
   const parseNum = (val, fallback = 0) => {
     const n = Number.parseFloat(val);
     return Number.isFinite(n) ? n : fallback;
@@ -2239,82 +2263,48 @@
       h.bindPageLevelEnterShortcut({ onEnter: navigateToEnterResult });
     }
 
-    // Send Report Modal (WhatsApp / Email)
-    const popupModal = document.getElementById("popupModal");
-    const closePopup = document.getElementById("closePopup");
-    const tabWa = document.getElementById("rf0TabWhatsapp");
-    const tabEm = document.getElementById("rf0TabEmail");
-    const panelWa = document.getElementById("rf0PanelWhatsapp");
-    const panelEm = document.getElementById("rf0PanelEmail");
-
-    const activateSendTab = (mode) => {
-      const isWa = mode === "wa";
-      tabWa?.classList.toggle("is-active", isWa);
-      tabEm?.classList.toggle("is-active", !isWa);
-      if (panelWa) panelWa.style.display = isWa ? "block" : "none";
-      if (panelEm) panelEm.style.display = isWa ? "none" : "block";
-    };
-
-    tabWa?.addEventListener("click", () => activateSendTab("wa"));
-    tabEm?.addEventListener("click", () => activateSendTab("em"));
-    closePopup?.addEventListener("click", () => {
-      if (popupModal) popupModal.style.display = "none";
-    });
-
-    sendBtn?.addEventListener("click", () => {
-      const waInput = document.getElementById("rf0WhatsappInput");
-      const emInput = document.getElementById("rf0EmailInput");
-      if (waInput && !waInput.value) {
-        waInput.value = cleanString(state.booking?.mobile || state.displayReport?.mobile || "");
-      }
-      if (emInput && !emInput.value) {
-        emInput.value = cleanString(state.booking?.email || state.displayReport?.email || "");
-      }
-      activateSendTab("wa");
-      if (popupModal) popupModal.style.display = "flex";
-    });
-
-    document.getElementById("rf0SendWhatsappBtn")?.addEventListener("click", () => {
-      const rawPhone = cleanString(document.getElementById("rf0WhatsappInput")?.value || "");
-      const digits = rawPhone.replace(/[^\d]/g, "");
-      if (!digits) {
-        alert("Please enter a valid WhatsApp number.");
+    // Send Report: the shared dialog (/js/reportShareDialog.js) used by every
+    // report page. It prefills the patient's LIVE mobile number (this page
+    // used to read booking.mobile, a field that does not exist, and sent a
+    // dead link: /pages/download_reports.html?report=...).
+    sendBtn?.addEventListener("click", async () => {
+      const report = state.displayReport || state.fullReport || {};
+      // The admin shell runs only this page's own script, so the shared helpers
+      // may not be loaded yet when this format is the first report page opened.
+      const h = await loadReportActionHelpers().catch(() => helpers());
+      if (typeof h.openSendReportDialog !== "function") {
+        alert("Send Report is not available. Please reload the page.");
         return;
       }
-      const normalizedPhone = digits.length === 10 ? `91${digits}` : digits;
-      const publicUrl = `${state.origin}/pages/download_reports.html?report=${encodeURIComponent(
-        state.reportId
-      )}`;
-      const patientName = cleanString(state.displayReport?.patientName || "Patient");
-      const msg = encodeURIComponent(
-        `Hello ${patientName}, your diagnostic lab report is ready. View/Download PDF: ${publicUrl}`
-      );
-      window.open(`https://wa.me/${normalizedPhone}?text=${msg}`, "_blank", "noopener");
-      if (typeof h.trackAction === "function") {
-        h.trackAction({ reportId: state.reportId, actionType: "whatsapp" }).catch(() => {});
+      try {
+        await h.openSendReportDialog({
+          report: { ...report, bookingId: report.bookingId || state.bookingId },
+          bookingId: report.bookingId || state.bookingId || state.reportId,
+          phoneSources: [report, state.booking],
+          email: cleanString(
+            (typeof h.resolveDoctorEmail === "function" ? h.resolveDoctorEmail(report) : "")
+            || report?.contactDefaults?.email || state.booking?.email || ""
+          ),
+          publicUrl: buildPatientReportLink(),
+          getPdfBlob: () => requestRenderedPdfBlob({ withLetterhead: hasLetterheadAvailable() }),
+          sendEmail: async ({ email, pdfBlob }) => {
+            if (typeof h.sendPdfByEmail !== "function") throw new Error("Email is not available.");
+            return h.sendPdfByEmail({
+              email,
+              pdfBlob,
+              report,
+              clientActionId: h.createActionRequestId?.("email"),
+            });
+          },
+          onWhatsappOpened: () => h.trackAction?.({
+            reportId: state.reportId,
+            bookingId: report.bookingId || state.bookingId,
+            action: "whatsappOpen",
+          }),
+        });
+      } catch (e) {
+        alert(e?.message || "Send Report could not be opened.");
       }
-    });
-
-    document.getElementById("rf0SendEmailBtn")?.addEventListener("click", async () => {
-      const email = cleanString(document.getElementById("rf0EmailInput")?.value || "");
-      if (!email) {
-        alert("Please enter recipient email address.");
-        return;
-      }
-      const btn = document.getElementById("rf0SendEmailBtn");
-      await runWithButtonLoading(btn, "Sending Email...", async () => {
-        const pdfBlob = await requestRenderedPdfBlob({ withLetterhead: hasLetterheadAvailable() });
-        if (typeof h.sendPdfByEmail === "function") {
-          await h.sendPdfByEmail({
-            email,
-            pdfBlob,
-            report: state.displayReport || state.fullReport,
-            clientActionId: h.createActionRequestId?.(),
-          });
-        }
-        alert(`Report PDF sent successfully to ${email}`);
-        if (popupModal) popupModal.style.display = "none";
-      }).catch((e) => alert(e?.message || "Failed to send email"));
     });
 
     // Mount responsive action dock + counters
@@ -2327,7 +2317,11 @@
     };
 
     if (typeof h.applyActionCounts === "function" && typeof h.fetchActionStats === "function") {
-      h.fetchActionStats(state.reportId)
+      // fetchActionStats takes { reportId, bookingId } (a bare id sent neither: 500)
+      h.fetchActionStats({
+        reportId: state.fullReport?._id || state.reportId,
+        bookingId: state.fullReport?.bookingId || state.bookingId || "",
+      })
         .then((stats) => {
           if (!stats) return;
           h.applyActionCounts({
@@ -2351,13 +2345,21 @@
   }
 
   /* ── Data Hydration Helpers ────────────────────────────────────────── */
+  /** Public report page (QR code + WhatsApp link): ?value=<report id>&id=<tenant id>. */
+  function buildPatientReportLink() {
+    const tenantId = cleanString(
+      state.fullReport?.tenantId?._id || state.fullReport?.tenantId
+      || state.user?.tenantId?._id || window.user?.tenantId?._id || ""
+    );
+    const params = new URLSearchParams({ value: state.reportId || state.bookingId || "", id: tenantId });
+    return `${state.origin}/pages/pages/download_reports.html?${params.toString()}`;
+  }
+
   async function ensureQrCodeLoaded() {
     if (state.qrCodeDataUrl) return;
     if (!state.signedOffEffective) return;
     try {
-      const qrLink = `${state.origin}/pages/download_reports.html?report=${encodeURIComponent(
-        state.reportId
-      )}`;
+      const qrLink = buildPatientReportLink();
       const qrRes = await apiJson("/api/v1/user/generate-qr", { link: qrLink });
       state.qrCodeDataUrl = qrRes?.qrCode || qrRes?.data?.qrCode || "";
     } catch (err) {

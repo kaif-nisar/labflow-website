@@ -1488,37 +1488,7 @@
     </div>
   </div>
 
-  <!-- Send Report Modal (WhatsApp / Email / SMS) -->
-  <div id="popupModal" class="popup-modal" role="dialog" aria-modal="true" aria-labelledby="rf0SendTitle">
-    <div class="popup-content">
-      <span class="close-btn" id="closePopup" aria-label="Close">&times;</span>
-      <h2 id="rf0SendTitle" style="margin:0;font-size:18px;font-weight:700;color:#0f172a;">Send Patient Report</h2>
-      <div class="rf0-send-tabs">
-        <button type="button" class="rf0-send-tab is-active" id="rf0TabWhatsapp">
-          <i class="fa-brands fa-whatsapp"></i> WhatsApp
-        </button>
-        <button type="button" class="rf0-send-tab" id="rf0TabEmail">
-          <i class="fa-solid fa-envelope"></i> Email PDF
-        </button>
-      </div>
-
-      <div id="rf0PanelWhatsapp">
-        <label class="rf0-field-label" for="rf0WhatsappInput">Patient WhatsApp Number</label>
-        <input type="text" id="rf0WhatsappInput" class="rf0-field-input" placeholder="+91 98XXXXXXXX" />
-        <button type="button" class="rf0-primary-btn is-whatsapp" id="rf0SendWhatsappBtn">
-          <i class="fa-brands fa-whatsapp"></i> Open WhatsApp Share Link
-        </button>
-      </div>
-
-      <div id="rf0PanelEmail" style="display:none;">
-        <label class="rf0-field-label" for="rf0EmailInput">Recipient Email Address</label>
-        <input type="email" id="rf0EmailInput" class="rf0-field-input" placeholder="patient@example.com" />
-        <button type="button" class="rf0-primary-btn" id="rf0SendEmailBtn">
-          <i class="fa-solid fa-paper-plane"></i> Send Report PDF by Email
-        </button>
-      </div>
-    </div>
-  </div>
+  <!-- Send Report: shared dialog (/js/reportShareDialog.js), opened from #sendreport -->
 
   <!-- Minimal Legacy Compatibility Hooks (hidden, non-intrusive) -->
   <div class="rf0-hidden-hooks" aria-hidden="true">

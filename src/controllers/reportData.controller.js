@@ -16,6 +16,7 @@ import {
     resolveCompletionStatus,
 } from "../utils/reportCompletion.js";
 import { syncBookingStatusFromReport } from "../utils/bookingStatus.js";
+import { PHONE_FIELD_CANDIDATES, resolvePatientPhone } from "../../public/js/patientPhone.mjs";
 import { buildPaymentDuePayload, checkReportAccess, resolveDueContact } from "../utils/reportPaymentGate.js";
 import {
     buildWalletHoldPayload,
@@ -179,7 +180,11 @@ const loadBookingDoctorFallback = async ({ bookingId, tenantId }) => {
 
     return newBooking.findOne(filter)
         .select(
-            "savedDoctorId savedDoctor savedDoctorEmail savedDoctorMeta doctorName patientName year gender patientPhone selectedItems labName savedLab savedLabId franchisee subFranchisee subFranchiseeId createdBy createdbyuser"
+            [
+                "savedDoctorId savedDoctor savedDoctorEmail savedDoctorMeta doctorName patientName year gender selectedItems labName savedLab savedLabId franchisee subFranchisee subFranchiseeId createdBy createdbyuser",
+                // every field name a mobile number was ever stored under (old records)
+                ...PHONE_FIELD_CANDIDATES,
+            ].join(" ")
         )
         .populate("savedDoctorId", "displayName firstName lastName email")
         .populate("createdBy", "fullName username role branding.labHeading")
@@ -304,6 +309,7 @@ const hydrateReportForResponse = async (reportDoc, { tenantId, pdfFormat, layerO
             source: "snapshot",
         });
 
+    const livePhone = resolvePatientPhone(bookingFallback, reportPayload);
     const actionCounters = normalizeReportActionCounters(reportPayload.actionCounters);
     const actionHistory = normalizeReportActionHistory(reportPayload.actionHistory);
     const bookingSelectedItems = Array.isArray(bookingFallback?.selectedItems) && bookingFallback.selectedItems.length > 0
@@ -328,12 +334,15 @@ const hydrateReportForResponse = async (reportDoc, { tenantId, pdfFormat, layerO
         savedDoctorMeta: resolvedDoctorSnapshot,
         doctorName,
         selectedItems: bookingSelectedItems,
-        patientPhone: reportPayload.patientPhone || bookingFallback?.patientPhone || "",
+        // The LIVE booking wins: an edit on the booking page must reach the Send
+        // Report popup, and reports keep the number they were saved with.
+        patientPhone: livePhone.raw || "",
+        whatsappNumber: livePhone.valid ? livePhone.digits : "",
         latestDoctorName: !reportPayload.signOff ? latestDoctorName : "",
         latestDoctorEmail: !reportPayload.signOff ? latestDoctorEmail : "",
         contactDefaults: {
             email: doctorEmail,
-            phone: reportPayload.patientPhone || bookingFallback?.patientPhone || "",
+            phone: livePhone.raw || "",
         },
         actionCounters,
         actionHistory,
@@ -748,7 +757,44 @@ const getReportActionStatsController = asyncHandler(async (req, res) => {
     );
 });
 
+/**
+ * The patient's mobile number of a booking, read live (the Send Report
+ * dialog asks when it opens, so a number edited on the booking page is the
+ * one offered). Accepts the booking code, the booking _id or a report _id.
+ * Old records stored the number under other field names; all are checked.
+ */
+const getBookingContactController = asyncHandler(async (req, res) => {
+    const key = String(req.params.bookingId || "").trim();
+    if (!key) throw new ApiError(400, "Booking ID is required");
+    const tenantId = req.user.tenantId._id;
+    const projection = ["bookingId", ...PHONE_FIELD_CANDIDATES].join(" ");
+
+    let booking = await newBooking.findOne({ tenantId, bookingId: key }).select(projection).lean();
+    let reportDoc = null;
+    if (!booking && mongoose.Types.ObjectId.isValid(key)) {
+        reportDoc = await reports.findOne({ _id: key, tenantId }).select(["bookingId", ...PHONE_FIELD_CANDIDATES].join(" ")).lean();
+        booking = reportDoc?.bookingId
+            ? await newBooking.findOne({ tenantId, bookingId: reportDoc.bookingId }).select(projection).lean()
+            : await newBooking.findOne({ tenantId, _id: key }).select(projection).lean();
+    }
+    if (!booking && !reportDoc) throw new ApiError(404, "Booking not found");
+
+    const denial = await getReportAccessDenial(req.user, booking?.bookingId || reportDoc?.bookingId || key);
+    if (denial) return res.status(403).json({ message: denial });
+
+    const phone = resolvePatientPhone(booking, reportDoc);
+    res.set("Cache-Control", "private, no-store");
+    return res.status(200).json(new ApiResponse(200, {
+        bookingId: booking?.bookingId || reportDoc?.bookingId || "",
+        patientPhone: phone.raw,
+        whatsappNumber: phone.valid ? phone.digits : "",
+        display: phone.display,
+        valid: phone.valid,
+    }, "Booking contact"));
+});
+
 export {
+    getBookingContactController,
     SaveReportController,
     editReportController,
     editReportsignofffieldController,

@@ -34,6 +34,18 @@ import {
     releasePrePrintedBarcodesForBooking,
     syncPrePrintedBarcodesForBooking,
 } from "../controllers/barcode.controller.js";
+import { addLedgerRow, changeWallet, runMoneyWork, withTransaction } from "./moneyWork.js";
+import {
+    CANCEL_TXN_PREFIX,
+    RESTORE_TXN_PREFIX,
+    bookingOwnEntries,
+    makeTxnId,
+    netByAccount,
+    reverseBookingMoney,
+} from "./bookingLedger.js";
+import { isInDownline } from "./franchiseHierarchy.js";
+
+export { withTransaction };
 
 export const DEFAULT_RETENTION_DAYS = 30;
 export const RETENTION_OPTIONS = [7, 15, 30, 60, 90];
@@ -42,10 +54,6 @@ export const RETENTION_OPTIONS = [7, 15, 30, 60, 90];
 export const LEGACY_RETENTION_MONTHS = 1;
 const LOCK_STALE_MS = 10 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
-
-const CANCEL_TXN_PREFIX = "#CNL";
-const RESTORE_TXN_PREFIX = "#RST";
-const isLifecycleTxn = (transactionId) => /^#(CNL|RST)/.test(String(transactionId || ""));
 
 export class BookingLifecycleError extends Error {
     constructor(statusCode, message, details = null) {
@@ -59,7 +67,6 @@ export class BookingLifecycleError extends Error {
 
 const idOf = (value) => (value && value._id ? String(value._id) : value ? String(value) : "");
 const money = (value) => Math.round((Number(value) || 0) * 100) / 100;
-const makeTxnId = (prefix) => `${prefix}${Date.now()}${Math.floor(Math.random() * 1000)}`;
 const withSession = (query, session) => (session ? query.session(session) : query);
 
 export function normalizeRetentionDays(value) {
@@ -102,30 +109,6 @@ function lockFreeFilter() {
     };
 }
 
-/** Runs `work(session)` in a transaction; without one where the server has no replica set. */
-async function withTransaction(work) {
-    let session = null;
-    try {
-        session = await mongoose.startSession();
-    } catch {
-        return work(null);
-    }
-    try {
-        let result;
-        await session.withTransaction(async () => {
-            result = await work(session);
-        });
-        return result;
-    } catch (error) {
-        if (/Transaction numbers are only allowed|replica set|does not support transactions/i.test(String(error?.message || ""))) {
-            return work(null);
-        }
-        throw error;
-    } finally {
-        session.endSession();
-    }
-}
-
 /** The person acting: lab side (admin + admin staff) or a franchisee-side user. */
 export function resolveActor(user) {
     const role = String(user?.role || "");
@@ -142,15 +125,30 @@ export function resolveActor(user) {
     };
 }
 
+/**
+ * Whose bookings a franchise-side actor may see in the cancel dialog and
+ * cancel / restore: its own, and those of the accounts in its network (it
+ * earned commission on them, the cancel takes that back too).
+ */
+export async function canReachBooking(booking, actor) {
+    if (!booking) return false;
+    if (actor.isLabSide) return true;
+    const ownerId = idOf(booking.createdBy);
+    const scopeId = idOf(actor.scopeUserId);
+    if (!ownerId || !scopeId) return false;
+    if (ownerId === scopeId) return true;
+    return isInDownline(scopeId, ownerId, actor.tenantId);
+}
+
 /** Throws when this actor may not run `action` ("cancel" | "restore" | "delete") on this booking. */
-export function assertCanManage(booking, actor, action) {
+export async function assertCanManage(booking, actor, action) {
     if (!booking) throw new BookingLifecycleError(404, "Booking not found.");
     if (actor.isLabSide) return;
     if (action === "delete") {
         throw new BookingLifecycleError(403, "Only the lab can delete bookings permanently.");
     }
-    if (idOf(booking.createdBy) !== idOf(actor.scopeUserId)) {
-        throw new BookingLifecycleError(403, "You can only manage bookings you created.");
+    if (!(await canReachBooking(booking, actor))) {
+        throw new BookingLifecycleError(403, "You can only manage bookings of your own account or your network.");
     }
     if (action === "cancel" && booking.isreportready) {
         throw new BookingLifecycleError(400, "This booking can't be cancelled because its report has already been processed. Ask the lab to cancel it.");
@@ -159,19 +157,13 @@ export function assertCanManage(booking, actor, action) {
 
 /* ---------------- money ---------------- */
 
-/** Ledger entries that make up the booking itself (not earlier cancels / restores). */
-async function originalLedgerEntries(booking, session = null) {
-    const entries = await withSession(Ledger.find({ caseId: booking._id }), session).lean();
-    return entries.filter((entry) => !isLifecycleTxn(entry.transactionId));
-}
-
 /**
  * Wallet bookings are the ones paid from the booker's wallet: a franchise-side
  * booker AND a booking debit recorded on that booker. A lab booking placed on
  * behalf of a franchise records its debit on the lab account and never moved
  * a wallet, so cancelling it must not move wallets either.
  */
-async function isWalletBooking(booking, session = null) {
+export async function isWalletBooking(booking, session = null) {
     if (!booking.createdBy) return false;
     const booker = await withSession(User.findById(booking.createdBy).select("role"), session).lean();
     if (!booker || booker.role === "admin") return false;
@@ -189,10 +181,10 @@ async function isWalletBooking(booking, session = null) {
 
 /**
  * Writes the mirror image of `entries` (credit <-> debit) under a new
- * transaction id. Wallets move only for wallet bookings (franchisee side);
- * lab bookings never touched a wallet.
+ * transaction id: restore uses it to undo a cancellation's rows exactly.
+ * Wallets move only for wallet bookings; lab bookings never touched a wallet.
  */
-async function mirrorLedgerEntries({ entries, booking, transactionId, adjustWallets, describe, session }) {
+async function mirrorLedgerEntries(tx, { entries, booking, transactionId, adjustWallets, describe }) {
     let refund = 0;
     let commission = 0;
     const bookerId = idOf(booking.createdBy);
@@ -206,39 +198,31 @@ async function mirrorLedgerEntries({ entries, booking, transactionId, adjustWall
         let balanceAfterTransaction;
         if (adjustWallets) {
             // credit = money back to this user, debit = money taken from this user
-            const updatedUser = await User.findOneAndUpdate(
-                { _id: entry.userId },
-                { $inc: { bookingWallet: type === "credit" ? amount : -amount } },
-                { new: true, projection: { bookingWallet: 1 }, session }
-            );
-            balanceAfterTransaction = updatedUser ? money(updatedUser.bookingWallet) : undefined;
+            const balance = await changeWallet(tx, { userId: entry.userId, delta: type === "credit" ? amount : -amount });
+            balanceAfterTransaction = balance === null ? undefined : balance;
         }
 
-        await Ledger.create(
-            [
-                {
-                    userId: entry.userId,
-                    username: entry.username,
-                    role: entry.role,
-                    amount,
-                    type,
-                    transactionId,
-                    description: describe(entry, type),
-                    balanceAfterTransaction,
-                    receivedFrom: entry.receivedFrom,
-                    testDetails: entry.testDetails,
-                    sampleBarcodeId: entry.sampleBarcodeId,
-                    patientName: entry.patientName || booking.patientName,
-                    discountamount: entry.discountamount || 0,
-                    discountunit: entry.discountunit || 0,
-                    caseId: booking._id,
-                },
-            ],
-            session ? { session } : {}
-        );
+        await addLedgerRow(tx, {
+            userId: entry.userId,
+            username: entry.username,
+            role: entry.role,
+            amount,
+            type,
+            transactionId,
+            description: describe(entry, type),
+            balanceAfterTransaction,
+            receivedFrom: entry.receivedFrom,
+            testDetails: entry.testDetails,
+            sampleBarcodeId: entry.sampleBarcodeId,
+            patientName: entry.patientName || booking.patientName,
+            discountamount: entry.discountamount || 0,
+            discountunit: entry.discountunit || 0,
+            caseId: booking._id,
+        });
 
+        // booker: + money back; accounts above: + commission given back to them
         if (idOf(entry.userId) === bookerId) refund += type === "credit" ? amount : -amount;
-        else commission += amount;
+        else commission += type === "credit" ? amount : -amount;
     }
     return { refund: money(refund), commission: money(commission) };
 }
@@ -246,18 +230,17 @@ async function mirrorLedgerEntries({ entries, booking, transactionId, adjustWall
 /** What a cancellation would refund / reverse — for the confirmation dialog. */
 export async function previewFinancialImpact(booking) {
     const [entries, wallet, booker] = await Promise.all([
-        originalLedgerEntries(booking),
+        bookingOwnEntries(booking._id),
         isWalletBooking(booking),
         booking.createdBy ? User.findById(booking.createdBy).select("username fullName role").lean() : null,
     ]);
     const bookerId = idOf(booking.createdBy);
     let refund = 0;
     let commission = 0;
-    for (const entry of entries) {
-        if (!["credit", "debit"].includes(entry.type)) continue;
-        if (idOf(entry.userId) === bookerId) refund += entry.type === "debit" ? money(entry.amount) : -money(entry.amount);
-        else commission += money(entry.amount);
-    }
+    netByAccount(entries).forEach((account, key) => {
+        if (key === bookerId) refund += -account.net;
+        else commission += account.net;
+    });
     return {
         walletBooking: wallet,
         bookedBy: booker ? { name: booker.fullName || booker.username || "", role: booker.role } : null,
@@ -274,28 +257,40 @@ const bookingNetInTarget = (target, bookingId) =>
         .filter((h) => idOf(h.bookingId) === idOf(bookingId))
         .reduce((sum, h) => sum + (Number(h.amount) || 0), 0);
 
-async function reverseTargetForCancel(booking, session) {
-    const target = await withSession(Target.findOne({ tenantId: booking.tenantId, "history.bookingId": booking._id }), session);
+/** Saves a target changed in the money work; without a transaction, the undo puts it back. */
+async function saveTargetInWork(tx, target, before) {
+    await target.save(tx.opts);
+    const pushedId = target.history[target.history.length - 1]?._id;
+    tx.onUndo(() => Target.updateOne(
+        { _id: target._id },
+        { $set: { achieved: before.achieved, status: before.status }, $pull: { history: { _id: pushedId } } }
+    ));
+}
+
+async function reverseTargetForCancel(tx, booking) {
+    const target = await withSession(Target.findOne({ tenantId: booking.tenantId, "history.bookingId": booking._id }), tx.session);
     if (!target) return { targetId: null, amount: 0 };
     const net = money(bookingNetInTarget(target, booking._id));
     if (net <= 0) return { targetId: null, amount: 0 };
+    const before = { achieved: target.achieved, status: target.status };
     target.achieved = Math.max(0, money(Number(target.achieved || 0) - net));
     target.history.push({ amount: -net, bookingId: booking._id, description: "Booking cancelled" });
     if (target.status === "achieved" && target.achieved < Number(target.amount || 0)) target.status = "pending";
     target.lastUpdated = new Date();
-    await target.save(session ? { session } : {});
+    await saveTargetInWork(tx, target, before);
     return { targetId: target._id, amount: net };
 }
 
-async function reapplyTargetForRestore(booking, targetId, amount, session) {
+async function reapplyTargetForRestore(tx, booking, targetId, amount) {
     if (!targetId || !amount) return;
-    const target = await withSession(Target.findOne({ _id: targetId, tenantId: booking.tenantId }), session);
+    const target = await withSession(Target.findOne({ _id: targetId, tenantId: booking.tenantId }), tx.session);
     if (!target) return;
+    const before = { achieved: target.achieved, status: target.status };
     target.achieved = money(Number(target.achieved || 0) + amount);
     target.history.push({ amount, bookingId: booking._id, description: "Booking restored" });
     if (Number(target.amount || 0) > 0 && target.achieved >= Number(target.amount)) target.status = "achieved";
     target.lastUpdated = new Date();
-    await target.save(session ? { session } : {});
+    await saveTargetInWork(tx, target, before);
 }
 
 /* ---------------- barcodes ---------------- */
@@ -406,21 +401,34 @@ export async function cancelBooking({ booking, actor, reason = "", retentionDays
     // 3. money + target + final record, all or nothing
     let outcome;
     try {
-        outcome = await withTransaction(async (session) => {
+        outcome = await runMoneyWork(async (tx) => {
+            const { session } = tx;
             const ledgerTransactionId = makeTxnId(CANCEL_TXN_PREFIX);
             const walletAdjusted = await isWalletBooking(booking, session);
-            const moneyResult = await mirrorLedgerEntries({
-                entries: await originalLedgerEntries(booking, session),
+            // one row per account: the booker gets back everything it paid (also
+            // for tests added by edits), every account above gives back its net commission
+            const moneyResult = await reverseBookingMoney(tx, {
                 booking,
+                entries: await bookingOwnEntries(booking._id, session),
                 transactionId: ledgerTransactionId,
                 adjustWallets: walletAdjusted,
-                session,
-                describe: (entry, type) =>
-                    type === "credit"
-                        ? `Booking cancellation refund for ${booking.bookingId}`
-                        : `Commission reversal for cancelled booking ${booking.bookingId}`,
+                describe: ({ isBooker, type }) => {
+                    if (isBooker) {
+                        return type === "credit"
+                            ? `Booking cancellation refund for ${booking.bookingId}`
+                            : `Booking cancelled: ${booking.bookingId} adjusted`;
+                    }
+                    if (!walletAdjusted) {
+                        return type === "credit"
+                            ? `Booking ${booking.bookingId} cancelled`
+                            : `Booking ${booking.bookingId} cancelled: record reversed`;
+                    }
+                    return type === "debit"
+                        ? `Commission reversal for cancelled booking ${booking.bookingId}`
+                        : `Booking ${booking.bookingId} cancelled: commission adjusted`;
+                },
             });
-            const target = await reverseTargetForCancel(booking, session);
+            const target = await reverseTargetForCancel(tx, booking);
             await newBooking.updateOne(
                 { _id: booking._id },
                 {
@@ -539,22 +547,29 @@ export async function restoreBooking({ booking, actor }) {
     // 3. money + target + status, all or nothing
     const previousStatus = cc.previousStatus && !isCancelledStatus(cc.previousStatus) ? cc.previousStatus : "pending";
     try {
-        await withTransaction(async (session) => {
+        await runMoneyWork(async (tx) => {
+            const { session } = tx;
             const cancelEntries = cc.ledgerTransactionId
                 ? await withSession(Ledger.find({ caseId: claimed._id, transactionId: cc.ledgerTransactionId }), session).lean()
                 : [];
-            await mirrorLedgerEntries({
+            const bookerId = idOf(claimed.createdBy);
+            await mirrorLedgerEntries(tx, {
                 entries: cancelEntries,
                 booking: claimed,
                 transactionId: makeTxnId(RESTORE_TXN_PREFIX),
                 adjustWallets: Boolean(cc.walletAdjusted),
-                session,
-                describe: (entry, type) =>
-                    type === "debit"
-                        ? `Booking restored: ${claimed.bookingId} charged again`
-                        : `Commission restored for booking ${claimed.bookingId}`,
+                describe: (entry, type) => {
+                    if (idOf(entry.userId) === bookerId || !cc.walletAdjusted) {
+                        return type === "debit"
+                            ? `Booking restored: ${claimed.bookingId} charged again`
+                            : `Booking restored: ${claimed.bookingId} adjusted`;
+                    }
+                    return type === "credit"
+                        ? `Commission restored for booking ${claimed.bookingId}`
+                        : `Booking restored: ${claimed.bookingId} commission adjusted`;
+                },
             });
-            await reapplyTargetForRestore(claimed, cc.targetId, cc.targetAmount, session);
+            await reapplyTargetForRestore(tx, claimed, cc.targetId, cc.targetAmount);
             await newBooking.updateOne(
                 { _id: claimed._id },
                 {
@@ -562,7 +577,7 @@ export async function restoreBooking({ booking, actor }) {
                     $unset: { cancellation: "" },
                     $push: { cancellationLog: { action: "restored", at: now, by: actor.actorId, byName: actor.actorName } },
                 },
-                session ? { session } : {}
+                tx.opts
             );
         });
     } catch (error) {

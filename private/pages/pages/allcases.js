@@ -1167,6 +1167,7 @@ async function allcases() {
 
             renderPaymentSummary(result.paymentSummary);
             displayBookings(bookings);
+            decorateRadiologyRows(bookings);
             updateCasesSelectionState();
         } catch (error) {
             console.error("Error fetching bookings:", error);
@@ -1909,6 +1910,62 @@ async function allcases() {
             </div>`;
     }
 
+    /* ---- Radiology (X-Ray / USG): report status chip per booking ----
+       Added after the rows render; a failed call leaves the table as it was. */
+    let radiologyStatusSeq = 0;
+    async function decorateRadiologyRows(bookings) {
+        const ids = (Array.isArray(bookings) ? bookings : []).map((b) => b?.bookingId).filter(Boolean).slice(0, 200);
+        if (!ids.length) return;
+        const seq = ++radiologyStatusSeq;
+        let data = {};
+        try {
+            const res = await fetch(`${BASE_URL}/api/v1/radiology/bookings/status`, {
+                method: "POST",
+                credentials: "include",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ bookingIds: ids }),
+            });
+            if (!res.ok) return;
+            data = (await res.json())?.data || {};
+        } catch {
+            return;
+        }
+        if (seq !== radiologyStatusSeq) return;
+        const tbody = document.getElementById("tbody");
+        if (!tbody) return;
+        Object.entries(data).forEach(([bookingId, summary]) => {
+            const row = tbody.querySelector(`tr[data-booking-id="${CSS.escape(bookingId)}"]`);
+            const cell = row ? row.querySelector(".tests-td") : null;
+            if (!row || !cell || cell.querySelector(".lf-rad-chip")) return;
+            row.setAttribute("data-radiology", JSON.stringify(summary.studies || []));
+            if (summary.radiologyOnly) row.setAttribute("data-radiology-only", "1");
+            const done = summary.signed === summary.total;
+            const tone = done ? "is-done" : summary.draft ? "is-draft" : "is-pending";
+            const text = done ? `${summary.total > 1 ? `${summary.total} ` : ""}signed` : summary.draft ? `${summary.signed}/${summary.total} signed · draft` : `${summary.signed}/${summary.total} to report`;
+            const names = (summary.studies || []).map((s) => `${s.name}: ${s.status}`).join("\n");
+            cell.insertAdjacentHTML("beforeend", `<button type="button" class="lf-rad-chip ${tone}" title="${escapeHtml(names)}" aria-label="Radiology report: ${escapeHtml(text)}"><i class="fa-solid fa-x-ray"></i> ${escapeHtml(text)}</button>`);
+        });
+    }
+
+    function openRadiologyForRow(row) {
+        let studies = [];
+        try {
+            studies = JSON.parse(row.getAttribute("data-radiology") || "[]");
+        } catch {
+            studies = [];
+        }
+        if (!studies.length) return false;
+        const next = studies.find((s) => s.status !== "final" && s.status !== "amended") || studies[0];
+        const bookingId = row.getAttribute("data-booking-id");
+        const query = next.reportId ? { reportId: next.reportId } : { bookingId, testId: next.testId };
+        if (typeof window.loadPage === "function") {
+            window.loadPage("radiologyReport", null, null, null, null, { queryParams: query });
+        } else {
+            window.location.href = `${BASE_URL}/admin/admin.html?${new URLSearchParams({ page: "radiologyReport", ...query }).toString()}`;
+        }
+        return true;
+    }
+
     function displayBookings(bookings) {
         const tableBody = document.getElementById("tbody");
         if (!tableBody) return;
@@ -2024,11 +2081,24 @@ async function allcases() {
     if (tableBody && !tableBody.dataset.actionsBound) {
         tableBody.dataset.actionsBound = "true";
         tableBody.addEventListener("click", async function (e) {
+            // Radiology chip: open the X-Ray / USG report editor
+            const radChip = e.target.closest(".lf-rad-chip");
+            if (radChip) {
+                e.preventDefault();
+                e.stopPropagation();
+                const radRow = radChip.closest("tr");
+                if (radRow) openRadiologyForRow(radRow);
+                return;
+            }
+
             // Handle clicking on Booking ID badge for report download
             const badge = e.target.closest(".booking-id-badge");
             if (badge) {
                 e.preventDefault();
                 e.stopPropagation();
+                // radiology-only booking: its report is the radiology report
+                const badgeRow = badge.closest("tr");
+                if (badgeRow && badgeRow.getAttribute("data-radiology-only") === "1" && openRadiologyForRow(badgeRow)) return;
                 await downloadSingleReport(badge);
                 return;
             }
@@ -2087,6 +2157,13 @@ async function allcases() {
             const booking = JSON.parse(bookingData);
             const bookingId = row.getAttribute("data-booking-id");
             const createdBy = row.getAttribute("data-created-by");
+
+            // radiology-only booking: results and report live in the radiology editor
+            if ((target.classList.contains("view-bill") || target.classList.contains("edit-report"))
+                && row.getAttribute("data-radiology-only") === "1"
+                && openRadiologyForRow(row)) {
+                return;
+            }
 
             if (target.classList.contains("view-bill")) {
                 saveBookingToLocalStorage(booking, row);

@@ -340,6 +340,10 @@ const fetchCatalogDocuments = async ({ req, bookingUserId, itemIdsByType = null 
     const ids = idFilter[type] || [];
     if (ids.length > 0) {
       query._id = { $in: ids };
+    } else if (type === "test") {
+      // a disabled test (e.g. a radiology study switched off) is not offered
+      // for new bookings; bookings that already have it load it by id above
+      query.isActive = { $ne: false };
     }
 
     return query;

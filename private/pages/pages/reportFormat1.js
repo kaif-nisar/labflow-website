@@ -421,7 +421,6 @@
     const downloadPdfButton = document.getElementById('downloadPDF');
     const emailReportButton = document.getElementById('sendReport');
     const printReportButton = document.getElementById('BrowserPrint');
-    const emailStatusMessage = document.getElementById('emailStatusMessage');
     const actionFeedbackMessage = document.getElementById('actionFeedbackMessage');
 
     const normalizeActionCounters = (counters) =>
@@ -468,11 +467,6 @@
         });
     }
 
-    function setEmailStatus(message = "", type = "info") {
-        if (reportActionHelpers.setStatus) {
-            reportActionHelpers.setStatus(emailStatusMessage, message, type);
-        }
-    }
 
     async function refreshActionStats({ silent = true } = {}) {
         if (!reportActionHelpers.fetchActionStats || actionStatsSyncInFlight) return null;
@@ -636,72 +630,7 @@
         return report?.contactDefaults?.email || report?.savedDoctorEmail || "";
     }
 
-    function resolveDefaultWhatsappNumber() {
-        const storedBooking = (() => {
-            try {
-                return JSON.parse(localStorage.getItem('booking')) || {};
-            } catch {
-                return {};
-            }
-        })();
-
-        const candidates = [
-            report?.patientPhone,
-            report?.contactDefaults?.phone,
-            report?.contactDefaults?.whatsapp,
-            report?.savedDoctorMeta?.phone,
-            storedBooking?.patientPhone,
-        ];
-
-        return candidates.find((entry) => String(entry || "").trim()) || "";
-    }
-
-    function normalizeWhatsappNumber(value) {
-        let digits = String(value || "").replace(/\D/g, "");
-        if (!digits) return "";
-        if (digits.length === 10) {
-            digits = `91${digits}`;
-        }
-        return digits;
-    }
-
-    function isValidWhatsappNumber(value) {
-        const digits = normalizeWhatsappNumber(value);
-        return digits.length >= 11 && digits.length <= 15;
-    }
-
-    function formatShareDate(value) {
-        if (!value) return "";
-        const date = new Date(value);
-        if (Number.isNaN(date.getTime())) return "";
-        return new Intl.DateTimeFormat("en-IN", {
-            day: "2-digit",
-            month: "short",
-            year: "numeric",
-        }).format(date);
-    }
-
-    function buildWhatsappShareMessage() {
-        const lines = [
-            `Hello${report?.patientName ? ` ${report.patientName}` : ""},`,
-            "",
-            "Your lab report is ready.",
-            report?.patientName ? `Patient Name: ${report.patientName}` : "",
-            report?.bookingId ? `Booking ID: ${report.bookingId}` : "",
-            report?.reportedOn ? `Reported On: ${formatShareDate(report.reportedOn)}` : "",
-            report?.labName ? `Lab: ${report.labName}` : "",
-            "",
-            "Download your report securely using the link below:",
-            urlWithParam,
-            "",
-            "Please keep this message for future reference.",
-            "",
-            "Regards,",
-            report?.labName || "LabFlow",
-        ];
-
-        return lines.filter(Boolean).join("\n");
-    }
+    // WhatsApp number / message: see the shared dialog (/js/reportShareDialog.js).
 
     syncActionButtons(report);
     bootstrapActionSync();
@@ -1351,260 +1280,82 @@
         prefetchedPayloadKey = "";
     });
 
+    // Send Report: the shared dialog (/js/reportShareDialog.js) used by every
+    // report page. It prefills the patient's LIVE mobile number from the
+    // booking, so a number edited on the booking page is the one offered.
     async function sendReport() {
         const sendReportButton = document.getElementById('sendReport');
-        const popupModal       = document.getElementById('popupModal');
-        const closeButton      = document.querySelector('.close-button');
-        const inputField       = document.getElementById('inputField');
-        const contactInput     = document.getElementById('contactInput');
-        const sendButton       = document.getElementById('sendButton');
-        const iframe           = document.getElementById('pdfFrame');
-        const openPdfButton    = document.getElementById('openPdfButton');
-        const whatsappButton   = document.getElementById('whatsappButton');
-        const emailButton      = document.getElementById('emailButton');
-        const shareTitle       = document.getElementById('shareTitle');
-        const shareModeHint    = document.getElementById('shareModeHint');
-        const shareDrafts      = {
-            whatsapp: resolveDefaultWhatsappNumber(),
-            email: resolveDefaultEmail(),
-        };
-        let activeShareMode = shareDrafts.whatsapp ? 'whatsapp' : 'email';
+        if (!sendReportButton) return;
 
-        const shareModeMeta = {
-            whatsapp: {
-                title: 'WhatsApp Report',
-                placeholder: 'Enter WhatsApp Number',
-                buttonLabel: 'Open WhatsApp',
-                buttonIcon: 'fa-brands fa-whatsapp',
-                inputType: 'tel',
-                inputMode: 'numeric',
-                autocomplete: 'tel',
-                hint: 'A polished WhatsApp message with the secure report download link will open in a new chat. Indian 10-digit numbers are auto-formatted with +91.',
-            },
-            email: {
-                title: 'Email Report',
-                placeholder: 'Enter Email Address',
-                buttonLabel: 'Send Email',
-                buttonIcon: 'fa-solid fa-envelope',
-                inputType: 'email',
-                inputMode: 'email',
-                autocomplete: 'email',
-                hint: 'The PDF preview below will be sent as an email attachment using the existing email workflow.',
-            },
-        };
-
-        // The WhatsApp link opens the public download page, which the server keeps
-        // locked while money is due. Tell the sender before the patient finds out.
-        let shareDueNotice = '';
-        const refreshShareDueNotice = async () => {
-            shareDueNotice = '';
-            const bookingId = String(report?.bookingId || '').trim();
-            if (!bookingId) return;
-            try {
-                const response = await fetch(`/api/v1/user/bookings/${encodeURIComponent(bookingId)}/payments`, { cache: 'no-store' });
-                if (!response.ok) return;
-                const data = (await response.json())?.data || {};
-                if (!data.reportAccess?.locked) return;
-                const due = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(Number(data.dueAmount) || 0);
-                shareDueNotice = `Payment of ${due} is due on this booking. Until it is paid, the patient will see a payment-due notice with your phone number instead of the report. To share it anyway, release the report from All Cases > Payment.`;
-            } catch {
-                shareDueNotice = '';
+        const requestSendPdfBlob = async () => {
+            const latestPayload = await collectPdfPayload();
+            const pdfResponse = await fetchWithTopLoaderControl(`/api/v1/user/get-pdf`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ ...latestPayload, value1, isReportFormat: true }),
+            }, { silent: true });
+            if (!pdfResponse.ok) {
+                const failure = await pdfResponse.json().catch(() => null);
+                throw new Error(failure?.message || 'PDF generation failed');
             }
-        };
-
-        const applyShareMode = (mode, { focusInput = false } = {}) => {
-            if (!shareModeMeta[mode]) {
-                mode = 'email';
-            }
-
-            shareDrafts[activeShareMode] = contactInput.value.trim();
-            activeShareMode = mode;
-            const meta = shareModeMeta[mode];
-
-            whatsappButton.classList.toggle('is-active', mode === 'whatsapp');
-            emailButton.classList.toggle('is-active', mode === 'email');
-
-            shareTitle.textContent = meta.title;
-            const showDueNotice = mode === 'whatsapp' && Boolean(shareDueNotice);
-            shareModeHint.textContent = showDueNotice ? shareDueNotice : meta.hint;
-            shareModeHint.classList.toggle('is-payment-due', showDueNotice);
-
-            contactInput.type = meta.inputType;
-            contactInput.inputMode = meta.inputMode;
-            contactInput.autocomplete = meta.autocomplete;
-            contactInput.placeholder = meta.placeholder;
-            contactInput.value = shareDrafts[mode] || "";
-
-            sendButton.dataset.mode = mode;
-            sendButton.innerHTML = `<i class="${meta.buttonIcon}"></i><span>${meta.buttonLabel}</span>`;
-            sendButton.dataset.baseLabel = meta.buttonLabel;
-            sendButton.dataset.syncedLabel = meta.buttonLabel;
-
-            setEmailStatus();
-
-            if (focusInput) {
-                contactInput.focus();
-                if (typeof contactInput.select === 'function') {
-                    contactInput.select();
-                }
-            }
+            const rawBlob = await pdfResponse.blob();
+            const pdfBlob = rawBlob.type === 'application/pdf'
+                ? rawBlob
+                : new Blob([await rawBlob.arrayBuffer()], { type: 'application/pdf' });
+            activeSendPdfBlob = pdfBlob;
+            return pdfBlob;
         };
 
         sendReportButton.addEventListener('click', async (e) => {
             const button = e.currentTarget;
-            setButtonBusy(button, true, 'Preparing...');
-            setEmailStatus();
-            setActionFeedback('Report preview prepare ho rahi hai...', 'info', { autoHideMs: 0 });
+            if (typeof reportActionHelpers.openSendReportDialog !== 'function') {
+                setActionFeedback('Send Report is not available. Please reload the page.', 'error');
+                return;
+            }
+            setButtonBusy(button, true, 'Opening...');
             try {
-                const dueNoticeTask = refreshShareDueNotice();
-                const latestPayload = await collectPdfPayload();
-                const pdfResponse = await fetchWithTopLoaderControl(`/api/v1/user/get-pdf`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ ...latestPayload, value1, isReportFormat: true }),
-                }, { silent: true });
-                if (!pdfResponse.ok) throw new Error('PDF generation failed');
-                popupModal.style.display = 'block';
-                const rawBlob = await pdfResponse.blob();
-                const pdfBlob = rawBlob.type === 'application/pdf'
-                    ? rawBlob
-                    : new Blob([await rawBlob.arrayBuffer()], { type: 'application/pdf' });
-                activeSendPdfBlob = pdfBlob;
-                if (activeSendPdfBlobUrl) URL.revokeObjectURL(activeSendPdfBlobUrl);
-                activeSendPdfBlobUrl = URL.createObjectURL(activeSendPdfBlob);
-                iframe.style.display = 'block';
-                iframe.src = activeSendPdfBlobUrl;
-                inputField.style.display = 'flex';
-                shareDrafts.email = resolveDefaultEmail();
-                shareDrafts.whatsapp = resolveDefaultWhatsappNumber();
-                await dueNoticeTask;
-                applyShareMode(shareDrafts.whatsapp ? 'whatsapp' : 'email', { focusInput: true });
-                setActionFeedback('Report preview ready hai. WhatsApp ya email choose karke send karein.', 'success');
+                await reportActionHelpers.openSendReportDialog({
+                    report,
+                    bookingId: report?.bookingId || value1,
+                    phoneSources: [report, (() => {
+                        try { return JSON.parse(localStorage.getItem('booking')) || null; } catch { return null; }
+                    })()],
+                    email: resolveDefaultEmail(),
+                    publicUrl: urlWithParam,
+                    getPdfBlob: requestSendPdfBlob,
+                    openPdf: async (pdfBlob) => {
+                        if (await openPdfInDesktopShell(pdfBlob)) return;
+                        const url = URL.createObjectURL(pdfBlob);
+                        window.open(url, '_blank');
+                        setTimeout(() => URL.revokeObjectURL(url), 60000);
+                    },
+                    sendEmail: async ({ email, pdfBlob }) => {
+                        const clientActionId = reportActionHelpers.createActionRequestId
+                            ? reportActionHelpers.createActionRequestId('email')
+                            : `email-${Date.now()}`;
+                        const payload = await reportActionHelpers.sendPdfByEmail({ email, pdfBlob, report, clientActionId });
+                        if (payload?.actionCounters || payload?.actionHistory) syncActionButtons(payload);
+                        await refreshActionStats();
+                        setActionFeedback(payload?.message || 'Email sent successfully.', 'success');
+                        return payload;
+                    },
+                    onWhatsappOpened: async () => {
+                        const tracked = await trackSuccessfulAction('whatsappOpen');
+                        setActionFeedback(
+                            tracked?.queued
+                                ? 'WhatsApp open locally record ho gaya. Backend sync automatic hoga.'
+                                : 'WhatsApp chat report link ke saath open ho gayi.',
+                            tracked?.queued ? 'info' : 'success'
+                        );
+                    },
+                });
             } catch (error) {
-                console.error('Error generating email preview:', error);
-                setActionFeedback('Report preview generate nahi ho paayi. Please try again.', 'error');
-                popupModal.style.display = 'none';
+                console.error('Send Report dialog failed:', error);
+                setActionFeedback(error?.message || 'Send Report open nahi ho paaya. Please try again.', 'error');
             } finally {
                 setButtonBusy(button, false);
             }
         });
-
-        closeButton.addEventListener('click', () => {
-            popupModal.style.display = 'none';
-            setEmailStatus();
-        });
-        window.addEventListener('click', (event) => {
-            if (event.target === popupModal) {
-                popupModal.style.display = 'none';
-                setEmailStatus();
-            }
-        });
-
-        contactInput.addEventListener('input', () => {
-            shareDrafts[activeShareMode] = contactInput.value;
-            setEmailStatus();
-        });
-
-        whatsappButton.addEventListener('click', () => applyShareMode('whatsapp', { focusInput: true }));
-        emailButton.addEventListener('click', () => applyShareMode('email', { focusInput: true }));
-
-        sendButton.onclick = async () => {
-            if (activeShareMode === 'whatsapp') {
-                const normalizedWhatsapp = normalizeWhatsappNumber(contactInput.value);
-                if (!isValidWhatsappNumber(normalizedWhatsapp)) {
-                    setEmailStatus('Please enter a valid WhatsApp number. 10-digit Indian numbers are supported automatically.', 'error');
-                    return;
-                }
-
-                setButtonBusy(sendButton, true, 'Opening...');
-                setEmailStatus('WhatsApp chat prepare ho rahi hai...', 'info');
-                setActionFeedback('WhatsApp chat open ki ja rahi hai...', 'info', { autoHideMs: 0 });
-                try {
-                    shareDrafts.whatsapp = normalizedWhatsapp;
-                    const whatsappUrl = `https://wa.me/${normalizedWhatsapp}?text=${encodeURIComponent(buildWhatsappShareMessage())}`;
-                    const openedWindow = window.open(whatsappUrl, '_blank', 'noopener');
-                    if (!openedWindow) {
-                        throw new Error('WhatsApp window open nahi ho paayi. Please allow popups and try again.');
-                    }
-
-                    const trackedWhatsappAction = await trackSuccessfulAction('whatsappOpen');
-                    setEmailStatus('WhatsApp chat ready hai. Message review karke send kar dein.', 'success');
-                    setActionFeedback(
-                        trackedWhatsappAction?.queued
-                            ? 'WhatsApp open locally record ho gaya. Backend sync automatic hoga.'
-                            : 'WhatsApp chat report link ke saath open ho gayi.',
-                        trackedWhatsappAction?.queued ? 'info' : 'success'
-                    );
-                } catch (error) {
-                    setEmailStatus(error?.message || 'WhatsApp open nahi ho paayi. Please try again.', 'error');
-                    setActionFeedback(error?.message || 'WhatsApp open nahi ho paayi. Please try again.', 'error');
-                } finally {
-                    setButtonBusy(sendButton, false);
-                }
-                return;
-            }
-
-            const email = contactInput.value.trim().toLowerCase();
-            if (!email || (typeof contactInput.checkValidity === 'function' && !contactInput.checkValidity())) {
-                setEmailStatus('Please enter a valid email address.', 'error');
-                if (typeof contactInput.reportValidity === 'function') {
-                    contactInput.reportValidity();
-                }
-                return;
-            }
-            if (!activeSendPdfBlob && !iframe.src) {
-                setEmailStatus('PDF preview ready nahi hai. Please try again.', 'error');
-                return;
-            }
-
-            setButtonBusy(sendButton, true, 'Sending...');
-            setEmailStatus('Email bheja ja raha hai...', 'info');
-            setActionFeedback('Email send ho rahi hai...', 'info', { autoHideMs: 0 });
-            try {
-                shareDrafts.email = email;
-                const clientActionId = reportActionHelpers.createActionRequestId
-                    ? reportActionHelpers.createActionRequestId('email')
-                    : `email-${Date.now()}`;
-                const payload = await reportActionHelpers.sendPdfByEmail({
-                    email,
-                    pdfBlob: activeSendPdfBlob,
-                    pdfUrl: iframe.src,
-                    report,
-                    clientActionId,
-                });
-                if (payload?.actionCounters || payload?.actionHistory) {
-                    syncActionButtons(payload);
-                }
-                await refreshActionStats();
-                setEmailStatus(payload?.message || 'Email sent successfully.', 'success');
-                setActionFeedback(payload?.message || 'Email sent successfully.', 'success');
-            } catch (error) {
-                setEmailStatus(error?.message || 'Internet weak hai, email send nahi hua. Please try again.', 'error');
-                setActionFeedback(error?.message || 'Internet weak hai, email send nahi hua. Please try again.', 'error');
-            } finally {
-                setButtonBusy(sendButton, false);
-            }
-        };
-
-        openPdfButton.addEventListener('click', () => {
-            if (!iframe.src && !activeSendPdfBlob) {
-                setEmailStatus('Preview PDF abhi ready nahi hai.', 'error');
-                return;
-            }
-            void (async () => {
-                try {
-                    if (activeSendPdfBlob && await openPdfInDesktopShell(activeSendPdfBlob)) {
-                        return;
-                    }
-                    window.open(iframe.src, '_blank');
-                } catch (error) {
-                    console.error('Error opening preview PDF:', error);
-                    setEmailStatus('Preview PDF open nahi ho paayi. Please try again.', 'error');
-                }
-            })();
-        });
-
-        applyShareMode(activeShareMode);
     }
 
     async function fetchreport() {

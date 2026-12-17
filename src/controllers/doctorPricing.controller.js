@@ -23,6 +23,12 @@ import {
 import { DoctorRateCard } from "../models/doctorRateCard.model.js";
 import { BookingQuickGroup } from "../models/bookingQuickGroup.model.js";
 import { doctors } from "../models/doctor.model.js";
+import {
+  buildPricingRequest,
+  findBookingForEdit,
+  pricingBookingUserId,
+  resolveEditContext,
+} from "../utils/bookingEditContext.js";
 
 const formatDoctorSummary = (doctor) => ({
   _id: doctor._id,
@@ -196,15 +202,48 @@ const resolveGroupItems = async ({ req, items }) => {
   return normalizedItems;
 };
 
+const isMissingDoctorError = (error) => /selected doctor was not found/i.test(String(error?.message || ""));
+
 const getDoctorBookingCatalogController = asyncHandler(async (req, res) => {
-  const bookingUserId = req.query.bookingUserId || getDefaultBookingUserId(req);
-  const { doctor, selfDoctor, isSelfDoctor } = await resolveBookingDoctor({
-    req,
-    doctorId: req.query.doctorId,
-  });
+  let pricingReq = req;
+  let bookingUserId = req.query.bookingUserId || getDefaultBookingUserId(req);
+  let doctorId = req.query.doctorId;
+  let editPricing = null;
+
+  // Edit Booking: price in the booking's own context. A wallet booking stays
+  // on its owner's rates and doctor, also when the lab opens it.
+  const editBookingId = String(req.query.editBookingId || "").trim();
+  if (editBookingId) {
+    const isDocumentId = /^[a-f0-9]{24}$/i.test(editBookingId);
+    const booking = await findBookingForEdit(req, isDocumentId ? { id: editBookingId } : { bookingId: editBookingId });
+    if (!booking) {
+      throw new ApiError(404, "Booking not found");
+    }
+    const ctx = await resolveEditContext(req, booking);
+    pricingReq = buildPricingRequest(req, ctx);
+    bookingUserId = pricingBookingUserId(req, ctx, booking);
+    if (!ctx.permissions.canChangeDoctor || !doctorId) {
+      doctorId = booking.savedDoctorId || null;
+    }
+    editPricing = {
+      pricesAsOwner: ctx.pricesAsOwner,
+      ownerName: ctx.ownerName,
+      doctorLocked: !ctx.permissions.canChangeDoctor,
+    };
+  }
+
+  let doctorResolution;
+  try {
+    doctorResolution = await resolveBookingDoctor({ req: pricingReq, doctorId });
+  } catch (error) {
+    // the booked doctor was deleted since: show the default rates
+    if (!editPricing || !isMissingDoctorError(error)) throw error;
+    doctorResolution = await resolveBookingDoctor({ req: pricingReq, doctorId: null });
+  }
+  const { doctor, selfDoctor, isSelfDoctor } = doctorResolution;
   const tenantId = getTenantIdFromReq(req);
   const baseCatalog = await buildBaseBookingCatalog({
-    req,
+    req: pricingReq,
     bookingUserId,
   });
   const rateEntries = isSelfDoctor
@@ -231,6 +270,7 @@ const getDoctorBookingCatalogController = asyncHandler(async (req, res) => {
     selfDoctorId: selfDoctor._id,
     catalog: effectiveCatalog,
     groups,
+    ...(editPricing ? { editPricing } : {}),
   });
 });
 

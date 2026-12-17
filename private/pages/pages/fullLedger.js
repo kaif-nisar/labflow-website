@@ -72,7 +72,7 @@
     const dash = '<span class="tlx-dash">&mdash;</span>';
 
     const CAT_TONE = {
-        booking: "accent", booking_restored: "accent", refund: "pos", commission: "violet",
+        booking: "accent", booking_restored: "accent", refund: "pos", edit_refund: "pos", commission: "violet",
         commission_reversal: "neg", wallet_in: "pos", wallet_out: "warn", inventory: "warn", adjustment: "",
     };
     const PAY_STATUS = {

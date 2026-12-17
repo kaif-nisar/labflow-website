@@ -11,11 +11,13 @@ import { asyncHandler } from "../utils/asyncHandler.js";
 import { newBooking } from "../models/NewBooking.model.js";
 import { acceptedBarcode } from "../models/samples.model.js";
 import { CANCELLED_STATUS_VALUES, isCancelledStatus } from "../utils/bookingStatus.js";
+import { getDownlineIds } from "../utils/franchiseHierarchy.js";
 import {
     BookingLifecycleError,
     DEFAULT_RETENTION_DAYS,
     RETENTION_OPTIONS,
     assertCanManage,
+    canReachBooking,
     cancelBooking,
     deleteBookingPermanently,
     effectivePurgeAt,
@@ -62,7 +64,7 @@ async function runForEach(req, res, { action, work, successMessage }) {
     for (const { id, booking } of await loadTenantBookings(req.user, bookingIds)) {
         try {
             if (!booking) throw new BookingLifecycleError(404, `Booking ${id} not found.`);
-            assertCanManage(booking, actor, action);
+            await assertCanManage(booking, actor, action);
             results.push({ bookingId: id, ok: true, ...(await work(booking, actor)) });
         } catch (error) {
             if (!(error instanceof BookingLifecycleError)) {
@@ -173,15 +175,24 @@ export const cancelPreviewController = asyncHandler(async (req, res) => {
     if (!booking) return res.status(404).json({ success: false, message: `Booking ${bookingId} not found.` });
 
     const actor = resolveActor(req.user);
-    const permission = (action) => {
+    // a franchise account sees only its own bookings and its network's
+    if (!(await canReachBooking(booking, actor))) {
+        return res.status(404).json({ success: false, message: `Booking ${bookingId} not found.` });
+    }
+    const permission = async (action) => {
         try {
-            assertCanManage(booking, actor, action);
+            await assertCanManage(booking, actor, action);
             return { allowed: true };
         } catch (error) {
             return { allowed: false, reason: error.message };
         }
     };
     const cancelled = isCancelledStatus(booking.status);
+    const [cancelPermission, deletePermission, restorePermission] = await Promise.all([
+        cancelled ? { allowed: false, reason: "Already cancelled." } : permission("cancel"),
+        permission("delete"),
+        cancelled ? permission("restore") : { allowed: false },
+    ]);
     const [financial, purge, acceptedDocs] = await Promise.all([
         cancelled ? null : previewFinancialImpact(booking),
         previewPurge(booking),
@@ -214,9 +225,9 @@ export const cancelPreviewController = asyncHandler(async (req, res) => {
             financial,
             purge,
             permissions: {
-                cancel: cancelled ? { allowed: false, reason: "Already cancelled." } : permission("cancel"),
-                delete: permission("delete"),
-                restore: cancelled ? permission("restore") : { allowed: false },
+                cancel: cancelPermission,
+                delete: deletePermission,
+                restore: restorePermission,
             },
             retention: { defaultDays: DEFAULT_RETENTION_DAYS, options: RETENTION_OPTIONS },
             serverNow: new Date(),
@@ -246,6 +257,14 @@ export const cancelledBookingsListController = asyncHandler(async (req, res) => 
     });
 
     const and = [{ tenantId }, { status: { $in: CANCELLED_STATUS_VALUES } }];
+    // a franchise account lists only its own and its network's bookings
+    const actor = resolveActor(req.user);
+    let scope = {};
+    if (!actor.isLabSide) {
+        const ownerIds = await getDownlineIds(actor.scopeUserId, tenantId, { includeRoot: true });
+        scope = { createdBy: { $in: ownerIds } };
+        and.push(scope);
+    }
     const contains = (value) => ({ $regex: escapeRegex(String(value).trim()), $options: "i" });
     if (regNo) and.push({ bookingId: contains(regNo) });
     if (patientName) and.push({ patientName: contains(patientName) });
@@ -264,7 +283,7 @@ export const cancelledBookingsListController = asyncHandler(async (req, res) => 
     if (expiring === "24h") and.push(purgeBefore(new Date(now.getTime() + 24 * 3600 * 1000)));
     if (expiring === "7d") and.push(purgeBefore(new Date(now.getTime() + 7 * 24 * 3600 * 1000)));
     const filter = { $and: and };
-    const base = { tenantId, status: { $in: CANCELLED_STATUS_VALUES } };
+    const base = { tenantId, status: { $in: CANCELLED_STATUS_VALUES }, ...scope };
 
     const [docs, total, all, in24h, in7d, restorable] = await Promise.all([
         newBooking

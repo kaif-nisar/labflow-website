@@ -305,136 +305,83 @@
     });
 
 
+    // Send Report: the shared dialog (/js/reportShareDialog.js) used by every
+    // report page. This format used to offer email only; WhatsApp is now
+    // available here too, prefilled with the booking's live mobile number.
     async function sendReport() {
         const sendReportButton = document.getElementById('sendReport');
-        const popupModal = document.getElementById('popupModal');
-        const closeButton = document.querySelector('.close-button');
-        const inputField = document.getElementById('inputField');
-        const contactInput = document.getElementById('contactInput');
-        const sendButton = document.getElementById('sendButton');
-        const iframe = document.getElementById('pdfFrame');
-        const openPdfButton = document.getElementById('openPdfButton');
+        if (!sendReportButton) return;
 
-        sendReportButton.addEventListener('click', async (e) => {
-            const button = e.currentTarget;
-            const loader = button.closest(".downloadDiv")?.querySelector("#loadingOverlay");
-
-            if (!loader) {
-                console.error("Loading overlay not found");
-                return;
-            }
-
-            //saving pdf data into database
+        // Same PDF as before: save the page's print data, then render it.
+        const requestSendPdfBlob = async () => {
             const htmlContent = document.querySelector('.container2').outerHTML;
             const cssContent = document.getElementById('stying').innerHTML;
             const header = document.querySelector('.report-details').outerHTML;
             const footer = document.querySelector('.signed-off-div').outerHTML;
             const investigationmargin = countLines();
-
+            const isSelective = Boolean(reportActionHelpers.isSelectivePrintActive?.());
             try {
-                loader.style.display = 'flex';
-                button.disabled = true;
-                setEmailStatus();
-                const response = await fetch(`/api/v1/user/adding-pdf-data`, {
+                const saved = await fetch(`/api/v1/user/adding-pdf-data`, {
                     method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                    },
+                    headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         labinchargesign: report.showLabIncharge, htmlContent, cssContent, header,
                         footer, reportId: value1, backgroundImageUrl, investigationmargin,
-                        skipCustomizationSave: Boolean(reportActionHelpers.isSelectivePrintActive?.()),
-                        isSelectivePrint: Boolean(reportActionHelpers.isSelectivePrintActive?.()),
+                        skipCustomizationSave: isSelective,
+                        isSelectivePrint: isSelective,
                     }),
                 });
-
-                if (!response.ok) throw new Error('data not saved');
-
-                console.log("data added successfully");
-
+                if (!saved.ok) throw new Error('data not saved');
             } catch (error) {
-                console.error('Error generating PDF:', error);
+                console.error('Error saving PDF data:', error);
             }
-
-            try {
-                const isSelective = Boolean(reportActionHelpers.isSelectivePrintActive?.());
-                const response = await fetch(`/api/v1/user/get-pdf`, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                    },
-                    body: JSON.stringify({ value1, bookingId: report.bookingId, htmlContent, cssContent, header, footer, investigationmargin, skipCustomizationSave: isSelective, isSelectivePrint: isSelective }),
-                });
-
-                if (!response.ok) throw new Error('PDF generation failed');
-                popupModal.style.display = 'block';
-                const rawBlob = await response.blob();
-                const pdfBlob = rawBlob.type === 'application/pdf'
-                    ? rawBlob
-                    : new Blob([await rawBlob.arrayBuffer()], { type: 'application/pdf' });
-                if (activeSendPdfBlobUrl) URL.revokeObjectURL(activeSendPdfBlobUrl);
-                activeSendPdfBlobUrl = URL.createObjectURL(pdfBlob);
-                iframe.style.display = 'block';
-                iframe.src = activeSendPdfBlobUrl;
-                inputField.style.display = 'flex';
-                contactInput.value = resolveDefaultEmail();
-                contactInput.placeholder = 'Enter Email Address';
-                contactInput.focus();
-            } catch (error) {
-                alert('Error generating PDF. Please try again.');
-                popupModal.style.display = 'none';
-            } finally {
-                loader.style.display = 'none';
-                button.disabled = false;
+            const response = await fetch(`/api/v1/user/get-pdf`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ value1, bookingId: report.bookingId, htmlContent, cssContent, header, footer, investigationmargin, skipCustomizationSave: isSelective, isSelectivePrint: isSelective }),
+            });
+            if (!response.ok) {
+                const failure = await response.json().catch(() => null);
+                throw new Error(failure?.message || 'PDF generation failed');
             }
-        });
-
-        closeButton.addEventListener('click', () => {
-            popupModal.style.display = 'none';
-            setEmailStatus();
-        });
-
-        window.addEventListener('click', (event) => {
-            if (event.target === popupModal) {
-                popupModal.style.display = 'none';
-                setEmailStatus();
-            }
-        });
-
-        sendButton.onclick = async () => {
-            const email = contactInput.value.trim();
-            if (!email) {
-                setEmailStatus('Please enter a valid email address.', 'error');
-                return;
-            }
-            if (!iframe.src) {
-                setEmailStatus('PDF preview ready nahi hai. Please try again.', 'error');
-                return;
-            }
-
-            sendButton.disabled = true;
-            setEmailStatus('Email bheja ja raha hai...', 'info');
-            try {
-                const payload = await reportActionHelpers.sendPdfByEmail({
-                    email,
-                    pdfUrl: iframe.src,
-                    report
-                });
-                if (payload?.actionCounters || payload?.actionHistory) syncActionButtons(payload);
-                setEmailStatus(payload?.message || 'Email sent successfully.', 'success');
-            } catch (error) {
-                setEmailStatus(error?.message || 'Internet weak hai, email send nahi hua. Please try again.', 'error');
-            } finally {
-                sendButton.disabled = false;
-            }
+            const rawBlob = await response.blob();
+            return rawBlob.type === 'application/pdf'
+                ? rawBlob
+                : new Blob([await rawBlob.arrayBuffer()], { type: 'application/pdf' });
         };
 
-        openPdfButton.addEventListener('click', () => {
-            if (!iframe.src) {
-                setEmailStatus('Preview PDF abhi ready nahi hai.', 'error');
+        sendReportButton.addEventListener('click', async (e) => {
+            const button = e.currentTarget;
+            if (typeof reportActionHelpers.openSendReportDialog !== 'function') {
+                alert('Send Report is not available. Please reload the page.');
                 return;
             }
-            window.open(iframe.src, '_blank');
+            button.disabled = true;
+            try {
+                await reportActionHelpers.openSendReportDialog({
+                    report,
+                    bookingId: report?.bookingId || value1,
+                    phoneSources: [report],
+                    email: resolveDefaultEmail(),
+                    publicUrl: urlWithParam,
+                    getPdfBlob: requestSendPdfBlob,
+                    sendEmail: async ({ email, pdfBlob }) => {
+                        const payload = await reportActionHelpers.sendPdfByEmail({
+                            email,
+                            pdfBlob,
+                            report,
+                            clientActionId: reportActionHelpers.createActionRequestId?.('email'),
+                        });
+                        if (payload?.actionCounters || payload?.actionHistory) syncActionButtons(payload);
+                        return payload;
+                    },
+                    onWhatsappOpened: () => trackSuccessfulAction('whatsappOpen'),
+                });
+            } catch (error) {
+                alert(error?.message || 'Send Report could not be opened.');
+            } finally {
+                button.disabled = false;
+            }
         });
     }
 

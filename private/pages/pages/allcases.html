@@ -683,6 +683,14 @@
             position: relative;
         }
 
+        /* Radiology report status (added by decorateRadiologyRows) */
+        .lf-rad-chip { display: inline-flex; align-items: center; gap: 5px; margin-top: 4px; padding: 2px 9px; border-radius: 999px; border: 1px solid #c7d2fe; background: #eef2ff; color: #3730a3; font: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+        .lf-rad-chip:hover { filter: brightness(.97); }
+        .lf-rad-chip:focus-visible { outline: 2px solid #4f46e5; outline-offset: 1px; }
+        .lf-rad-chip.is-pending { border-color: #fcd34d; background: #fffbeb; color: #92400e; }
+        .lf-rad-chip.is-draft { border-color: #fdba74; background: #fff7ed; color: #9a3412; }
+        .lf-rad-chip.is-done { border-color: #a7f3d0; background: #ecfdf5; color: #047857; }
+
         /* Compact icon actions: Enter Result · View Report · More */
         .case-icon-btn {
             display: inline-flex;

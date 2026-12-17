@@ -513,85 +513,58 @@
             prefetchedViewBlobUrl = null; prefetchedPayloadKey = ""; activeSendPdfBlobUrl = null;
         });
 
+        // Send Report: the shared dialog (/js/reportShareDialog.js) used by every
+        // report page. This format used to offer email only; WhatsApp is now
+        // available here too, prefilled with the booking's live mobile number.
         async function sendReport() {
-            const btn        = document.getElementById('sendReport');
-            const modal      = document.getElementById('popupModal');
-            const closeBtn   = document.querySelector('.close-button');
-            const inputField = document.getElementById('inputField');
-            const contactIn  = document.getElementById('contactInput');
-            const sendBtn    = document.getElementById('sendButton');
-            const iframe     = document.getElementById('pdfFrame');
-            const openPdfBtn = document.getElementById('openPdfButton');
+            const btn = document.getElementById('sendReport');
+            if (!btn) return;
+
+            const requestSendPdfBlob = async () => {
+                const p = await collectPdfPayload();
+                const r = await fetch(`/api/v1/user/get-pdf`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...p, value1 }) });
+                if (!r.ok) {
+                    const failure = await r.json().catch(() => null);
+                    throw new Error(failure?.message || 'PDF generation failed');
+                }
+                const rawBlob = await r.blob();
+                return rawBlob.type === 'application/pdf'
+                    ? rawBlob
+                    : new Blob([await rawBlob.arrayBuffer()], { type: 'application/pdf' });
+            };
 
             btn.addEventListener('click', async e => {
                 const button = e.currentTarget;
-                const loader = button.closest('.downloadDiv')?.querySelector('#loadingOverlay');
-                if (loader) loader.style.display = 'flex';
+                if (typeof reportActionHelpers.openSendReportDialog !== 'function') {
+                    alert('Send Report is not available. Please reload the page.');
+                    return;
+                }
                 button.disabled = true;
-                setEmailStatus();
                 try {
-                    const p = await collectPdfPayload();
-                    const r = await fetch(`/api/v1/user/get-pdf`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...p, value1 }) });
-                    if (!r.ok) throw new Error('PDF failed');
-                    modal.style.display = 'block';
-                    const rawBlob = await r.blob();
-                    const pdfBlob = rawBlob.type === 'application/pdf'
-                        ? rawBlob
-                        : new Blob([await rawBlob.arrayBuffer()], { type: 'application/pdf' });
-                    if (activeSendPdfBlobUrl) URL.revokeObjectURL(activeSendPdfBlobUrl);
-                    activeSendPdfBlobUrl = URL.createObjectURL(pdfBlob);
-                    iframe.style.display = 'block';
-                    iframe.src = activeSendPdfBlobUrl;
-                    inputField.style.display = 'flex';
-                    contactIn.value = resolveDefaultEmail();
-                    contactIn.placeholder = 'Enter Email Address';
-                    contactIn.focus();
-                } catch {
-                    alert('Error generating PDF.');
-                    modal.style.display = 'none';
+                    await reportActionHelpers.openSendReportDialog({
+                        report,
+                        bookingId: report?.bookingId || value1,
+                        phoneSources: [report],
+                        email: resolveDefaultEmail(),
+                        publicUrl: urlWithParam,
+                        getPdfBlob: requestSendPdfBlob,
+                        sendEmail: async ({ email, pdfBlob }) => {
+                            const payload = await reportActionHelpers.sendPdfByEmail({
+                                email,
+                                pdfBlob,
+                                report,
+                                clientActionId: reportActionHelpers.createActionRequestId?.('email'),
+                            });
+                            if (payload?.actionCounters || payload?.actionHistory) syncActionButtons(payload);
+                            return payload;
+                        },
+                        onWhatsappOpened: () => trackSuccessfulAction('whatsappOpen'),
+                    });
+                } catch (error) {
+                    alert(error?.message || 'Send Report could not be opened.');
                 } finally {
-                    if (loader) loader.style.display = 'none';
                     button.disabled = false;
                 }
-            });
-
-            closeBtn.addEventListener('click', () => { modal.style.display = 'none'; setEmailStatus(); });
-            window.addEventListener('click', e => { if (e.target === modal) { modal.style.display = 'none'; setEmailStatus(); } });
-
-            sendBtn.onclick = async () => {
-                const email = contactIn.value.trim();
-                if (!email) {
-                    setEmailStatus('Please enter a valid email address.', 'error');
-                    return;
-                }
-                if (!iframe.src) {
-                    setEmailStatus('PDF preview ready nahi hai. Please try again.', 'error');
-                    return;
-                }
-
-                sendBtn.disabled = true;
-                setEmailStatus('Email bheja ja raha hai...', 'info');
-                try {
-                    const payload = await reportActionHelpers.sendPdfByEmail({
-                        email,
-                        pdfUrl: iframe.src,
-                        report
-                    });
-                    if (payload?.actionCounters || payload?.actionHistory) syncActionButtons(payload);
-                    setEmailStatus(payload?.message || 'Email sent successfully.', 'success');
-                } catch (error) {
-                    setEmailStatus(error?.message || 'Internet weak hai, email send nahi hua. Please try again.', 'error');
-                } finally {
-                    sendBtn.disabled = false;
-                }
-            };
-
-            openPdfBtn.addEventListener('click', () => {
-                if (!iframe.src) {
-                    setEmailStatus('Preview PDF abhi ready nahi hai.', 'error');
-                    return;
-                }
-                window.open(iframe.src, '_blank');
             });
         }
 

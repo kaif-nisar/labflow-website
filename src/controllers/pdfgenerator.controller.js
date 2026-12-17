@@ -933,6 +933,12 @@ const getpdfcontroller = async (req, res) => {
         console.error('Report sign-off lookup failed:', error?.message || error);
         return res.status(500).json({ message: 'Could not check the report. Please try again.' });
     }
+    // Report pages opened from All Cases pass the booking ID as value1: print
+    // settings are stored per report _id, so use the report it resolves to
+    // (a booking ID used to fail the ObjectId cast with a 500).
+    const customizationKey = mongoose.Types.ObjectId.isValid(effectiveReportId)
+        ? effectiveReportId
+        : (signOffReport?._id ? String(signOffReport._id) : effectiveReportId);
     if (!isLabSide) {
         if (!signOffReport) {
             return res.status(404).json({ message: 'Report not found.' });
@@ -980,7 +986,7 @@ const getpdfcontroller = async (req, res) => {
     try {
         // Attempt to fetch data from the database
         const [gettingcustomization, doctorsignDoc] = await Promise.all([
-            customization.findOne({ reportId: effectiveReportId }),
+            customization.findOne({ reportId: customizationKey }),
             doctorsign.findOne({ tenantId: tid }).select('signatureLayout').lean(),
         ]);
         const explicitPrintSettingsSave = Boolean(
@@ -1051,7 +1057,7 @@ const getpdfcontroller = async (req, res) => {
         const mergedValues = {
             pdfformat,
             ...resolvedPrefs,
-            reportId: effectiveReportId,
+            reportId: customizationKey,
             bookingId: bookingId || gettingcustomization?.bookingId || "",
             htmlContent: htmlContent || gettingcustomization?.htmlContent || "",
             cssContent: cssContent || gettingcustomization?.cssContent || "",
@@ -1827,8 +1833,14 @@ const getCustomizationByReportId = async (req, res) => {
         }
 
         const tenantId = req.user?.tenantId?._id;
+        // a booking ID (report pages opened from All Cases) -> that booking's report
+        let customizationKey = reportId;
+        if (!mongoose.Types.ObjectId.isValid(String(reportId))) {
+            const byBooking = tenantId ? await loadReportForSignOff(String(reportId), tenantId).catch(() => null) : null;
+            customizationKey = byBooking?._id || null;
+        }
         const [customizationData, defaultSettings, doctorsignDoc] = await Promise.all([
-            customization.findOne({ reportId: reportId }).lean(),
+            customizationKey ? customization.findOne({ reportId: customizationKey }).lean() : Promise.resolve(null),
             tenantId ? defaultpdfsetting.findOne({ tenantId }).lean() : Promise.resolve(null),
             tenantId ? doctorsign.findOne({ tenantId }).select('signatureLayout').lean() : Promise.resolve(null),
         ]);
@@ -2052,6 +2064,9 @@ export {
     certificatepdfgenerator,
     getAllInvoices,
     getpdfcontrolleruser,
-    mergePdfsController
+    mergePdfsController,
+    // shared with the radiology PDF renderer (src/utils/radiology/pdf.js)
+    launchPdfBrowser,
+    resolveUsableBackgroundImageUrl,
 
 };

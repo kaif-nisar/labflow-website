@@ -2165,8 +2165,38 @@ async function loadfunction() {
         recievedOn = testpanels?.barcodes?.createdAt
             ? formatDateTimeLocal(testpanels.barcodes.createdAt)
             : "";
+        showRadiologyStudiesBanner(testpanels?.radiologyStudies, booking.bookingId);
     } catch (error) {
         console.error("Error fetching barcode tests:", error);
+    }
+
+    // X-Ray / ultrasound studies of this booking are reported in the Radiology
+    // module (the server leaves them out of the result tables): link to them.
+    function showRadiologyStudiesBanner(studies, bookingId) {
+        if (!Array.isArray(studies) || !studies.length) return;
+        const apps = Array.from(document.querySelectorAll("#lrApp")).filter((el) => !el.closest('[data-lf-snapshot="true"]'));
+        const app = apps.find((el) => el.closest('[data-staging-content-box="true"]')) || apps[0];
+        const anchor = app ? app.querySelector("#tables-container") : null;
+        if (!anchor || app.querySelector(".lr-rad-banner")) return;
+        const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+        const box = document.createElement("div");
+        box.className = "lr-rad-banner";
+        box.setAttribute("role", "note");
+        box.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px;padding:10px 14px;border:1px solid #c7d2fe;background:#eef2ff;color:#312e81;border-radius:10px;font-size:13px;";
+        box.innerHTML = `<i class="fa-solid fa-x-ray"></i><span style="flex:1 1 260px">This booking includes ${studies.length === 1 ? "an imaging study" : `${studies.length} imaging studies`}. ${studies.length === 1 ? "It is" : "They are"} reported in <b>Radiology</b>, not here.</span>`
+            + studies.map((st) => `<button type="button" data-rad-test="${esc(st.testId)}" style="border:1px solid #a5b4fc;background:#fff;color:#3730a3;border-radius:8px;padding:5px 10px;font:inherit;font-weight:700;cursor:pointer">${esc(st.name)} <i class="fa-solid fa-arrow-right"></i></button>`).join("");
+        box.addEventListener("click", (e) => {
+            const btn = e.target.closest("[data-rad-test]");
+            if (!btn) return;
+            e.preventDefault();
+            const query = { bookingId, testId: btn.getAttribute("data-rad-test") };
+            if (typeof window.loadPage === "function") {
+                window.loadPage("radiologyReport", null, null, null, null, { queryParams: query });
+            } else {
+                window.location.href = `${BASE_URL}/admin/admin.html?${new URLSearchParams({ page: "radiologyReport", ...query }).toString()}`;
+            }
+        });
+        anchor.parentNode.insertBefore(box, anchor);
     }
 
     // this is for testArray2

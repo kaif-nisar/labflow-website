@@ -51,6 +51,8 @@ const ROUTE_META_MAP = {
   reportFormat5: { title: "Report Format", section: "Operations", parent: "allcases" },
   ModifyCase: { title: "Modify Case", section: "Operations", parent: "allcases" },
   editbooking: { title: "Edit Booking", section: "Operations", parent: "allcases" },
+  radiology: { title: "Radiology", section: "Operations", parent: "radiology" },
+  radiologyReport: { title: "Radiology Report", section: "Operations", parent: "radiology" },
   new_booking: { title: "New Booking", section: "Booking", parent: "new_booking" },
   barcodeManager: { title: "Barcode Studio", section: "Booking", parent: "barcodeManager" },
   cancel_booking: { title: "Cancel Booking", section: "Booking", parent: "cancel_booking" },
@@ -2599,6 +2601,9 @@ window.toggleSidebar = toggleSidebar;
 
 const THEME_STORAGE_GLOBAL_KEY = "lf_admin_theme";
 const THEME_LAST_UID_KEY = "lf_last_uid";
+// Which "New" menu highlights a user has already seen (public/js/featureHighlights.js).
+// Kept when localStorage is cleared, so a highlight is not shown again after every logout.
+const NEW_FEATURES_STORAGE_KEY = "lf.newFeatures";
 let userInitiatedThemeInSession = false;
 let themeTransitionTimer = null;
 let themePersistSequence = 0;
@@ -3512,7 +3517,7 @@ async function logout() {
     try {
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
-        if (k && (k === THEME_STORAGE_GLOBAL_KEY || k === THEME_LAST_UID_KEY || k.startsWith(`${THEME_STORAGE_GLOBAL_KEY}_`))) {
+        if (k && (k === THEME_STORAGE_GLOBAL_KEY || k === THEME_LAST_UID_KEY || k.startsWith(`${THEME_STORAGE_GLOBAL_KEY}_`) || k === NEW_FEATURES_STORAGE_KEY)) {
           savedThemeEntries.push([k, localStorage.getItem(k)]);
         }
       }
@@ -3621,6 +3626,7 @@ function applyStaffPermissions(currentUser) {
   if (!permissions.canViewReports) {
     hidePageElements("allcases");
     hidePageElements("samples");
+    hidePageElements("radiology");
 
     document.querySelectorAll('.top-navbar [data-page="allcases"]').forEach((btn) => {
       const parentLi = btn.closest("li");
@@ -3750,7 +3756,12 @@ async function verifyAccessToken() {
     if (!response.ok) {
       console.error("Authentication failed");
       clearScreenSnapshot();
+      let seenNewFeatures = null;
+      try { seenNewFeatures = localStorage.getItem(NEW_FEATURES_STORAGE_KEY); } catch (e) {}
       localStorage.clear();
+      if (seenNewFeatures) {
+        try { localStorage.setItem(NEW_FEATURES_STORAGE_KEY, seenNewFeatures); } catch (e) {}
+      }
       sessionStorage.clear();
       return false;
     }
@@ -4480,6 +4491,7 @@ async function loadPage(page, Name, _id, customBaseUrl, name, options = {}) {
 
   closeAllPopovers();
   closeMobileSidebar();
+  window.LFFeatureHighlights?.noteOpened(page);
 
   const currentSearch = new URLSearchParams(window.location.search);
   const nextParams = new URLSearchParams();
@@ -5095,6 +5107,10 @@ document.addEventListener("DOMContentLoaded", async function () {
   }
 
   attachMenuEventListeners();
+
+  // "New" highlights on recently added menu items (after permissions, so
+  // users who cannot open a feature are never shown it).
+  window.LFFeatureHighlights?.init({ userKey: user?._id });
 
   // Load initial page from URL (preserving any existing deep-link params like _id / Name / value1)
   loadPage(

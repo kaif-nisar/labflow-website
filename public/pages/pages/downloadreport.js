@@ -19,6 +19,10 @@
     const params = new URLSearchParams(window.location.search);
     const reportKey = (params.get('value') || '').trim();
     const tenantId = (params.get('id') || '').trim();
+    // kind=rad: an X-Ray / ultrasound report (radiology module), opened with its secret key k
+    const isRadiology = params.get('kind') === 'rad';
+    const shareKey = (params.get('k') || '').trim();
+    const radiologyUrl = (suffix = '') => `/api/v1/radiology/public/reports/${encodeURIComponent(reportKey)}${suffix}?${new URLSearchParams({ id: tenantId, k: shareKey }).toString()}`;
 
     const PAYMENT_DUE = 'PAYMENT_DUE';
     const WALLET_HOLD = 'WALLET_NEGATIVE';
@@ -99,7 +103,7 @@
         report = data;
         setLabName(data?.labContact?.labName);
         setText('patient-name', titleCase(data.patientName) || 'Patient');
-        const meta = [data.year, titleCase(data.gender), formatDate(data.date || data.createdAt)].filter(Boolean);
+        const meta = [data.studyName, data.year, titleCase(data.gender), formatDate(data.date || data.createdAt)].filter(Boolean);
         setText('patient-meta', meta.join(' · '));
         setReference(data.bookingId);
         setStatus('download-status', '');
@@ -174,6 +178,10 @@
         }
 
         showState('loading');
+        if (isRadiology) {
+            await loadRadiologyReport();
+            return;
+        }
         let response;
         try {
             response = await fetch('/api/v1/user/ReportData-user', {
@@ -206,6 +214,53 @@
         showReady(data);
     }
 
+    async function loadRadiologyReport() {
+        let response;
+        try {
+            response = await fetch(radiologyUrl(), { headers: { Accept: 'application/json' }, cache: 'no-store' });
+        } catch {
+            showError('No connection', 'We could not reach the server. Please check your internet connection and try again.');
+            return;
+        }
+        const data = await readJson(response);
+        if (response.status === 402 && data?.code === PAYMENT_DUE) {
+            showLocked(data);
+            return;
+        }
+        if (response.status === 402 && data?.code === WALLET_HOLD) {
+            showHeld(data);
+            return;
+        }
+        if (!response.ok || !data?.data) {
+            showError('Report not found', 'We could not find this report. It may not be ready yet, or the link may have expired. Please contact your lab.');
+            return;
+        }
+        const d = data.data;
+        showReady({
+            _id: reportKey,
+            bookingId: d.bookingId,
+            patientName: d.patientName,
+            studyName: d.amended ? `${d.studyName} (amended)` : d.studyName,
+            year: d.age,
+            gender: d.gender,
+            date: d.signedAt,
+            labContact: { labName: d.labName },
+        });
+    }
+
+    async function downloadRadiologyReport() {
+        const response = await fetch(radiologyUrl('/pdf') + '&download=1', { headers: { Accept: 'application/pdf' }, cache: 'no-store' });
+        const type = response.headers.get('content-type') || '';
+        if (response.status === 402 || type.includes('application/json')) {
+            const data = await readJson(response);
+            if (data?.code === PAYMENT_DUE) return showLocked(data) || 'stop';
+            if (data?.code === WALLET_HOLD) return showHeld(data) || 'stop';
+            throw new Error(data?.message || 'PDF generation failed');
+        }
+        if (!response.ok) throw new Error('PDF generation failed');
+        return response.blob();
+    }
+
     async function downloadReport() {
         if (busy || !report?._id) return;
         busy = true;
@@ -214,6 +269,13 @@
         setStatus('download-status', 'This can take a few seconds.');
 
         try {
+            if (isRadiology) {
+                const blob = await downloadRadiologyReport();
+                if (blob === 'stop') return;
+                saveBlob(blob, `${String(report.patientName || 'Report').replace(/[^\w .()-]+/g, '_').trim() || 'Report'} - ${String(report.studyName || 'Radiology').replace(/[^\w .()-]+/g, '_').trim()}.pdf`);
+                setStatus('download-status', 'Your report has been downloaded.', 'ok');
+                return;
+            }
             const response = await fetch('/api/v1/user/get-pdf-user', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', Accept: 'application/pdf' },
@@ -276,6 +338,17 @@
             downloadBtn.disabled = false;
             setText('download-label', 'Download report');
         }
+    }
+
+    function saveBlob(blob, fileName) {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = fileName;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 30000);
     }
 
     async function recheckPayment() {

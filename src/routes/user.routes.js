@@ -233,7 +233,7 @@ import {
   updategeneratedbillvariable,
   countBookingsForAllTenants,
   HoldBookings, canceledBookings,
-  editbookingbookedtests, editBookingBarcodes,
+  editbookingbookedtests, editBookingBarcodes, getBookingEditContextController,
   getDashboardDataController,
   DeleteBookingByParamsController,
   SearchBookingController,
@@ -292,6 +292,7 @@ import {
   editReportsignofffieldController,
   getReportControlleruser,
   reportDownloadCheckController,
+  getBookingContactController,
   getReportActionStatsController,
   trackReportActionController,
 } from "../controllers/reportData.controller.js";
@@ -1005,7 +1006,10 @@ router.route("/editbookingbookedtests").post(upload.fields([
     maxCount: 1
   }
 ]),
-  verifyJWT, editbookingbookedtests);
+  verifyJWT, checkStaffPermission("canManageBookings"), editbookingbookedtests);
+
+// Edit Booking page: the booking, plus what this user may change on it
+router.route("/bookings/edit-context").get(verifyJWT, checkStaffPermission("canManageBookings"), getBookingEditContextController);
 
 // // fetching all-bookings from database
 router.route("/last-booking").post(verifyJWT, allBookingsController)
@@ -1044,7 +1048,7 @@ router.route("/get-cancelled-bookings").post(verifyJWT, getAllCancelledBookingsC
 router.route("/update-booking-status").post(verifyJWT, checkStaffPermission("canManageBookings"), checkStaffPermission("canViewReports"), updatebookingstatus)
 
 // // reject booking status
-router.route("/reject-booking").put(verifyJWT, rejectBookingcontroller)
+router.route("/reject-booking").put(verifyJWT, checkStaffPermission("canManageBookings"), rejectBookingcontroller)
 
 // // get booking by barcodeId
 router.route("/get-barcode").post(verifyJWT, checkStaffPermission("canViewReports"), getbarcodebooking)
@@ -1076,6 +1080,9 @@ router.route("/ReportData-user").post(getReportControlleruser);
 
 // may this report be printed / downloaded now? (negative booking wallet = held)
 router.route("/report-download-check").post(verifyJWT, checkStaffPermission("canViewReports"), reportDownloadCheckController);
+
+// live patient mobile for the shared Send Report dialog (WhatsApp prefill)
+router.route("/bookings/:bookingId/contact").get(verifyJWT, checkStaffPermission("canViewReports"), getBookingContactController);
 
 // report action counters
 router.route("/report-action").post(verifyJWT, checkStaffPermission("canViewReports"), trackReportActionController);

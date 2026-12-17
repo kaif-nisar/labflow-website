@@ -13,6 +13,19 @@ function lfBookedBy(booking) {
   return '<div style="font-size:11px;color:#6b7280">by ' + lfListEscape(owner.fullName || owner.username || '') + '</div>';
 }
 
+// X-Ray / ultrasound reports of the listed bookings: chip + view / send popup
+// (public/js/radiologyQuickActions.js, loaded on first use).
+function lfRadiologyDecorate(items, cellIndex) {
+  if (!items || !items.length) return;
+  const run = function () { window.LabFlowRadiologyQuick.decorate(items, { cellIndex: cellIndex }); };
+  if (window.LabFlowRadiologyQuick) return run();
+  const script = document.createElement('script');
+  script.src = '/js/radiologyQuickActions.js?v=1';
+  script.async = true;
+  script.onload = function () { if (window.LabFlowRadiologyQuick) run(); };
+  document.head.appendChild(script);
+}
+
 (function hort() {
     let bookings = [];
     let allRows = [];
@@ -65,6 +78,7 @@ function lfBookedBy(booking) {
             }
 
             const fragment = document.createDocumentFragment();
+            const radiologyItems = [];
 
             bookings.forEach((booking, index) => {
                 const tests = Array.isArray(booking.tableData)
@@ -86,10 +100,12 @@ function lfBookedBy(booking) {
                     <td class="p-2 border">${tests}</td>   
                 `;
                 fragment.appendChild(row);
+                radiologyItems.push({ row, bookingId: booking.bookingId, patientName: booking.patientName });
             });
 
             tableBody.appendChild(fragment);
             allRows = Array.from(tableBody.querySelectorAll('tr'));
+            lfRadiologyDecorate(radiologyItems, 5);
             document.getElementById('search-input').value = '';
 
         } catch (error) {
@@ -219,6 +235,13 @@ function lfBookedBy(booking) {
             if (anchor && row) {
                 const patientname = row.cells[2].textContent;
                 const bookingId = row.cells[1].textContent;
+
+                // only X-Ray / ultrasound in this booking: its report is the radiology report
+                if (row.getAttribute('data-radiology-only') === '1' && window.LabFlowRadiologyQuick) {
+                    event.preventDefault();
+                    window.LabFlowRadiologyQuick.open(bookingId.trim());
+                    return;
+                }
 
                 patientDetails = await fetchreport(bookingId);
                 if (patientDetails?.walletHold) {

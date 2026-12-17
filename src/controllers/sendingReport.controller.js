@@ -418,8 +418,52 @@ const handleRequest = async (req, res) => {
     }
 };
 
+/**
+ * Emails a report PDF that the server generated itself (radiology reports).
+ * Same transport, sender, default subject/body and HTML layout as /send-email.
+ * Throws an Error with statusCode (400 / 503 / 502) and a user-facing message.
+ */
+const sendReportPdfEmail = async ({ to, subject, body, bookingId, patientName, pdfBuffer, fileName = "report.pdf" }) => {
+    const normalizedEmail = normalizeOptionalEmail(to);
+    if (!normalizedEmail || !SIMPLE_EMAIL_REGEX.test(normalizedEmail)) {
+        throw Object.assign(new Error("Please enter a valid email address."), { statusCode: 400 });
+    }
+    if (!pdfBuffer || !pdfBuffer.length) {
+        throw Object.assign(new Error("The report PDF could not be prepared."), { statusCode: 500 });
+    }
+    const transporter = buildTransporter();
+    if (!transporter) {
+        throw Object.assign(new Error("Email service is not configured on this system. Please set EMAIL_USER and EMAIL_PASS."), { statusCode: 503 });
+    }
+    const normalizedSubject = normalizeEmailSubject(subject, { bookingId });
+    const normalizedBody = normalizeEmailBody(body, { bookingId });
+    const fromAddress = resolveFromAddress();
+    try {
+        await transporter.sendMail({
+            from: fromAddress ? `"LabFlow" <${fromAddress}>` : undefined,
+            replyTo: fromAddress || undefined,
+            to: normalizedEmail,
+            subject: normalizedSubject,
+            text: normalizedBody,
+            html: buildReportEmailHtml({ subject: normalizedSubject, body: normalizedBody, bookingId }),
+            attachments: [
+                {
+                    filename: buildFriendlyReportFilename({ patientName, bookingId, fallbackName: fileName }),
+                    content: Buffer.from(pdfBuffer),
+                    contentType: "application/pdf",
+                },
+            ],
+        });
+    } catch (error) {
+        console.error("Report email failed:", error?.code || error?.message || error);
+        throw Object.assign(new Error(resolveEmailFailureMessage(error)), { statusCode: 502 });
+    }
+    return { to: normalizedEmail };
+};
+
 export {
     sendSMS,
     sendEmail,
     handleRequest,
+    sendReportPdfEmail,
 };

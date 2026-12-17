@@ -687,7 +687,8 @@ const getAssignedTests = async (req, res) => {
       console.log("Admin role detected. Fetching all tests with appropriate prices.");
 
       // Get all tests
-      const allTests = await testSchema.find({ tenantId: req.user.tenantId })
+      // isActive: false = switched off (Radiology > Studies); old tests have no flag
+      const allTests = await testSchema.find({ tenantId: req.user.tenantId, isActive: { $ne: false } })
         .select("Name Price final_price assignedPrices sampleType Short_name createdAt")
         .lean();
 
@@ -721,6 +722,7 @@ const getAssignedTests = async (req, res) => {
       // For non-admin users, fetch only tests that have been assigned to them or by them
       const tests = await testSchema
         .find({
+          isActive: { $ne: false },
           $or: [
             {
               // Prices assigned to the selected franchisee (oldId) by the current user (userId)

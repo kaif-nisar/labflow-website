@@ -1219,21 +1219,15 @@
   </div>
 
   <!-- Share & Preview Modal -->
-  <div id="popupModal" class="oh5-modal popup-modal no-print" role="dialog" aria-modal="true" aria-label="Send Clinical Report">
+  <div id="popupModal" class="oh5-modal popup-modal no-print" role="dialog" aria-modal="true" aria-label="Report PDF preview">
     <div class="oh5-modal-card">
       <div class="oh5-modal-head">
         <div class="oh5-share-tabs">
-          <button id="smsButton" type="button"><i class="fas fa-sms"></i> SMS</button>
-          <button id="whatsappButton" type="button"><i class="fab fa-whatsapp"></i> WhatsApp</button>
-          <button id="emailButton" type="button"><i class="fas fa-envelope"></i> Email</button>
           <button id="openPdfButton" type="button"><i class="fas fa-external-link-alt"></i> Open PDF</button>
         </div>
         <button class="close-button oh5-close-modal" type="button" aria-label="Close">&times;</button>
       </div>
-      <div id="inputField" class="oh5-contact-bar">
-        <input id="contactInput" type="text" placeholder="Enter mobile number or email address" />
-        <button id="sendButton" type="button">Send Now</button>
-      </div>
+      <!-- sending lives in the shared Send Report dialog; this popup is the PDF preview fallback -->
       <div id="oh5PreviewStatus" class="oh5-preview-status" style="display:none;"></div>
       <iframe id="pdfFrame" src="" class="oh5-pdf-frame" title="Format 5 PDF Preview"></iframe>
     </div>

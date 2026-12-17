@@ -65,6 +65,7 @@ const CATEGORY_LABELS = Object.freeze({
     booking: "Booking",
     booking_restored: "Booking restored",
     refund: "Cancellation refund",
+    edit_refund: "Refund (tests removed)",
     commission: "Commission",
     commission_reversal: "Commission reversal",
     wallet_in: "Wallet top-up",
@@ -176,6 +177,7 @@ function parsePeriod(query) {
 
 const isCancelTxn = (txn) => /^#CNL/.test(String(txn || ""));
 const isRestoreTxn = (txn) => /^#RST/.test(String(txn || ""));
+const isEditTxn = (txn) => /^#EDT/.test(String(txn || ""));
 
 function classify(entry) {
     const credit = entry.type === "credit";
@@ -183,6 +185,14 @@ function classify(entry) {
     const description = String(entry.description || "");
     if (isCancelTxn(txn)) return credit ? "refund" : "commission_reversal";
     if (isRestoreTxn(txn)) return credit ? "commission" : "booking_restored";
+    if (isEditTxn(txn)) {
+        // booking edits: rows of the accounts above name the account below
+        if (entry.receivedFrom) return credit ? "commission" : "commission_reversal";
+        // the booker's wallet: removed tests refunded / added tests charged
+        if (isNum(entry.balanceAfterTransaction)) return credit ? "edit_refund" : "booking";
+        // the lab's record of a lab booking following its new total
+        return "adjustment";
+    }
     if (entry.caseId || /^booking for\b/i.test(description)) return credit ? "commission" : "booking";
     // Commission rows of a booking whose caseId was never written
     if (credit && (entry.testDetails || []).some((d) => isNum(d?.commissionAmount))) return "commission";
@@ -197,6 +207,8 @@ const ID_IN_TEXT = /\bID:\s*([a-f0-9]{24})\b/i;
 function narrate(entry, category, booking, names) {
     const description = String(entry.description || "").trim();
     const bookingNo = booking?.bookingId || description.replace(/^booking for\s*/i, "");
+    // edit rows say what changed ("Tests added to booking ...", "Refund for tests removed ...")
+    if (isEditTxn(entry.transactionId) && description) return description;
     switch (category) {
         case "booking":
             return `Booking ${bookingNo}`.trim();

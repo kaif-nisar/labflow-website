@@ -1,0 +1,142 @@
+<style>
+  /* =====================================================================
+     RADIOLOGY HUB: worklist and set-up (studies, templates, phrases,
+     radiologists, Form F register, settings). Namespaced under .rlh: the
+     admin shell keeps page class selectors global.
+     ===================================================================== */
+  /* .rlh-modal / .rlh-toast are moved to <body> while the page is open (the
+     shell's content box isolates stacking, so a dialog inside it would sit
+     under the sidebar): they carry their own copy of the tokens. */
+  .rlh, .rlh-pop, .rlh-modal, .rlh-toast {
+    --rlh-surface: var(--lf-surface, #ffffff);
+    --rlh-subtle: var(--lf-surface-subtle, #f8fafc);
+    --rlh-border: var(--lf-border, #e2e8f0);
+    --rlh-text: var(--lf-text-main, #0f172a);
+    --rlh-text-2: var(--lf-text-secondary, #475569);
+    --rlh-muted: var(--lf-text-muted, #64748b);
+    --rlh-accent: var(--lf-primary, #2563eb);
+    --rlh-accent-soft: var(--lf-primary-soft, #eff6ff);
+    --rlh-ok: #047857;
+    --rlh-ok-soft: #ecfdf5;
+    --rlh-warn: #b45309;
+    --rlh-warn-soft: #fffbeb;
+    --rlh-bad: #b91c1c;
+    --rlh-bad-soft: #fef2f2;
+    --rlh-radius: 12px;
+  }
+  .rlh { display: flex; flex-direction: column; gap: 12px; padding: 4px 0 40px; color: var(--rlh-text); font-family: var(--lf-font-sans, "Manrope", "Segoe UI", system-ui, sans-serif); font-size: 13px; line-height: 1.45; }
+  .rlh *, .rlh *::before, .rlh *::after, .rlh-modal *, .rlh-modal *::before, .rlh-modal *::after { box-sizing: border-box; }
+  .rlh [hidden], .rlh-modal[hidden], .rlh-modal [hidden], .rlh-toast[hidden] { display: none !important; }
+  .rlh-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+  .rlh-head h1 { font-size: 20px; margin: 0; font-weight: 800; display: flex; align-items: center; gap: 10px; }
+  .rlh-head p { margin: 2px 0 0; color: var(--rlh-text-2); }
+  .rlh-kpis { display: flex; gap: 8px; flex-wrap: wrap; }
+  .rlh-kpi { background: var(--rlh-surface); border: 1px solid var(--rlh-border); border-radius: 10px; padding: 6px 12px; min-width: 96px; }
+  .rlh-kpi b { display: block; font-size: 17px; }
+  .rlh-kpi span { color: var(--rlh-muted); font-size: 11.5px; }
+  .rlh-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--rlh-border); overflow-x: auto; }
+  .rlh-tab { border: 0; background: transparent; padding: 9px 14px; font: inherit; font-weight: 700; color: var(--rlh-text-2); cursor: pointer; border-bottom: 2px solid transparent; white-space: nowrap; }
+  .rlh-tab[aria-selected="true"] { color: var(--rlh-accent); border-bottom-color: var(--rlh-accent); }
+  .rlh-tab:focus-visible { outline: 2px solid var(--rlh-accent); outline-offset: -2px; }
+  .rlh-card { background: var(--rlh-surface); border: 1px solid var(--rlh-border); border-radius: var(--rlh-radius); padding: 14px 16px; }
+  .rlh-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin-bottom: 12px; }
+  .rlh-bar .rlh-grow { flex: 1 1 auto; }
+  .rlh-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .rlh-field > span { font-size: 11.5px; font-weight: 700; color: var(--rlh-text-2); text-transform: uppercase; letter-spacing: .03em; }
+  .rlh-field small { color: var(--rlh-muted); font-size: 11.5px; }
+  .rlh input[type="text"], .rlh input[type="number"], .rlh input[type="date"], .rlh input[type="month"], .rlh input[type="search"], .rlh select, .rlh textarea,
+  .rlh-modal input[type="text"], .rlh-modal input[type="number"], .rlh-modal input[type="date"], .rlh-modal input[type="search"], .rlh-modal select, .rlh-modal textarea { width: 100%; border: 1px solid var(--rlh-border); border-radius: 8px; padding: 6px 9px; font: inherit; background: var(--rlh-surface); color: var(--rlh-text); min-height: 32px; }
+  .rlh textarea, .rlh-modal textarea { resize: vertical; min-height: 64px; }
+  .rlh input:focus-visible, .rlh select:focus-visible, .rlh textarea:focus-visible,
+  .rlh-modal input:focus-visible, .rlh-modal select:focus-visible, .rlh-modal textarea:focus-visible { outline: 2px solid var(--rlh-accent); outline-offset: 1px; }
+  .rlh-check { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; cursor: pointer; }
+  .rlh-check input { width: 16px; height: 16px; }
+  .rlh-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px 12px; }
+  .rlh-btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--rlh-border); background: var(--rlh-surface); color: var(--rlh-text); border-radius: 8px; padding: 6px 11px; font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap; min-height: 32px; }
+  .rlh-btn:hover { background: var(--rlh-subtle); }
+  .rlh-btn:focus-visible { outline: 2px solid var(--rlh-accent); outline-offset: 1px; }
+  .rlh-btn:disabled { opacity: .55; cursor: not-allowed; }
+  .rlh-btn.is-primary { background: var(--rlh-accent); border-color: var(--rlh-accent); color: #fff; }
+  .rlh-btn.is-danger { color: var(--rlh-bad); }
+  .rlh-btn.is-ghost { border-color: transparent; background: transparent; }
+  .rlh-btn.is-sm { padding: 3px 8px; font-size: 12px; min-height: 26px; border-radius: 6px; }
+  .rlh-table-wrap { overflow-x: auto; border: 1px solid var(--rlh-border); border-radius: 10px; }
+  .rlh-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  .rlh-table th { text-align: left; background: var(--rlh-subtle); color: var(--rlh-text-2); font-size: 11.5px; text-transform: uppercase; letter-spacing: .03em; padding: 8px 10px; white-space: nowrap; position: sticky; top: 0; }
+  .rlh-table td { padding: 8px 10px; border-top: 1px solid var(--rlh-border); vertical-align: middle; }
+  .rlh-table tr.is-click { cursor: pointer; }
+  .rlh-table tr.is-click:hover td { background: var(--rlh-accent-soft); }
+  .rlh-table tr.is-off td { color: var(--rlh-muted); }
+  .rlh-table .num { text-align: right; white-space: nowrap; }
+  .rlh-table small { color: var(--rlh-muted); display: block; }
+  .rlh-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; background: var(--rlh-subtle); color: var(--rlh-text-2); white-space: nowrap; }
+  .rlh-pill.is-pending { background: #f1f5f9; color: #334155; }
+  .rlh-pill.is-draft, .rlh-pill.is-amending { background: var(--rlh-warn-soft); color: var(--rlh-warn); }
+  .rlh-pill.is-final, .rlh-pill.is-amended { background: var(--rlh-ok-soft); color: var(--rlh-ok); }
+  .rlh-pill.is-bad { background: var(--rlh-bad-soft); color: var(--rlh-bad); }
+  .rlh-pill.is-mod { background: var(--rlh-accent-soft); color: var(--rlh-accent); }
+  .rlh-counts { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+  .rlh-count { border: 1px solid var(--rlh-border); border-radius: 999px; padding: 3px 11px; font: inherit; font-size: 12px; background: var(--rlh-surface); cursor: pointer; color: var(--rlh-text-2); }
+  .rlh-count.is-on { background: var(--rlh-accent); color: #fff; border-color: var(--rlh-accent); }
+  .rlh-banner { border-radius: 10px; padding: 12px 14px; border: 1px solid #bfdbfe; background: var(--rlh-accent-soft); color: #1e3a8a; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .rlh-banner.is-warn { background: var(--rlh-warn-soft); border-color: #fcd34d; color: #78350f; }
+  .rlh-banner > div { flex: 1 1 300px; }
+  .rlh-empty { text-align: center; color: var(--rlh-muted); padding: 30px 10px; }
+  .rlh-list { display: flex; flex-direction: column; gap: 8px; }
+  .rlh-item { display: flex; gap: 10px; align-items: center; border: 1px solid var(--rlh-border); border-radius: 10px; padding: 9px 12px; background: var(--rlh-surface); flex-wrap: wrap; }
+  .rlh-item.is-off { opacity: .6; }
+  .rlh-item-main { flex: 1 1 260px; min-width: 0; }
+  .rlh-item-main b { display: block; }
+  .rlh-item-main small { color: var(--rlh-muted); }
+  .rlh-item-acts { display: flex; gap: 4px; flex-wrap: wrap; }
+  .rlh-group-title { font-size: 12px; font-weight: 800; color: var(--rlh-text-2); text-transform: uppercase; letter-spacing: .04em; margin: 14px 0 6px; }
+  .rlh-sig { height: 42px; max-width: 140px; object-fit: contain; background: #fff; border: 1px solid var(--rlh-border); border-radius: 6px; }
+  .rlh-modal { color: var(--rlh-text); font-family: var(--lf-font-sans, "Manrope", "Segoe UI", system-ui, sans-serif); font-size: 13px; line-height: 1.45; position: fixed; inset: 0; z-index: 1200; background: rgba(15, 23, 42, .5); display: flex; align-items: center; justify-content: center; padding: 16px; }
+  .rlh-dialog { background: var(--rlh-surface); color: var(--rlh-text); border-radius: 14px; width: min(620px, 100%); max-height: calc(100vh - 32px); overflow: auto; padding: 18px 20px; box-shadow: 0 24px 60px rgba(15, 23, 42, .35); }
+  .rlh-dialog.is-wide { width: min(1100px, 100%); }
+  .rlh-dialog h2 { margin: 0 0 12px; font-size: 16px; }
+  .rlh-dialog-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; flex-wrap: wrap; position: sticky; bottom: -18px; background: var(--rlh-surface); padding: 10px 0 4px; }
+  .rlh-cat { max-height: 52vh; overflow: auto; border: 1px solid var(--rlh-border); border-radius: 10px; }
+  .rlh-cat td input[type="number"] { width: 100px; min-height: 28px; padding: 2px 6px; text-align: right; }
+  .rlh-toast { font-family: var(--lf-font-sans, "Manrope", "Segoe UI", system-ui, sans-serif); position: fixed; right: 18px; bottom: 18px; z-index: 1300; background: #0f172a; color: #fff; padding: 10px 14px; border-radius: 10px; max-width: 380px; box-shadow: 0 10px 30px rgba(0, 0, 0, .25); font-size: 13px; }
+  .rlh-toast.is-bad { background: #7f1d1d; }
+  .rlh-note { color: var(--rlh-muted); font-size: 12px; margin: 6px 0 0; }
+  /* template editor (public/js/radiologyTemplateEditor.js renders inside .rlh) */
+  .rlh-te { display: flex; flex-direction: column; gap: 12px; }
+  .rlh-te-sec { border: 1px solid var(--rlh-border); border-radius: 10px; background: var(--rlh-subtle); }
+  .rlh-te-sec > header { display: flex; gap: 8px; align-items: center; padding: 8px 10px; cursor: pointer; }
+  .rlh-te-sec > header b { flex: 1 1 auto; }
+  .rlh-te-sec > header small { color: var(--rlh-muted); }
+  .rlh-te-body { padding: 10px 12px 12px; border-top: 1px solid var(--rlh-border); background: var(--rlh-surface); border-radius: 0 0 10px 10px; display: flex; flex-direction: column; gap: 10px; }
+  .rlh-te-meas { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .rlh-te-meas th { text-align: left; font-size: 11px; color: var(--rlh-text-2); padding: 4px; }
+  .rlh-te-meas td { padding: 2px 3px; }
+  .rlh-te-meas input, .rlh-te-meas select { min-height: 28px !important; padding: 2px 5px !important; font-size: 12px !important; }
+  @media (max-width: 720px) {
+    .rlh-kpis { width: 100%; }
+    .rlh-dialog { padding: 14px; }
+  }
+</style>
+
+<div id="rlhApp" class="rlh" aria-busy="true">
+  <header class="rlh-head">
+    <div>
+      <h1><i class="fa-solid fa-x-ray"></i> Radiology</h1>
+      <p>X-Ray and ultrasound reports: worklist, templates and set-up.</p>
+    </div>
+    <div class="rlh-kpis" data-rlh="kpis"></div>
+  </header>
+  <div data-rlh="banner"></div>
+  <nav class="rlh-tabs" role="tablist" aria-label="Radiology sections" data-rlh="tabs">
+    <button type="button" class="rlh-tab" role="tab" data-tab="worklist" aria-selected="true"><i class="fa-solid fa-list-check"></i> Worklist</button>
+    <button type="button" class="rlh-tab" role="tab" data-tab="studies" data-manage aria-selected="false"><i class="fa-solid fa-tags"></i> Studies &amp; prices</button>
+    <button type="button" class="rlh-tab" role="tab" data-tab="templates" data-manage aria-selected="false"><i class="fa-regular fa-file-lines"></i> Templates</button>
+    <button type="button" class="rlh-tab" role="tab" data-tab="phrases" data-manage aria-selected="false"><i class="fa-solid fa-quote-left"></i> Phrases</button>
+    <button type="button" class="rlh-tab" role="tab" data-tab="radiologists" data-manage aria-selected="false"><i class="fa-solid fa-user-doctor"></i> Radiologists</button>
+    <button type="button" class="rlh-tab" role="tab" data-tab="formf" aria-selected="false"><i class="fa-solid fa-file-signature"></i> Form F register</button>
+    <button type="button" class="rlh-tab" role="tab" data-tab="settings" data-manage aria-selected="false"><i class="fa-solid fa-gear"></i> Settings</button>
+  </nav>
+  <section class="rlh-card" role="tabpanel" data-rlh="panel" aria-live="polite"></section>
+  <div class="rlh-modal" data-rlh="modal" hidden></div>
+  <div class="rlh-toast" data-rlh="toast" role="status" hidden></div>
+</div>

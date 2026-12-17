@@ -32,7 +32,8 @@
         },
         email: {
             buttonKey: "emailButton",
-            label: "Email Report",
+            // the button opens the shared Send Report dialog (WhatsApp / Email)
+            label: "Send Report",
             tooltipTitle: "Emails Sent",
         },
         printDialog: {
@@ -3086,9 +3087,56 @@
         return api;
     }
 
+    /* ── Shared Send Report dialog (WhatsApp / Email / SMS) ─────────────
+       One component for every report page: /js/reportShareDialog.js. It
+       prefills the patient's live mobile number, normalises and validates
+       it (see /js/patientPhone.mjs). Loaded on first use. */
+    let shareDialogPromise = null;
+    function loadShareDialog() {
+        if (window.LabFlowReportShare?.open) return Promise.resolve(window.LabFlowReportShare);
+        if (!shareDialogPromise) {
+            shareDialogPromise = new Promise((resolve, reject) => {
+                const script = document.createElement("script");
+                script.src = `${window.location.origin}/js/reportShareDialog.js?v=1`;
+                script.async = true;
+                script.onload = () => (window.LabFlowReportShare?.open
+                    ? resolve(window.LabFlowReportShare)
+                    : reject(new Error("Send dialog failed to start.")));
+                script.onerror = () => {
+                    shareDialogPromise = null;
+                    script.remove();
+                    reject(new Error("Send dialog could not be loaded. Check the connection and try again."));
+                };
+                document.head.appendChild(script);
+            });
+        }
+        return shareDialogPromise;
+    }
+
+    /** Opens the shared dialog. Resolves once it is on screen (not when it closes). */
+    async function openSendReportDialog(options = {}) {
+        const api = await loadShareDialog();
+        api.open(options).catch((error) => console.error("Send Report dialog:", error));
+    }
+
+    /**
+     * Public report page link (QR code / WhatsApp message). The page reads
+     * ?value=<report id or booking id>&id=<tenant id>.
+     */
+    function buildPublicReportUrl({ reportId, tenantId, kind = "" } = {}) {
+        const params = new URLSearchParams();
+        params.set("value", String(reportId || "").trim());
+        params.set("id", String(tenantId || "").trim());
+        if (kind) params.set("kind", kind);
+        return `${window.location.origin}/pages/pages/download_reports.html?${params.toString()}`;
+    }
+
     ensureReportDockStyles();
 
     window.ReportActionHelpers = {
+        openSendReportDialog,
+        loadShareDialog,
+        buildPublicReportUrl,
         mountReportActionDock,
         normalizeCounters,
         normalizeActionHistory,

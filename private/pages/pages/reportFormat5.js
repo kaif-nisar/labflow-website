@@ -2492,44 +2492,49 @@
       }
     };
 
+    // Send Report: the shared dialog (/js/reportShareDialog.js) used by every
+    // report page. WhatsApp used to open straight from the saved report's
+    // number with no way to check or change it; the dialog prefills the
+    // booking's LIVE mobile, normalises it and keeps it editable.
     if (sendReportBtn) {
       sendReportBtn.addEventListener("click", async () => {
-        const liveModal = portalOverlaysToBody()?.popupModal || document.getElementById("popupModal") || modal;
-        if (!liveModal) {
-          toast("Share popup container not found.", "error");
+        const helpers = global.ReportActionHelpers || {};
+        if (typeof helpers.openSendReportDialog !== "function") {
+          toast("Send Report is not available. Please reload the page.", "error");
           return;
         }
-        const livePdfFrame = liveModal.querySelector("#pdfFrame") || pdfFrame;
-
         setButtonLoading("sendReport", true);
-        if (state.currentPreviewPdfUrl) {
-          URL.revokeObjectURL(state.currentPreviewPdfUrl);
-          state.currentPreviewPdfUrl = "";
-        }
-        if (livePdfFrame) {
-          livePdfFrame.src = "";
-          livePdfFrame.style.display = "none";
-        }
-        setPreviewStatus("Generating PDF preview, please wait...", "loading");
-        liveModal.classList.add("is-open");
-        liveModal.style.display = "flex";
-
         try {
-          const { blob } = await requestFormat5PdfBlob({ download: false });
-          if (!blob || blob.size === 0) {
-            throw new Error("Generated PDF preview is empty.");
-          }
-          state.currentPreviewPdfUrl = URL.createObjectURL(blob);
-          setPreviewStatus("");
-          if (livePdfFrame) {
-            livePdfFrame.style.display = "block";
-            livePdfFrame.src = state.currentPreviewPdfUrl;
-          }
-          await trackReportAction("viewPdf");
+          await helpers.openSendReportDialog({
+            report: state.report || {},
+            bookingId: state.report?.bookingId || state.bookingId || state.reportId,
+            phoneSources: [state.report],
+            email: state.report?.savedDoctorEmail
+              || state.report?.contactDefaults?.email
+              || helpers.resolveDoctorEmail?.(state.report)
+              || "",
+            publicUrl: state.qrLinkUrl,
+            getPdfBlob: async () => {
+              const { blob } = await requestFormat5PdfBlob({ download: false });
+              if (!blob || blob.size === 0) throw new Error("Generated PDF preview is empty.");
+              trackReportAction("viewPdf");
+              return blob;
+            },
+            sendEmail: async ({ email, pdfBlob }) => {
+              if (typeof helpers.sendPdfByEmail !== "function") throw new Error("Email is not available.");
+              const payload = await helpers.sendPdfByEmail({
+                email,
+                pdfBlob,
+                report: state.report,
+                clientActionId: helpers.createActionRequestId?.("email"),
+              });
+              toast(payload?.message || "Email sent successfully!", "success");
+              return payload;
+            },
+            onWhatsappOpened: () => trackReportAction("whatsappOpen"),
+          });
         } catch (err) {
-          const errMsg = err?.message || "Could not generate preview for sharing.";
-          setPreviewStatus(`${errMsg} — Click "Open PDF" or retry.`, "error");
-          toast(errMsg, "error");
+          toast(err?.message || "Send Report could not be opened.", "error");
         } finally {
           setButtonLoading("sendReport", false);
         }
@@ -2545,101 +2550,12 @@
       }, { signal });
     }
 
-    document.getElementById("smsButton")?.addEventListener("click", () => {
-      state.activeShareChannel = "sms";
-      if (inputBar) inputBar.style.display = "flex";
-      if (contactInput) {
-        contactInput.type = "tel";
-        contactInput.value = state.report?.patientPhone || state.report?.phone || state.report?.contactDefaults?.phone || "";
-        contactInput.placeholder = "Enter patient mobile number";
-      }
-    }, { signal });
-
-    document.getElementById("emailButton")?.addEventListener("click", () => {
-      state.activeShareChannel = "email";
-      if (inputBar) inputBar.style.display = "flex";
-      if (contactInput) {
-        contactInput.type = "email";
-        const defaultMail =
-          state.report?.savedDoctorEmail ||
-          state.report?.contactDefaults?.email ||
-          global.ReportActionHelpers?.resolveDoctorEmail?.(state.report) ||
-          "";
-        contactInput.value = defaultMail;
-        contactInput.placeholder = "Enter recipient email address";
-      }
-    }, { signal });
-
-    document.getElementById("whatsappButton")?.addEventListener("click", () => {
-      const msg = encodeURIComponent(
-        `Hello ${state.report?.patientName || "Patient"},\nYour diagnostic lab report (Booking ID: ${state.bookingId || state.reportId}) is ready.\nDownload verified PDF:\n${state.qrLinkUrl}`
-      );
-      const rawPhone = String(state.report?.patientPhone || state.report?.phone || "").replace(/\D/g, "");
-      const waUrl = rawPhone
-        ? `https://wa.me/${rawPhone.length === 10 ? "91" + rawPhone : rawPhone}?text=${msg}`
-        : `https://wa.me/?text=${msg}`;
-      window.open(waUrl, "_blank", "noopener,noreferrer");
-      trackReportAction("whatsappOpen");
-    }, { signal });
-
     document.getElementById("openPdfButton")?.addEventListener("click", () => {
       if (state.currentPreviewPdfUrl) {
         window.open(state.currentPreviewPdfUrl, "_blank", "noopener,noreferrer");
       }
     }, { signal });
 
-    document.getElementById("sendButton")?.addEventListener("click", async () => {
-      const contact = (contactInput?.value || "").trim();
-      if (!contact) {
-        toast("Please enter a recipient contact first.", "warn");
-        return;
-      }
-      if (!state.currentPreviewPdfUrl) {
-        toast("PDF preview is not ready yet.", "error");
-        return;
-      }
-      try {
-        const pdfRes = await fetch(state.currentPreviewPdfUrl);
-        const pdfBlob = await pdfRes.blob();
-
-        if (state.activeShareChannel === "sms") {
-          const formData = new FormData();
-          formData.append("pdf", new File([pdfBlob], "report_format5.pdf", { type: "application/pdf" }));
-          formData.append("phoneNumber", contact);
-          formData.append("message", "Your diagnostic test report is ready.");
-          const res = await fetch(`${BASE_URL}/api/v1/user/send-sms`, {
-            method: "POST",
-            credentials: "include",
-            body: formData,
-          });
-          if (!res.ok) throw new Error("SMS dispatch failed");
-          await trackReportAction("sms");
-          toast("SMS sent successfully!", "success");
-        } else if (state.activeShareChannel === "email") {
-          if (global.ReportActionHelpers?.sendPdfByEmail) {
-            await global.ReportActionHelpers.sendPdfByEmail({
-              email: contact,
-              pdfBlob,
-              report: state.report,
-            });
-          } else {
-            const formData = new FormData();
-            formData.append("pdf", new File([pdfBlob], "report_format5.pdf", { type: "application/pdf" }));
-            formData.append("email", contact);
-            formData.append("reportId", state.reportId);
-            const res = await fetch(`${BASE_URL}/api/v1/user/send-email`, {
-              method: "POST",
-              credentials: "include",
-              body: formData,
-            });
-            if (!res.ok) throw new Error("Email dispatch failed");
-          }
-          toast("Email sent successfully!", "success");
-        }
-      } catch (err) {
-        toast(err.message || "Sending report failed.", "error");
-      }
-    }, { signal });
   }
 
   /* =========================================================================

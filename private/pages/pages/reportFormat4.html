@@ -220,7 +220,7 @@
                 <div id="loadingOverlay"><div class="format-loader"></div></div>
             </div>
             <div class="downloadDiv">
-                <button id="sendReport" class="click"><i class="fas fa-paper-plane"></i><span>Email Report</span></button>
+                <button id="sendReport" class="click" title="Send via WhatsApp or Email"><i class="fas fa-paper-plane"></i><span>Send Report</span></button>
                 <div id="loadingOverlay"><div class="format-loader"></div></div>
             </div>
             <div class="downloadDiv">
@@ -236,23 +236,7 @@
         </div>
     </div>
 
-    <div id="popupModal" class="popup-modal">
-        <div class="popup-content">
-            <div class="popup-header">
-                <div class="share-buttons">
-                    <span class="share-title">Email Report</span>
-                    <button id="openPdfButton">Open PDF</button>
-                </div>
-                <div class="closeBtnDiv"><span class="close-button">&times;</span></div>
-            </div>
-            <div id="inputField" class="input-container">
-                <input id="contactInput" type="email" placeholder="Enter Email Address" />
-                <button id="sendButton">Send Email</button>
-            </div>
-            <div id="emailStatusMessage" class="email-status-message" aria-live="polite"></div>
-            <iframe id="pdfFrame" src="" class="pdf-viewer"></iframe>
-        </div>
-    </div>
+    <!-- Send Report: shared dialog (/js/reportShareDialog.js), opened from #sendReport -->
 
 </div>
 <script src="/vendor/jsbarcode/JsBarcode.all.min.js"></script>

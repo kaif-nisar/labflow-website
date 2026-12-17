@@ -1,0 +1,199 @@
+<style>
+  /* =====================================================================
+     RADIOLOGY REPORT EDITOR (X-Ray / Ultrasound)
+     Everything is namespaced under .rre: the admin shell keeps page class
+     selectors global. Colours come from the shell tokens (--lf-*).
+     ===================================================================== */
+  /* .rre-modal / .rre-toast are moved to <body> while the page is open (the
+     shell's content box isolates stacking): they carry their own tokens. */
+  .rre, .rre-modal, .rre-toast {
+    --rre-surface: var(--lf-surface, #ffffff);
+    --rre-subtle: var(--lf-surface-subtle, #f8fafc);
+    --rre-border: var(--lf-border, #e2e8f0);
+    --rre-text: var(--lf-text-main, #0f172a);
+    --rre-text-2: var(--lf-text-secondary, #475569);
+    --rre-muted: var(--lf-text-muted, #64748b);
+    --rre-accent: var(--lf-primary, #2563eb);
+    --rre-accent-soft: var(--lf-primary-soft, #eff6ff);
+    --rre-ok: #047857;
+    --rre-ok-soft: #ecfdf5;
+    --rre-warn: #b45309;
+    --rre-warn-soft: #fffbeb;
+    --rre-bad: #b91c1c;
+    --rre-bad-soft: #fef2f2;
+    --rre-radius: 12px;
+  }
+  .rre {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 4px 0 40px;
+    color: var(--rre-text);
+    font-family: var(--lf-font-sans, "Manrope", "Segoe UI", system-ui, sans-serif);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .rre *, .rre *::before, .rre *::after, .rre-modal *, .rre-modal *::before, .rre-modal *::after { box-sizing: border-box; }
+  .rre [hidden], .rre-modal[hidden], .rre-modal [hidden], .rre-toast[hidden] { display: none !important; }
+  .rre-card { background: var(--rre-surface); border: 1px solid var(--rre-border); border-radius: var(--rre-radius); padding: 14px 16px; }
+  .rre-card h2 { font-size: 13px; font-weight: 700; margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
+  .rre-head { position: sticky; top: 0; z-index: 20; background: var(--rre-surface); border: 1px solid var(--rre-border); border-radius: var(--rre-radius); padding: 10px 14px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; box-shadow: 0 2px 8px rgba(15, 23, 42, .05); }
+  .rre-head-main { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 380px; }
+  .rre-title { min-width: 0; }
+  .rre-title h1 { font-size: 16px; margin: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rre-title p { margin: 0; color: var(--rre-text-2); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rre-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .rre-btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--rre-border); background: var(--rre-surface); color: var(--rre-text); border-radius: 8px; padding: 6px 11px; font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .rre-btn:hover { background: var(--rre-subtle); }
+  .rre-btn:focus-visible, .rre input:focus-visible, .rre select:focus-visible, .rre textarea:focus-visible { outline: 2px solid var(--rre-accent); outline-offset: 1px; }
+  .rre-btn:disabled { opacity: .55; cursor: not-allowed; }
+  .rre-btn.is-primary { background: var(--rre-accent); border-color: var(--rre-accent); color: #fff; }
+  .rre-btn.is-primary:hover { filter: brightness(.95); }
+  .rre-btn.is-ok { background: var(--rre-ok); border-color: var(--rre-ok); color: #fff; }
+  .rre-btn.is-warn { color: var(--rre-warn); border-color: #f3c98b; background: var(--rre-warn-soft); }
+  .rre-btn.is-ghost { border-color: transparent; background: transparent; }
+  .rre-btn.is-sm { padding: 3px 8px; font-size: 12px; border-radius: 6px; }
+  .rre-status { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; background: var(--rre-subtle); color: var(--rre-text-2); white-space: nowrap; }
+  .rre-status.is-draft, .rre-status.is-amending { background: var(--rre-warn-soft); color: var(--rre-warn); }
+  .rre-status.is-final, .rre-status.is-amended { background: var(--rre-ok-soft); color: var(--rre-ok); }
+  .rre-saved { color: var(--rre-muted); font-size: 12px; white-space: nowrap; }
+  .rre-saved.is-dirty { color: var(--rre-warn); }
+  .rre-studies { display: flex; gap: 6px; flex-wrap: wrap; }
+  .rre-chip { border: 1px solid var(--rre-border); background: var(--rre-surface); border-radius: 999px; padding: 4px 12px; font: inherit; font-size: 12.5px; cursor: pointer; color: var(--rre-text-2); }
+  .rre-chip.is-active { border-color: var(--rre-accent); color: var(--rre-accent); background: var(--rre-accent-soft); font-weight: 700; }
+  .rre-chip small { margin-left: 6px; font-weight: 600; }
+  .rre-banner { border-radius: 10px; padding: 10px 14px; border: 1px solid; display: flex; gap: 10px; align-items: flex-start; }
+  .rre-banner.is-info { background: var(--rre-accent-soft); border-color: #bfdbfe; color: #1e3a8a; }
+  .rre-banner.is-warn { background: var(--rre-warn-soft); border-color: #fcd34d; color: #78350f; }
+  .rre-banner.is-bad { background: var(--rre-bad-soft); border-color: #fca5a5; color: #7f1d1d; }
+  .rre-banner .rre-btn { margin-left: auto; }
+  .rre-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 12px; align-items: start; }
+  .rre-main, .rre-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .rre-side { position: sticky; top: 76px; max-height: calc(100vh - 96px); overflow: auto; }
+  .rre-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px 12px; }
+  .rre-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .rre-field > span { font-size: 11.5px; font-weight: 700; color: var(--rre-text-2); text-transform: uppercase; letter-spacing: .03em; }
+  .rre input[type="text"], .rre input[type="number"], .rre input[type="date"], .rre input[type="search"], .rre select, .rre textarea,
+  .rre-modal input[type="text"], .rre-modal select, .rre-modal textarea { width: 100%; border: 1px solid var(--rre-border); border-radius: 8px; padding: 6px 9px; font: inherit; background: var(--rre-surface); color: var(--rre-text); min-height: 32px; }
+  .rre textarea, .rre-modal textarea { resize: vertical; min-height: 60px; }
+  .rre input:disabled, .rre select:disabled, .rre textarea:disabled { background: var(--rre-subtle); color: var(--rre-text-2); }
+  .rre-check { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; cursor: pointer; }
+  .rre-check input { width: 16px; height: 16px; }
+  .rre-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+  .rre-tag { border: 1px solid var(--rre-border); border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; background: var(--rre-surface); color: var(--rre-text-2); font: inherit; }
+  .rre-tag.is-on { background: var(--rre-accent); color: #fff; border-color: var(--rre-accent); }
+  .rre-sec { background: var(--rre-surface); border: 1px solid var(--rre-border); border-radius: var(--rre-radius); padding: 12px 14px; }
+  .rre-sec.is-focus { border-color: var(--rre-accent); box-shadow: 0 0 0 3px rgba(37, 99, 235, .1); }
+  .rre-sec-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+  .rre-sec-head h3 { margin: 0; font-size: 13.5px; font-weight: 700; flex: 1 1 auto; }
+  .rre-sec-head .rre-role { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--rre-muted); }
+  .rre-sec.is-impression { border-left: 4px solid var(--rre-accent); }
+  .rre-sec.is-impression .lfrt-area { font-weight: 600; }
+  .rre-meas { margin-top: 10px; border-top: 1px dashed var(--rre-border); padding-top: 8px; }
+  .rre-meas-group { font-size: 11.5px; font-weight: 700; color: var(--rre-text-2); margin: 6px 0 4px; }
+  .rre-meas-row { display: grid; grid-template-columns: minmax(120px, 1.4fr) 110px minmax(80px, 1fr); gap: 8px; align-items: center; padding: 2px 0; }
+  .rre-meas-row label { font-size: 12.5px; }
+  .rre-meas-row .rre-in { display: flex; align-items: center; gap: 4px; }
+  .rre-meas-row .rre-in input { min-height: 28px; padding: 3px 6px; text-align: right; }
+  .rre-meas-row .rre-in small { color: var(--rre-muted); min-width: 26px; }
+  .rre-meas-row .rre-ref { color: var(--rre-muted); font-size: 11.5px; }
+  .rre-meas-row.is-out input { border-color: var(--rre-bad); background: var(--rre-bad-soft); color: var(--rre-bad); font-weight: 700; }
+  .rre-meas-row.is-calc input { background: var(--rre-subtle); font-weight: 700; }
+  .rre-ob { display: flex; flex-direction: column; gap: 12px; }
+  .rre-ob fieldset { border: 1px solid var(--rre-border); border-radius: 10px; padding: 10px 12px; margin: 0; }
+  .rre-ob legend { font-size: 12px; font-weight: 700; padding: 0 6px; color: var(--rre-text-2); }
+  .rre-ob-calc { background: var(--rre-subtle); border-radius: 10px; padding: 10px 12px; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px 14px; }
+  .rre-ob-calc div { font-size: 12.5px; }
+  .rre-ob-calc b { display: block; font-size: 13.5px; }
+  .rre-ob-calc .is-flag b { color: var(--rre-bad); }
+  .rre-ob-ref { font-size: 11.5px; color: var(--rre-muted); margin-top: 6px; }
+  .rre-score { display: flex; flex-direction: column; gap: 10px; }
+  .rre-nodule { border: 1px solid var(--rre-border); border-radius: 10px; padding: 10px; }
+  .rre-nodule-result { margin-top: 6px; font-weight: 700; }
+  .rre-pop { position: fixed; z-index: 1100; width: min(420px, 90vw); max-height: 360px; overflow: auto; background: var(--rre-surface); border: 1px solid var(--rre-border); border-radius: 10px; box-shadow: 0 12px 30px rgba(15, 23, 42, .18); padding: 8px; }
+  .rre-pop input { margin-bottom: 6px; }
+  .rre-pop-item { display: block; width: 100%; text-align: left; border: 0; background: transparent; padding: 7px 8px; border-radius: 6px; cursor: pointer; font: inherit; color: var(--rre-text); }
+  .rre-pop-item:hover, .rre-pop-item:focus-visible { background: var(--rre-accent-soft); outline: none; }
+  .rre-pop-item small { color: var(--rre-muted); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rre-pop-item kbd { float: right; font-size: 11px; color: var(--rre-text); font-weight: 600; box-shadow: none; background: var(--rre-subtle); border: 1px solid var(--rre-border); border-radius: 4px; padding: 0 4px; }
+  .rre-drop { border: 2px dashed var(--rre-border); border-radius: 10px; padding: 14px; text-align: center; color: var(--rre-text-2); cursor: pointer; }
+  .rre-drop.is-over { border-color: var(--rre-accent); background: var(--rre-accent-soft); }
+  .rre-thumbs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+  .rre-thumb { border: 1px solid var(--rre-border); border-radius: 8px; overflow: hidden; background: var(--rre-subtle); display: flex; flex-direction: column; }
+  .rre-thumb img { width: 100%; height: 110px; object-fit: contain; background: #111; }
+  .rre-thumb.is-off img { opacity: .35; }
+  .rre-thumb input[type="text"] { border-radius: 0; border-width: 1px 0 0; font-size: 12px; min-height: 28px; }
+  .rre-thumb-bar { display: flex; justify-content: space-between; align-items: center; padding: 2px 4px; }
+  .rre-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
+  .rre-list li { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+  .rre-list small { color: var(--rre-muted); }
+  .rre-keys dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; margin: 0; font-size: 12px; }
+  .rre-keys dt kbd { color: var(--rre-text); font-weight: 600; box-shadow: none; background: var(--rre-subtle); border: 1px solid var(--rre-border); border-radius: 4px; padding: 0 5px; font-size: 11px; }
+  .rre-modal { color: var(--rre-text); font-family: var(--lf-font-sans, "Manrope", "Segoe UI", system-ui, sans-serif); font-size: 13px; line-height: 1.45; position: fixed; inset: 0; z-index: 1200; background: rgba(15, 23, 42, .5); display: flex; align-items: center; justify-content: center; padding: 16px; }
+  .rre-dialog { background: var(--rre-surface); color: var(--rre-text); border-radius: 14px; width: min(560px, 100%); max-height: calc(100vh - 32px); overflow: auto; padding: 18px 20px; box-shadow: 0 24px 60px rgba(15, 23, 42, .35); }
+  .rre-dialog.is-wide { width: min(980px, 100%); height: calc(100vh - 32px); display: flex; flex-direction: column; }
+  .rre-dialog h2 { margin: 0 0 10px; font-size: 16px; }
+  .rre-dialog iframe { flex: 1; width: 100%; border: 1px solid var(--rre-border); border-radius: 8px; min-height: 300px; }
+  .rre-dialog-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+  .rre-checklist { list-style: none; padding: 0; margin: 0 0 12px; display: flex; flex-direction: column; gap: 6px; }
+  .rre-checklist li { display: flex; gap: 8px; align-items: flex-start; }
+  .rre-checklist .ok { color: var(--rre-ok); }
+  .rre-checklist .bad { color: var(--rre-bad); }
+  .rre-toast { font-family: var(--lf-font-sans, "Manrope", "Segoe UI", system-ui, sans-serif); position: fixed; right: 18px; bottom: 18px; z-index: 1300; background: #0f172a; color: #fff; padding: 10px 14px; border-radius: 10px; max-width: 380px; box-shadow: 0 10px 30px rgba(0, 0, 0, .25); font-size: 13px; }
+  .rre-toast.is-bad { background: #7f1d1d; }
+  .rre-pcpndt { font-size: 12px; border: 1px solid #fcd34d; background: var(--rre-warn-soft); color: #78350f; border-radius: 8px; padding: 8px 10px; }
+  .rre-empty { text-align: center; color: var(--rre-muted); padding: 30px 10px; }
+  @media (max-width: 1100px) {
+    .rre-layout { grid-template-columns: 1fr; }
+    .rre-side { position: static; max-height: none; }
+  }
+  @media (max-width: 640px) {
+    .rre-head { position: static; }
+    .rre-meas-row { grid-template-columns: 1fr 100px; }
+    .rre-meas-row .rre-ref { grid-column: 1 / -1; }
+    .rre-thumbs { grid-template-columns: 1fr 1fr; }
+  }
+  html[data-theme="dark"] .rre-thumb img { background: #000; }
+</style>
+
+<div id="rrApp" class="rre" aria-busy="true">
+  <header class="rre-head">
+    <div class="rre-head-main">
+      <button type="button" class="rre-btn is-ghost" data-act="back" title="Back to the radiology worklist"><i class="fa-solid fa-arrow-left"></i><span>Worklist</span></button>
+      <div class="rre-title">
+        <h1 data-rre="study">Loading report…</h1>
+        <p data-rre="patient"></p>
+      </div>
+      <span class="rre-status" data-rre="status"></span>
+      <span class="rre-saved" data-rre="saved" aria-live="polite"></span>
+    </div>
+    <div class="rre-actions" data-rre="actions"></div>
+  </header>
+  <nav class="rre-studies" data-rre="studies" aria-label="Studies of this booking"></nav>
+  <div data-rre="banners"></div>
+  <div class="rre-layout">
+    <main class="rre-main">
+      <section class="rre-card" data-rre="meta" aria-label="Report details"></section>
+      <div class="rre-main" data-rre="sections"></div>
+    </main>
+    <aside class="rre-side">
+      <section class="rre-card" data-rre="formf" hidden></section>
+      <section class="rre-card" data-rre="images"></section>
+      <section class="rre-card" data-rre="history"></section>
+      <section class="rre-card rre-keys" aria-label="Keyboard shortcuts">
+        <h2><i class="fa-regular fa-keyboard"></i> Shortcuts</h2>
+        <dl>
+          <dt><kbd>Ctrl</kbd>+<kbd>S</kbd></dt><dd>Save draft</dd>
+          <dt><kbd>Alt</kbd>+<kbd>N</kbd></dt><dd>Normal text for the section you are in</dd>
+          <dt><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd></dt><dd>Normal text for every empty section</dd>
+          <dt><kbd>Alt</kbd>+<kbd>P</kbd></dt><dd>Phrase list for the section you are in</dd>
+          <dt><kbd>;</kbd>shortcut <kbd>Space</kbd></dt><dd>Insert a phrase (e.g. <code>;fl1</code>)</dd>
+          <dt><kbd>Ctrl</kbd>+<kbd>Enter</kbd></dt><dd>Review and sign</dd>
+          <dt><kbd>Esc</kbd></dt><dd>Close a dialog or list</dd>
+        </dl>
+      </section>
+    </aside>
+  </div>
+  <div class="rre-modal" data-rre="modal" hidden></div>
+  <div class="rre-toast" data-rre="toast" role="status" hidden></div>
+</div>
