@@ -466,4 +466,5 @@ export {
     sendEmail,
     handleRequest,
     sendReportPdfEmail,
+    buildTransporter,
 };

@@ -10,6 +10,51 @@ import {
 } from "../content/marketingContent.js";
 
 const DEFAULT_SOCIAL_IMAGE = "/images/dashboard.png";
+
+// The two real subscription plans. Monthly only, prices exclude 18% GST.
+// Keep in sync with public/index.html (pricing section + JSON-LD).
+const PLANS = [
+    { name: "Basic", price: "299.00", total: "352.82", summary: "Full Admin Portal: bookings, reports, billing and all day-to-day lab operations." },
+    { name: "Pro (Franchise)", price: "999.00", total: "1,178.82", summary: "Everything in Basic plus the Franchise Module: franchise network, wallets, credits, pricing and commissions." }
+];
+const PLAN_OFFERS = PLANS.map((plan) => ({
+    "@type": "Offer",
+    "name": `LabFlow ${plan.name}`,
+    "price": plan.price,
+    "priceCurrency": "INR",
+    "availability": "https://schema.org/InStock",
+    "priceSpecification": {
+        "@type": "UnitPriceSpecification",
+        "price": plan.price,
+        "priceCurrency": "INR",
+        "unitCode": "MON",
+        "referenceQuantity": { "@type": "QuantitativeValue", "value": 1, "unitCode": "MON" },
+        "valueAddedTaxIncluded": false
+    }
+}));
+const pricingSection = () => `
+    <section class="section section-alt" id="plans">
+        <div class="wrap">
+            <div class="section-head">
+                <p class="eyebrow">Plans and pricing</p>
+                <h2>Two monthly plans. Prices exclude 18% GST.</h2>
+            </div>
+            <div class="three-col">
+                ${PLANS.map((plan) => `
+                    <div class="stack-card">
+                        <h3>${escapeHtml(plan.name)}: ₹${escapeHtml(plan.price.replace(".00", ""))}/month + 18% GST</h3>
+                        <p>${escapeHtml(plan.summary)}</p>
+                        <p><strong>Total payable: ₹${escapeHtml(plan.total)}/month</strong> including GST.</p>
+                    </div>
+                `).join("")}
+                <div class="stack-card">
+                    <h3>Billing terms</h3>
+                    <p>All subscriptions are billed monthly. We do not offer a lifetime plan or a free trial. A free product demo is available on request.</p>
+                    <p><a href="/#pricing">Compare plans</a> or <a href="/#book-demo">book a free demo</a>.</p>
+                </div>
+            </div>
+        </div>
+    </section>`;
 const normalizeSiteOrigin = (value = SITE_URL) => String(value || SITE_URL).replace(/\/+$/, "");
 const formatUrl = (pathname = "/", siteOrigin = SITE_URL) => `${normalizeSiteOrigin(siteOrigin)}${pathname === "/" ? "" : pathname}`;
 
@@ -99,12 +144,7 @@ const buildCommonSchemas = (page, pathname, siteOrigin) => {
         "url": canonicalUrl,
         "image": formatUrl(DEFAULT_SOCIAL_IMAGE, siteOrigin),
         "description": page.description,
-        "offers": {
-            "@type": "Offer",
-            "price": "0",
-            "priceCurrency": "INR",
-            "availability": "https://schema.org/InStock"
-        },
+        "offers": PLAN_OFFERS,
         "provider": {
             "@type": "Organization",
             "@id": `${baseUrl}#organization`
@@ -128,13 +168,7 @@ const buildCommonSchemas = (page, pathname, siteOrigin) => {
         "description": page.description,
         "category": "Pathology Lab Software",
         "url": canonicalUrl,
-        "offers": {
-            "@type": "Offer",
-            "price": "0",
-            "priceCurrency": "INR",
-            "availability": "https://schema.org/InStock",
-            "url": canonicalUrl
-        },
+        "offers": PLAN_OFFERS,
         "provider": {
             "@id": `${baseUrl}#organization`
         }
@@ -310,7 +344,7 @@ const navHtml = `
                 ${PRIMARY_NAV.map((item) => `<a href="${item.href}">${item.label}</a>`).join("")}
             </nav>
             <div class="nav-actions">
-                <a class="button nav-login" href="/franchiseelogin.html">Franchisee Login</a>
+                <a class="button nav-login" href="/franchiseelogin.html">Login</a>
                 <a class="button nav-wa" href="${CTA_LINKS.whatsapp}" target="_blank" rel="noopener noreferrer">WhatsApp</a>
                 <a class="button nav-demo" href="${CTA_LINKS.demo}">Book Free Demo</a>
             </div>
@@ -323,7 +357,7 @@ const navHtml = `
         <div class="mobile-nav" id="mobileNav" hidden>
             <div class="wrap mobile-nav__inner">
                 ${PRIMARY_NAV.map((item) => `<a href="${item.href}">${item.label}</a>`).join("")}
-                <a class="button nav-login mobile-nav__cta" href="/franchiseelogin.html">Franchisee Login</a>
+                <a class="button nav-login mobile-nav__cta" href="/franchiseelogin.html">Login</a>
                 <a class="button nav-demo mobile-nav__cta" href="${CTA_LINKS.demo}">Book Free Demo</a>
                 <a class="button nav-wa mobile-nav__cta" href="${CTA_LINKS.whatsapp}" target="_blank" rel="noopener noreferrer">WhatsApp</a>
             </div>
@@ -362,8 +396,8 @@ const footerHtml = `
             <div>
                 <h4>Contact</h4>
                 <a href="/contact">Contact</a>
-                <a href="/privacy-policy">Privacy Policy</a>
-                <a href="/terms-and-conditions">Terms & Conditions</a>
+                <a href="/privacy.html">Privacy Policy</a>
+                <a href="/terms.html">Terms & Conditions</a>
                 <a href="/refund-policy">Refund Policy</a>
             </div>
         </div>
@@ -381,7 +415,7 @@ const footerHtml = `
         </div>
     </div>
     <a class="sticky-cta sticky-demo" href="${CTA_LINKS.demo}">Book Demo</a>
-    <a class="sticky-cta sticky-login" href="/franchiseelogin.html">Franchisee Login</a>
+    <a class="sticky-cta sticky-login" href="/franchiseelogin.html">Login</a>
     <a class="sticky-cta sticky-call" href="tel:${SITE.supportPhone.replace(/\s+/g, "")}">Call</a>
     <a class="sticky-cta sticky-wa" href="${CTA_LINKS.whatsapp}" target="_blank" rel="noopener noreferrer">WhatsApp</a>
     <script defer src="/js/marketing-seo.js"></script>
@@ -441,7 +475,7 @@ ${navHtml}
             </aside>
         </div>
     </section>
-
+${page.intent === "pricing" ? pricingSection() : ""}
     <section class="section">
         <div class="wrap">
             <div class="section-head">

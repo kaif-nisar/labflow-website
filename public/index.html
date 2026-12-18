@@ -1,1644 +1,1292 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en-IN" class="no-js">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>LabFlow — Advanced Pathology Lab Management Software</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LabFlow — Pathology Lab Software for Bookings, Reports, Billing &amp; Franchises</title>
+<meta name="description" content="LabFlow is cloud pathology lab software for bookings, barcodes, letterhead reports, billing and franchise networks. Plans from ₹299/month + 18% GST, billed monthly. Book a free demo.">
+<link rel="canonical" href="https://labflowlis.com/">
+<meta name="robots" content="index,follow,max-image-preview:large">
+<meta name="theme-color" content="#050B1F">
+<meta name="format-detection" content="telephone=no">
+
+<!-- Open Graph / Twitter -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="LabFlow">
+<meta property="og:locale" content="en_IN">
+<meta property="og:url" content="https://labflowlis.com/">
+<meta property="og:title" content="LabFlow — From sample to signed report, in one connected portal">
+<meta property="og:description" content="Bookings, barcodes, letterhead reports, billing and franchise networks in one cloud portal. Basic ₹299/month, Pro ₹999/month (+18% GST). Book a free demo.">
+<meta property="og:image" content="https://labflowlis.com/assets/images/og-labflow.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="LabFlow pathology lab software dashboard with healthcare professionals">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="LabFlow — Pathology lab software for India">
+<meta name="twitter:description" content="Bookings, reports, billing and franchise networks in one cloud portal. Plans from ₹299/month + 18% GST. Book a free demo.">
+<meta name="twitter:image" content="https://labflowlis.com/assets/images/og-labflow.jpg">
+
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-<meta name="theme-color" content="#091a3b">
-<link rel="stylesheet" href="/css/offline-fonts.css">
-<link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css"/>
-<style>
-:root {
-  --navy: #050e24;
-  --navy-mid: #0a1a3a;
-  --blue: #1a6ef5;
-  --blue-bright: #3d8bff;
-  --cyan: #00d4ff;
-  --cyan-soft: rgba(0,212,255,0.12);
-  --glass: rgba(255,255,255,0.04);
-  --glass-border: rgba(255,255,255,0.08);
-  --text: #e8edf5;
-  --text-muted: #7a8ba8;
-  --card-bg: rgba(10,26,58,0.7);
-  --white: #ffffff;
-  --green: #00e5a0;
-  --gold: #f5c842;
-}
-*{margin:0;padding:0;box-sizing:border-box;}
-html{scroll-behavior:smooth;}
-body{font-family:'DM Sans',sans-serif;background:var(--navy);color:var(--text);overflow-x:hidden;}
+<link rel="apple-touch-icon" href="/logoPng.png">
 
-/* ─── NOISE TEXTURE OVERLAY ─── */
-body::before{
-  content:'';position:fixed;inset:0;
-  background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
-  pointer-events:none;z-index:0;opacity:0.4;
-}
+<!-- Fonts are self-hosted; preload the two files used above the fold -->
+<link rel="preload" href="/assets/fonts/plus-jakarta-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" href="/assets/css/landing.css">
 
-/* ─── SCROLL BAR ─── */
-::-webkit-scrollbar{width:4px;}
-::-webkit-scrollbar-track{background:var(--navy);}
-::-webkit-scrollbar-thumb{background:var(--blue);border-radius:4px;}
+<script>
+  /* Runs before first paint: marks JS + motion support so hero entrance states never flash. */
+  (function (d) {
+    var h = d.documentElement;
+    h.classList.remove('no-js');
+    h.classList.add('js');
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) h.classList.add('motion');
+  })(document);
+  /* Public site settings (no secrets). WhatsApp number is used as the demo-form fallback. */
+  window.LABFLOW_CONFIG = {
+    demoEndpoint: '/api/v1/user/demo-request',
+    whatsappNumber: '919528201801',
+    phoneDisplay: '+91 95282 01801',
+    phoneHref: '+919528201801'
+  };
+</script>
 
-/* ─── TYPOGRAPHY ─── */
-h1,h2,h3,h4,.syne{font-family:'Syne',sans-serif;}
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": "https://labflowlis.com/#organization",
+      "name": "LabFlow",
+      "url": "https://labflowlis.com/",
+      "logo": "https://labflowlis.com/logoPng.png",
+      "email": "qodex786@gmail.com",
+      "telephone": "+91-9528201801",
+      "sameAs": ["https://www.youtube.com/@labflowlis", "https://www.facebook.com/profile.php?id=61578724281379"]
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://labflowlis.com/#software",
+      "name": "LabFlow",
+      "applicationCategory": "BusinessApplication",
+      "applicationSubCategory": "Pathology laboratory management software",
+      "operatingSystem": "Web browser",
+      "url": "https://labflowlis.com/",
+      "image": "https://labflowlis.com/assets/images/og-labflow.jpg",
+      "description": "Cloud pathology lab software for bookings, barcodes, letterhead reports, billing and franchise networks.",
+      "publisher": { "@id": "https://labflowlis.com/#organization" },
+      "offers": [
+        {
+          "@type": "Offer",
+          "name": "Basic — Admin Portal",
+          "description": "Full Admin Portal: billing, reporting and all day-to-day operations. Billed monthly. Price excludes 18% GST.",
+          "price": "299.00",
+          "priceCurrency": "INR",
+          "availability": "https://schema.org/InStock",
+          "url": "https://labflowlis.com/#pricing",
+          "priceSpecification": {
+            "@type": "UnitPriceSpecification",
+            "price": "299.00",
+            "priceCurrency": "INR",
+            "valueAddedTaxIncluded": false,
+            "unitCode": "MON",
+            "referenceQuantity": { "@type": "QuantitativeValue", "value": 1, "unitCode": "MON" }
+          }
+        },
+        {
+          "@type": "Offer",
+          "name": "Pro — Admin Portal + Franchise Module",
+          "description": "Everything in Basic plus the Franchise Module for multi-branch and franchise management. Billed monthly. Price excludes 18% GST.",
+          "price": "999.00",
+          "priceCurrency": "INR",
+          "availability": "https://schema.org/InStock",
+          "url": "https://labflowlis.com/#pricing",
+          "priceSpecification": {
+            "@type": "UnitPriceSpecification",
+            "price": "999.00",
+            "priceCurrency": "INR",
+            "valueAddedTaxIncluded": false,
+            "unitCode": "MON",
+            "referenceQuantity": { "@type": "QuantitativeValue", "value": 1, "unitCode": "MON" }
+          }
+        }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        { "@type": "Question", "name": "Do you offer a free trial?", "acceptedAnswer": { "@type": "Answer", "text": "No. LabFlow does not offer a free trial. You can book a free product demo instead, and we will walk you through LabFlow on your own workflow before you subscribe." } },
+        { "@type": "Question", "name": "Is there a lifetime plan?", "acceptedAnswer": { "@type": "Answer", "text": "No. LabFlow does not offer any lifetime or one-time plan. All subscriptions are billed monthly." } },
+        { "@type": "Question", "name": "Is GST included in the price?", "acceptedAnswer": { "@type": "Answer", "text": "No. All prices are exclusive of 18% GST, which is charged additionally. Basic is ₹299 + ₹53.82 GST = ₹352.82 per month. Pro is ₹999 + ₹179.82 GST = ₹1,178.82 per month." } },
+        { "@type": "Question", "name": "What is the difference between the ₹299 and ₹999 plans?", "acceptedAnswer": { "@type": "Answer", "text": "Basic (₹299/month + GST) includes the full Admin Portal for billing, reporting and day-to-day operations. Pro (₹999/month + GST) includes everything in Basic plus the Franchise Module for running super franchisees, franchisees and sub-franchisees." } }
+      ]
+    }
+  ]
+}
+</script>
 
-/* ─── NAVBAR ─── */
-nav{
-  position:fixed;top:0;left:0;width:100%;z-index:100;
-  padding:16px 0;
-  transition:all .35s ease;
-}
-nav.scrolled{
-  background:rgba(5,14,36,0.92);
-  backdrop-filter:blur(20px);
-  border-bottom:1px solid var(--glass-border);
-}
-.nav-inner{
-  max-width:1280px;margin:0 auto;padding:0 32px;
-  display:flex;align-items:center;justify-content:space-between;
-}
-.nav-logo{
-  font-family:'Syne',sans-serif;font-weight:800;font-size:1.5rem;
-  color:var(--white);text-decoration:none;
-  display:flex;align-items:center;gap:10px;
-}
-.logo-dot-unused{
-  width:10px;height:10px;border-radius:50%;
-  background:var(--cyan);
-  box-shadow:0 0 12px var(--cyan);
-  animation:pulse 2s infinite;
-}
-@keyframes pulse{0%,100%{box-shadow:0 0 8px var(--cyan);}50%{box-shadow:0 0 20px var(--cyan),0 0 40px rgba(0,212,255,.3);}}
-.nav-links{display:flex;gap:36px;list-style:none;}
-.nav-links a{
-  color:var(--text-muted);text-decoration:none;font-size:.9rem;font-weight:500;
-  transition:color .2s;letter-spacing:.3px;
-}
-.nav-links a:hover{color:var(--white);}
-.nav-cta{
-  background:linear-gradient(135deg,var(--blue),var(--blue-bright));
-  color:#fff;padding:10px 24px;border-radius:8px;
-  text-decoration:none;font-weight:600;font-size:.875rem;
-  border:1px solid rgba(255,255,255,.1);
-  transition:all .2s;
-  box-shadow:0 4px 20px rgba(26,110,245,.35);
-}
-.nav-cta:hover{transform:translateY(-1px);box-shadow:0 6px 28px rgba(26,110,245,.5);}
-.hamburger{display:none;cursor:pointer;flex-direction:column;gap:5px;}
-.hamburger span{width:24px;height:2px;background:var(--text);border-radius:2px;transition:.3s;}
-.mobile-menu{
-  display:none;position:fixed;top:0;left:0;width:100%;height:100vh;
-  background:var(--navy-mid);z-index:99;
-  flex-direction:column;align-items:center;justify-content:center;gap:32px;
-}
-.mobile-menu.open{display:flex;}
-.mobile-menu a{color:var(--text);text-decoration:none;font-size:1.5rem;font-family:'Syne',sans-serif;font-weight:700;}
-
-/* ─── HERO ─── */
-.hero{
-  min-height:100vh;
-  background:
-    radial-gradient(ellipse 80% 60% at 50% 0%, rgba(26,110,245,.18) 0%, transparent 70%),
-    radial-gradient(ellipse 40% 40% at 80% 60%, rgba(0,212,255,.06) 0%, transparent 60%),
-    var(--navy);
-  display:flex;align-items:center;
-  padding:120px 32px 80px;
-  position:relative;overflow:hidden;
-}
-.hero-grid{
-  position:absolute;inset:0;
-  background-image:
-    linear-gradient(rgba(26,110,245,.05) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(26,110,245,.05) 1px, transparent 1px);
-  background-size:60px 60px;
-  mask-image:radial-gradient(ellipse 80% 80% at 50% 50%, black, transparent);
-}
-.hero-inner{max-width:1280px;margin:0 auto;width:100%;display:grid;grid-template-columns:1fr 1fr;gap:64px;align-items:start;}
-.hero-badge{
-  display:inline-flex;align-items:center;gap:8px;
-  background:rgba(0,212,255,.08);border:1px solid rgba(0,212,255,.2);
-  border-radius:100px;padding:6px 16px;margin-bottom:24px;
-  font-size:.8rem;color:var(--cyan);font-weight:600;letter-spacing:.5px;
-  text-transform:uppercase;
-}
-.hero-badge::before{content:'';width:6px;height:6px;border-radius:50%;background:var(--cyan);animation:pulse 2s infinite;}
-h1.hero-title{
-  font-family:'Syne',sans-serif;font-weight:800;
-  font-size:clamp(2.4rem, 5vw, 4rem);line-height:1.1;
-  color:var(--white);margin-bottom:20px;
-}
-h1.hero-title span{
-  background:linear-gradient(135deg,var(--blue-bright),var(--cyan));
-  -webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;
-}
-.hero-desc{color:var(--text-muted);font-size:1.05rem;line-height:1.7;margin-bottom:40px;max-width:500px;}
-.hero-actions{display:flex;gap:16px;flex-wrap:wrap;}
-.btn-primary{
-  background:linear-gradient(135deg,var(--blue),var(--blue-bright));
-  color:#fff;padding:14px 32px;border-radius:10px;
-  text-decoration:none;font-weight:600;font-size:.95rem;
-  border:none;cursor:pointer;
-  box-shadow:0 8px 32px rgba(26,110,245,.4);
-  transition:all .25s;display:inline-flex;align-items:center;gap:8px;
-}
-.btn-primary:hover{transform:translateY(-2px);box-shadow:0 12px 40px rgba(26,110,245,.55);}
-.btn-outline{
-  background:transparent;color:var(--text);
-  padding:14px 32px;border-radius:10px;
-  text-decoration:none;font-weight:500;font-size:.95rem;
-  border:1px solid var(--glass-border);cursor:pointer;
-  transition:all .25s;display:inline-flex;align-items:center;gap:8px;
-}
-.btn-outline:hover{background:var(--glass);border-color:rgba(255,255,255,.2);}
-.hero-stats{display:flex;gap:32px;margin-top:48px;}
-.stat{border-left:2px solid var(--blue);padding-left:16px;}
-.stat-num{font-family:'Syne',sans-serif;font-weight:800;font-size:1.6rem;color:var(--white);}
-.stat-label{font-size:.8rem;color:var(--text-muted);margin-top:2px;}
-
-/* hero right mockup */
-.hero-visual{position:relative;}
-.hero-mockup{
-  background:linear-gradient(135deg,rgba(10,26,58,.9),rgba(5,14,36,.95));
-  border:1px solid var(--glass-border);
-  border-radius:16px;
-  overflow:hidden;
-  box-shadow:0 32px 80px rgba(0,0,0,.5),0 0 0 1px rgba(255,255,255,.04);
-}
-.mockup-bar{
-  background:rgba(255,255,255,.04);
-  padding:12px 16px;display:flex;align-items:center;gap:8px;
-  border-bottom:1px solid var(--glass-border);
-}
-.mockup-dot{width:10px;height:10px;border-radius:50%;}
-.mockup-content{padding:24px;}
-.mock-header{
-  background:linear-gradient(135deg,var(--blue),#0a4ccd);
-  border-radius:8px;padding:16px 20px;margin-bottom:16px;
-  display:flex;justify-content:space-between;align-items:center;
-}
-.mock-header-title{font-family:'Syne',sans-serif;font-weight:700;font-size:1rem;color:#fff;}
-.mock-header-badge{background:rgba(255,255,255,.15);color:#fff;font-size:.7rem;padding:3px 10px;border-radius:100px;font-weight:600;}
-.mock-stats-row{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:16px;}
-.mock-stat-card{
-  background:rgba(255,255,255,.04);border:1px solid var(--glass-border);
-  border-radius:8px;padding:12px;text-align:center;
-}
-.mock-stat-card .num{font-family:'Syne',sans-serif;font-weight:700;font-size:1.1rem;color:var(--white);}
-.mock-stat-card .lbl{font-size:.65rem;color:var(--text-muted);margin-top:2px;}
-.mock-table{background:rgba(255,255,255,.02);border:1px solid var(--glass-border);border-radius:8px;overflow:hidden;}
-.mock-table-row{display:grid;grid-template-columns:1fr 1fr auto;padding:8px 12px;border-bottom:1px solid var(--glass-border);align-items:center;font-size:.72rem;}
-.mock-table-row:last-child{border-bottom:none;}
-.mock-table-row.head{background:rgba(255,255,255,.04);color:var(--text-muted);font-weight:600;text-transform:uppercase;letter-spacing:.5px;font-size:.65rem;}
-.tag{padding:2px 8px;border-radius:100px;font-size:.62rem;font-weight:600;}
-.tag.done{background:rgba(0,229,160,.12);color:var(--green);}
-.tag.pending{background:rgba(245,200,66,.1);color:var(--gold);}
-
-.floating-card{
-  position:absolute;
-  background:rgba(10,26,58,.95);border:1px solid var(--glass-border);
-  border-radius:12px;padding:12px 16px;
-  box-shadow:0 16px 40px rgba(0,0,0,.4);
-  backdrop-filter:blur(20px);
-}
-.floating-card.left{left:-40px;bottom:60px;animation:floatY 4s ease-in-out infinite;}
-.floating-card.right{right:-20px;top:40px;animation:floatY 4s ease-in-out infinite .8s;}
-@keyframes floatY{0%,100%{transform:translateY(0);}50%{transform:translateY(-8px);}}
-.fc-label{font-size:.65rem;color:var(--text-muted);margin-bottom:4px;text-transform:uppercase;letter-spacing:.5px;}
-.fc-val{font-family:'Syne',sans-serif;font-weight:700;font-size:1.1rem;color:var(--white);}
-.fc-sub{font-size:.65rem;color:var(--green);margin-top:2px;}
-.hero-dashboard-shot{
-  width:100%;display:block;border-radius:14px;
-  border:1px solid rgba(255,255,255,.08);
-  box-shadow:0 20px 48px rgba(0,0,0,.35);
-}
-.hero-quick-cards{
-  display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:16px;
-}
-.hero-quick-card{
-  background:rgba(255,255,255,.04);border:1px solid var(--glass-border);
-  border-radius:10px;padding:14px;
-}
-.hero-quick-card strong{
-  display:block;font-family:'Syne',sans-serif;font-size:1rem;color:var(--white);margin-bottom:4px;
-}
-.hero-quick-card span{font-size:.72rem;color:var(--text-muted);line-height:1.5;display:block;}
-
-/* ─── SECTION WRAPPER ─── */
-section{position:relative;z-index:1;}
-.section-pad{padding:96px 32px;}
-.section-inner{max-width:1280px;margin:0 auto;}
-.section-label{
-  display:inline-flex;align-items:center;gap:8px;
-  font-size:.78rem;font-weight:600;letter-spacing:1px;text-transform:uppercase;
-  color:var(--cyan);margin-bottom:16px;
-}
-.section-label::before{content:'';width:20px;height:2px;background:var(--cyan);border-radius:2px;}
-h2.section-title{
-  font-family:'Syne',sans-serif;font-weight:800;
-  font-size:clamp(1.8rem,3.5vw,2.8rem);color:var(--white);
-  line-height:1.15;margin-bottom:16px;
-}
-h2.section-title span{
-  background:linear-gradient(135deg,var(--blue-bright),var(--cyan));
-  -webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;
-}
-.section-desc{color:var(--text-muted);font-size:1rem;line-height:1.7;max-width:560px;}
-.section-header{margin-bottom:64px;}
-
-/* ─── FEATURES STRIP ─── */
-.features-strip{
-  background:rgba(26,110,245,.05);
-  border-top:1px solid var(--glass-border);
-  border-bottom:1px solid var(--glass-border);
-  padding:24px 32px;
-}
-.strip-inner{max-width:1280px;margin:0 auto;display:flex;flex-wrap:wrap;gap:0;}
-.strip-item{
-  flex:1;min-width:180px;
-  display:flex;align-items:center;gap:12px;
-  padding:0 24px;border-right:1px solid var(--glass-border);
-}
-.strip-item:last-child{border-right:none;}
-.strip-icon{color:var(--cyan);font-size:1rem;}
-.strip-text{font-size:.82rem;color:var(--text-muted);font-weight:500;}
-.strip-text strong{color:var(--white);}
-
-/* ─── REPORT SECTION ─── */
-.report-section{
-  background:
-    radial-gradient(ellipse 60% 60% at 0% 50%, rgba(0,212,255,.04) 0%, transparent 70%),
-    var(--navy-mid);
-}
-.report-grid{display:grid;grid-template-columns:1fr 1fr;gap:64px;align-items:center;}
-.report-features{display:flex;flex-direction:column;gap:24px;}
-.rf-item{
-  display:flex;gap:16px;align-items:flex-start;
-  padding:20px;border-radius:12px;
-  border:1px solid transparent;
-  transition:all .3s;cursor:default;
-}
-.rf-item:hover{background:var(--card-bg);border-color:var(--glass-border);}
-.rf-icon{
-  width:44px;height:44px;border-radius:10px;
-  background:linear-gradient(135deg,rgba(26,110,245,.2),rgba(0,212,255,.1));
-  border:1px solid rgba(26,110,245,.25);
-  display:flex;align-items:center;justify-content:center;
-  color:var(--blue-bright);font-size:.9rem;flex-shrink:0;
-}
-.rf-title{font-family:'Syne',sans-serif;font-weight:700;font-size:.9rem;color:var(--white);margin-bottom:6px;}
-.rf-desc{font-size:.82rem;color:var(--text-muted);line-height:1.6;}
-
-.report-preview{position:relative;}
-.report-frame{
-  background:white;border-radius:16px;
-  overflow:hidden;box-shadow:0 40px 80px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.1);
-  transform:perspective(1000px) rotateY(-4deg) rotateX(2deg);
-  transition:transform .5s;
-}
-.report-frame:hover{transform:perspective(1000px) rotateY(0deg) rotateX(0deg);}
-.report-frame img{width:100%;display:block;}
-.report-gallery{
-  display:grid;grid-template-columns:1.15fr .85fr;gap:18px;align-items:start;
-}
-.report-gallery-side{
-  display:grid;gap:18px;
-}
-.report-shot{
-  position:relative;background:#fff;border-radius:18px;overflow:hidden;
-  border:1px solid rgba(255,255,255,.12);
-  box-shadow:0 26px 60px rgba(0,0,0,.42);
-}
-.report-shot img{
-  width:100%;height:100%;display:block;object-fit:cover;background:#fff;
-}
-.report-shot.large{min-height:520px;}
-.report-shot.small{min-height:250px;}
-.report-overlay{
-  position:absolute;left:16px;right:16px;bottom:16px;
-  background:linear-gradient(135deg,rgba(5,14,36,.9),rgba(10,26,58,.82));
-  border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:14px 16px;
-  box-shadow:0 12px 28px rgba(0,0,0,.22);
-}
-.report-overlay .eyebrow{
-  display:inline-flex;align-items:center;gap:8px;font-size:.68rem;font-weight:700;
-  text-transform:uppercase;letter-spacing:.08em;color:var(--cyan);margin-bottom:8px;
-}
-.report-overlay .eyebrow::before{
-  content:'';width:16px;height:2px;background:var(--cyan);border-radius:2px;
-}
-.report-overlay h3{
-  font-family:'Syne',sans-serif;font-size:1rem;color:#fff;margin-bottom:6px;
-}
-.report-overlay p{font-size:.76rem;line-height:1.6;color:#c7d4ea;}
-.report-stack-note{
-  margin-top:20px;padding:18px 20px;border-radius:14px;
-  background:var(--card-bg);border:1px solid var(--glass-border);
-  color:var(--text-muted);font-size:.82rem;line-height:1.7;
-}
-.report-stack-note strong{color:var(--white);}
-.report-frame-fallback{
-  background:white;padding:32px;min-height:380px;
-  display:flex;flex-direction:column;gap:12px;
-}
-.report-fallback-header{
-  background:linear-gradient(135deg,#1a6ef5,#0a4ccd);
-  border-radius:8px;padding:16px 20px;color:white;
-  display:flex;justify-content:space-between;align-items:center;
-}
-.rh-name{font-family:'Syne',sans-serif;font-weight:800;font-size:1.1rem;}
-.rh-sub{font-size:.75rem;opacity:.8;margin-top:4px;}
-.report-row{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:8px;align-items:center;padding:10px 4px;border-bottom:1px solid #f0f0f0;}
-.report-row.head{background:#f8faff;border-radius:6px;font-weight:700;font-size:.72rem;color:#555;text-transform:uppercase;letter-spacing:.5px;padding:10px 8px;}
-.report-row .test-name{font-size:.82rem;color:#1a1a2e;font-weight:500;}
-.report-row .val{font-size:.82rem;font-weight:600;text-align:center;}
-.report-row .val.normal{color:#16a34a;}
-.report-row .val.high{color:#dc2626;}
-.report-row .ref{font-size:.72rem;color:#888;text-align:center;}
-.report-row .unit{font-size:.72rem;color:#888;text-align:center;}
-.report-badge{
-  background:linear-gradient(135deg,rgba(26,110,245,.06),rgba(0,212,255,.04));
-  border:1px solid rgba(26,110,245,.1);
-  border-radius:8px;padding:8px 16px;margin-top:8px;
-  display:flex;align-items:center;gap:8px;font-size:.75rem;color:#555;
-}
-.qr-box{
-  width:50px;height:50px;
-  background:repeating-conic-gradient(#000 0% 25%, #fff 0% 50%) 0 0 / 6px 6px;
-  border-radius:4px;border:3px solid #fff;outline:2px solid #000;
-}
-
-/* ─── SERVICES ─── */
-.services-section{
-  background:var(--navy);
-}
-.services-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;}
-.service-card{
-  background:var(--card-bg);
-  border:1px solid var(--glass-border);
-  border-radius:16px;padding:32px;
-  transition:all .35s;
-  position:relative;overflow:hidden;
-}
-.service-card::before{
-  content:'';position:absolute;top:0;left:0;right:0;height:2px;
-  background:linear-gradient(90deg,var(--blue),var(--cyan));
-  transform:scaleX(0);transition:transform .3s;
-  transform-origin:left;
-}
-.service-card:hover{transform:translateY(-4px);border-color:rgba(26,110,245,.3);box-shadow:0 20px 48px rgba(0,0,0,.3);}
-.service-card:hover::before{transform:scaleX(1);}
-.sc-icon{
-  width:52px;height:52px;border-radius:12px;
-  background:linear-gradient(135deg,rgba(26,110,245,.15),rgba(0,212,255,.08));
-  border:1px solid rgba(26,110,245,.2);
-  display:flex;align-items:center;justify-content:center;
-  color:var(--blue-bright);font-size:1.1rem;margin-bottom:24px;
-}
-.sc-title{font-family:'Syne',sans-serif;font-weight:700;font-size:1rem;color:var(--white);margin-bottom:12px;}
-.sc-desc{font-size:.85rem;color:var(--text-muted);line-height:1.7;}
-
-/* ─── SCREENSHOT SLIDER ─── */
-.screenshots-section{
-  background:var(--navy-mid);
-  overflow:hidden;
-}
-.screenshots-track{
-  display:flex;gap:24px;overflow-x:auto;
-  scrollbar-width:none;padding-bottom:8px;
-  scroll-behavior:smooth;
-}
-.screenshots-track::-webkit-scrollbar{display:none;}
-.ss-card{
-  flex-shrink:0;width:500px;
-  background:var(--card-bg);border:1px solid var(--glass-border);
-  border-radius:16px;overflow:hidden;
-  transition:all .3s;
-}
-.ss-card:hover{border-color:rgba(26,110,245,.3);transform:translateY(-4px);}
-.ss-img{width:100%;height:280px;object-fit:cover;display:block;}
-.ss-img-placeholder{
-  width:100%;height:280px;
-  background:linear-gradient(135deg,rgba(26,110,245,.08),rgba(0,212,255,.04));
-  display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;
-  color:var(--text-muted);
-}
-.ss-info{padding:20px;}
-.ss-title{font-family:'Syne',sans-serif;font-weight:700;font-size:.9rem;color:var(--white);margin-bottom:6px;}
-.ss-desc{font-size:.78rem;color:var(--text-muted);line-height:1.6;}
-.slider-controls{display:flex;gap:12px;margin-top:32px;}
-.slider-btn{
-  width:44px;height:44px;border-radius:10px;
-  background:var(--card-bg);border:1px solid var(--glass-border);
-  color:var(--text);cursor:pointer;
-  display:flex;align-items:center;justify-content:center;
-  transition:all .2s;font-size:.9rem;
-}
-.slider-btn:hover{background:var(--blue);border-color:var(--blue);color:#fff;}
-
-.workflow-section{
-  background:
-    radial-gradient(ellipse 60% 60% at 100% 0%, rgba(0,212,255,.05) 0%, transparent 70%),
-    var(--navy);
-}
-.workflow-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:24px;}
-.workflow-card{
-  background:var(--card-bg);border:1px solid var(--glass-border);border-radius:18px;
-  overflow:hidden;box-shadow:0 18px 40px rgba(0,0,0,.24);transition:all .3s;
-}
-.workflow-card:hover{transform:translateY(-4px);border-color:rgba(26,110,245,.32);}
-.workflow-media{
-  background:linear-gradient(135deg,rgba(26,110,245,.12),rgba(0,212,255,.04));
-  padding:14px;border-bottom:1px solid var(--glass-border);
-}
-.workflow-media img{
-  width:100%;display:block;border-radius:12px;background:#fff;
-  box-shadow:0 16px 36px rgba(0,0,0,.2);
-}
-.workflow-body{padding:24px;}
-.workflow-eyebrow{
-  display:inline-flex;align-items:center;gap:8px;margin-bottom:12px;
-  font-size:.7rem;text-transform:uppercase;letter-spacing:.08em;color:var(--cyan);font-weight:700;
-}
-.workflow-eyebrow::before{content:'';width:16px;height:2px;background:var(--cyan);border-radius:2px;}
-.workflow-title{font-family:'Syne',sans-serif;font-size:1.2rem;color:var(--white);margin-bottom:10px;}
-.workflow-desc{font-size:.84rem;color:var(--text-muted);line-height:1.75;margin-bottom:18px;}
-.workflow-points{list-style:none;display:grid;gap:10px;}
-.workflow-points li{
-  display:flex;gap:10px;align-items:flex-start;color:var(--text-muted);font-size:.8rem;line-height:1.65;
-}
-.workflow-points li i{color:var(--green);margin-top:3px;flex-shrink:0;}
-
-/* ─── TESTS SHOWCASE ─── */
-.tests-section{
-  background:var(--navy);
-}
-.tests-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:20px;}
-.test-card{
-  background:var(--card-bg);border:1px solid var(--glass-border);
-  border-radius:14px;padding:24px;
-  transition:all .3s;
-}
-.test-card:hover{border-color:rgba(26,110,245,.4);box-shadow:0 12px 32px rgba(26,110,245,.08);transform:translateY(-2px);}
-.test-card-header{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:16px;}
-.test-name{font-family:'Syne',sans-serif;font-weight:700;font-size:.92rem;color:var(--white);}
-.test-code{font-size:.7rem;color:var(--text-muted);margin-top:3px;}
-.test-type-badge{
-  padding:4px 10px;border-radius:100px;font-size:.65rem;font-weight:700;
-  text-transform:uppercase;letter-spacing:.4px;flex-shrink:0;
-}
-.type-hema{background:rgba(239,68,68,.1);color:#f87171;}
-.type-bio{background:rgba(0,212,255,.08);color:var(--cyan);}
-.type-urine{background:rgba(168,85,247,.1);color:#c084fc;}
-.type-endo{background:rgba(245,158,11,.1);color:#fbbf24;}
-.type-micro{background:rgba(0,229,160,.08);color:var(--green);}
-.type-lipid{background:rgba(249,115,22,.1);color:#fb923c;}
-.test-params{display:flex;flex-direction:column;gap:6px;}
-.test-param-row{
-  display:grid;grid-template-columns:1fr auto auto;
-  align-items:center;gap:8px;
-  padding:6px 10px;border-radius:8px;
-  background:rgba(255,255,255,.02);
-  border:1px solid rgba(255,255,255,.04);
-}
-.param-name{font-size:.75rem;color:var(--text-muted);}
-.param-val{font-size:.75rem;font-weight:600;color:var(--white);}
-.param-unit{font-size:.65rem;color:var(--text-muted);}
-.test-more{
-  margin-top:10px;font-size:.7rem;color:var(--text-muted);
-  text-align:center;padding:4px;
-  border:1px dashed rgba(255,255,255,.06);border-radius:6px;
-}
-
-/* ─── PRICING ─── */
-.pricing-section{
-  background:
-    radial-gradient(ellipse 70% 60% at 50% 100%, rgba(26,110,245,.08) 0%, transparent 70%),
-    var(--navy-mid);
-}
-.pricing-toggle{
-  display:flex;align-items:center;gap:16px;margin-bottom:48px;
-}
-.toggle-label{font-size:.9rem;color:var(--text-muted);font-weight:500;}
-.toggle-wrap{position:relative;}
-.toggle-wrap input{opacity:0;position:absolute;}
-.toggle-track{
-  width:52px;height:28px;background:rgba(255,255,255,.08);
-  border:1px solid var(--glass-border);border-radius:100px;
-  cursor:pointer;position:relative;transition:.3s;
-  display:block;
-}
-.toggle-wrap input:checked + .toggle-track{background:var(--blue);border-color:var(--blue);}
-.toggle-track::after{
-  content:'';position:absolute;top:4px;left:4px;
-  width:18px;height:18px;border-radius:50%;background:white;
-  transition:.3s;
-}
-.toggle-wrap input:checked + .toggle-track::after{left:calc(100% - 22px);}
-.toggle-save{
-  background:rgba(0,229,160,.1);color:var(--green);
-  font-size:.75rem;font-weight:700;padding:3px 10px;
-  border-radius:100px;border:1px solid rgba(0,229,160,.2);
-}
-.pricing-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;align-items:start;}
-.pricing-card{
-  background:var(--card-bg);border:1px solid var(--glass-border);
-  border-radius:18px;padding:28px;
-  position:relative;overflow:hidden;transition:all .3s;
-}
-.pricing-card.featured{
-  border-color:rgba(26,110,245,.5);
-  box-shadow:0 0 40px rgba(26,110,245,.12);
-}
-.pricing-card.featured::before{
-  content:'MOST POPULAR';
-  position:absolute;top:16px;right:-20px;
-  background:linear-gradient(135deg,var(--blue),var(--blue-bright));
-  color:#fff;font-size:.6rem;font-weight:800;letter-spacing:1px;
-  padding:4px 36px;transform:rotate(12deg);
-}
-.pricing-card:hover{transform:translateY(-4px);}
-.pc-layer{font-size:.7rem;color:var(--cyan);font-weight:700;letter-spacing:1px;text-transform:uppercase;margin-bottom:8px;}
-.pc-name{font-family:'Syne',sans-serif;font-weight:800;font-size:1.1rem;color:var(--white);margin-bottom:4px;}
-.pc-price{
-  font-family:'Syne',sans-serif;font-weight:800;
-  font-size:2rem;color:var(--white);margin:20px 0 4px;
-}
-.pc-price sup{font-size:1rem;color:var(--text-muted);}
-.pc-price span{font-size:.85rem;font-weight:400;color:var(--text-muted);}
-.pc-period{font-size:.75rem;color:var(--text-muted);margin-bottom:24px;}
-.pc-divider{height:1px;background:var(--glass-border);margin-bottom:24px;}
-.pc-features{list-style:none;display:flex;flex-direction:column;gap:10px;margin-bottom:28px;}
-.pc-features li{display:flex;align-items:flex-start;gap:10px;font-size:.8rem;color:var(--text-muted);line-height:1.5;}
-.pc-features li i{color:var(--green);margin-top:2px;flex-shrink:0;font-size:.7rem;}
-.pc-btn{
-  width:100%;padding:13px;border-radius:10px;
-  font-family:'Syne',sans-serif;font-weight:700;font-size:.85rem;
-  cursor:pointer;border:none;transition:all .25s;
-}
-.pc-btn.outline{
-  background:transparent;color:var(--text);
-  border:1px solid var(--glass-border);
-}
-.pc-btn.outline:hover{background:rgba(255,255,255,.06);}
-.pc-btn.solid{
-  background:linear-gradient(135deg,var(--blue),var(--blue-bright));
-  color:#fff;box-shadow:0 6px 24px rgba(26,110,245,.35);
-}
-.pc-btn.solid:hover{box-shadow:0 8px 32px rgba(26,110,245,.5);transform:translateY(-1px);}
-
-/* ─── ABOUT ─── */
-.about-section{background:var(--navy);}
-.about-grid{display:grid;grid-template-columns:1fr 1fr;gap:80px;align-items:center;}
-.about-img-wrap{position:relative;}
-.about-img{
-  border-radius:16px;overflow:hidden;
-  background:linear-gradient(135deg,rgba(26,110,245,.08),rgba(0,212,255,.04));
-  border:1px solid var(--glass-border);
-  aspect-ratio:4/3;display:flex;align-items:center;justify-content:center;
-}
-.about-img img{width:100%;height:100%;object-fit:cover;border-radius:16px;}
-.about-badge-card{
-  position:absolute;bottom:-20px;right:-20px;
-  background:var(--card-bg);border:1px solid var(--glass-border);
-  border-radius:14px;padding:16px 20px;backdrop-filter:blur(20px);
-}
-.about-stats-grid{display:grid;grid-template-columns:1fr 1fr;gap:32px;margin-top:40px;}
-.about-stat-item{padding:20px;border-radius:12px;background:var(--card-bg);border:1px solid var(--glass-border);}
-.ast-num{font-family:'Syne',sans-serif;font-weight:800;font-size:1.8rem;color:var(--white);}
-.ast-label{font-size:.8rem;color:var(--text-muted);margin-top:4px;}
-.about-text{color:var(--text-muted);font-size:.9rem;line-height:1.8;margin-bottom:20px;}
-
-/* ─── CONTACT ─── */
-.contact-section{
-  background:
-    radial-gradient(ellipse 60% 50% at 50% 0%, rgba(26,110,245,.06) 0%, transparent 70%),
-    var(--navy-mid);
-}
-.contact-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;}
-.contact-card{
-  background:var(--card-bg);border:1px solid var(--glass-border);
-  border-radius:16px;padding:32px;
-  transition:all .3s;
-}
-.contact-card:hover{border-color:rgba(26,110,245,.3);transform:translateY(-2px);}
-.cc-icon{
-  width:52px;height:52px;border-radius:12px;margin-bottom:20px;
-  background:linear-gradient(135deg,rgba(26,110,245,.15),rgba(0,212,255,.08));
-  border:1px solid rgba(26,110,245,.2);
-  display:flex;align-items:center;justify-content:center;
-  font-size:1.1rem;color:var(--blue-bright);
-}
-.cc-title{font-family:'Syne',sans-serif;font-weight:700;font-size:1rem;color:var(--white);margin-bottom:16px;}
-.cc-label{font-size:.75rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:.5px;font-weight:600;margin-bottom:4px;}
-.cc-value{font-size:.9rem;color:var(--blue-bright);font-weight:500;margin-bottom:16px;}
-.map-btn{
-  display:inline-flex;align-items:center;gap:8px;
-  background:linear-gradient(135deg,var(--blue),var(--blue-bright));
-  color:#fff;padding:10px 20px;border-radius:8px;
-  font-size:.8rem;font-weight:600;text-decoration:none;
-  transition:all .2s;margin-top:8px;
-}
-.map-btn:hover{box-shadow:0 6px 20px rgba(26,110,245,.4);}
-
-/* ─── FOOTER ─── */
-footer{
-  background:rgba(3,8,18,1);
-  border-top:1px solid var(--glass-border);
-  padding:64px 32px 32px;
-}
-.footer-inner{max-width:1280px;margin:0 auto;}
-.footer-grid{display:grid;grid-template-columns:1.5fr 1fr 1fr 1.5fr;gap:48px;margin-bottom:48px;}
-.footer-brand .logo{font-family:'Syne',sans-serif;font-weight:800;font-size:1.3rem;color:var(--white);text-decoration:none;display:flex;align-items:center;gap:8px;margin-bottom:16px;}
-.footer-brand p{font-size:.83rem;color:var(--text-muted);line-height:1.7;margin-bottom:24px;}
-.social-links{display:flex;gap:12px;}
-.social-link{
-  width:38px;height:38px;border-radius:8px;
-  background:var(--glass);border:1px solid var(--glass-border);
-  display:flex;align-items:center;justify-content:center;
-  color:var(--text-muted);font-size:.85rem;text-decoration:none;
-  transition:all .2s;
-}
-.social-link:hover{background:var(--blue);border-color:var(--blue);color:#fff;}
-.footer-col h4{font-family:'Syne',sans-serif;font-weight:700;font-size:.9rem;color:var(--white);margin-bottom:20px;}
-.footer-col ul{list-style:none;display:flex;flex-direction:column;gap:10px;}
-.footer-col ul a{font-size:.83rem;color:var(--text-muted);text-decoration:none;transition:color .2s;}
-.footer-col ul a:hover{color:var(--white);}
-.newsletter-form{display:flex;border-radius:10px;overflow:hidden;border:1px solid var(--glass-border);}
-.newsletter-form input{
-  flex:1;background:var(--glass);border:none;
-  padding:12px 16px;color:var(--text);font-size:.83rem;outline:none;
-}
-.newsletter-form input::placeholder{color:var(--text-muted);}
-.newsletter-form button{
-  background:var(--blue);border:none;color:#fff;
-  padding:12px 16px;cursor:pointer;font-size:.8rem;font-weight:600;
-  transition:background .2s;
-}
-.newsletter-form button:hover{background:var(--blue-bright);}
-.newsletter-feedback{
-  margin-top:12px;font-size:.78rem;line-height:1.6;color:var(--text-muted);
-}
-.newsletter-feedback.success{color:#7ef3c0;}
-.newsletter-feedback.error{color:#ff9a9a;}
-.newsletter-form button[disabled],
-.form-submit[disabled]{opacity:.7;cursor:not-allowed;}
-.footer-bottom{
-  display:flex;justify-content:space-between;align-items:center;
-  padding-top:24px;border-top:1px solid var(--glass-border);
-  font-size:.78rem;color:var(--text-muted);
-}
-.footer-bottom a{color:var(--text-muted);text-decoration:none;transition:color .2s;}
-.footer-bottom a:hover{color:var(--white);}
-
-/* ─── MODAL ─── */
-.modal-overlay{
-  position:fixed;inset:0;background:rgba(0,0,0,.75);
-  z-index:200;display:flex;align-items:center;justify-content:center;
-  padding:20px;opacity:0;pointer-events:none;transition:opacity .3s;
-  backdrop-filter:blur(8px);
-}
-.modal-overlay.open{opacity:1;pointer-events:all;}
-.modal{
-  background:var(--navy-mid);border:1px solid var(--glass-border);
-  border-radius:20px;padding:40px;width:100%;max-width:480px;
-  position:relative;transform:translateY(20px);transition:transform .3s;
-}
-.modal-overlay.open .modal{transform:translateY(0);}
-.modal-close{
-  position:absolute;top:16px;right:16px;
-  background:var(--glass);border:1px solid var(--glass-border);
-  color:var(--text-muted);width:32px;height:32px;border-radius:8px;
-  cursor:pointer;font-size:1.1rem;display:flex;align-items:center;justify-content:center;
-  transition:all .2s;
-}
-.modal-close:hover{background:rgba(255,255,255,.1);color:var(--white);}
-.modal-title{font-family:'Syne',sans-serif;font-weight:800;font-size:1.4rem;color:var(--white);margin-bottom:8px;}
-.modal-sub{font-size:.85rem;color:var(--text-muted);margin-bottom:28px;}
-.form-group{margin-bottom:16px;}
-.form-label{font-size:.8rem;color:var(--text-muted);font-weight:600;letter-spacing:.3px;text-transform:uppercase;margin-bottom:6px;display:block;}
-.form-input{
-  width:100%;background:var(--glass);border:1px solid var(--glass-border);
-  border-radius:10px;padding:12px 16px;color:var(--text);font-size:.9rem;
-  outline:none;transition:border-color .2s;
-}
-.form-input:focus{border-color:var(--blue);}
-.form-input::placeholder{color:var(--text-muted);}
-.form-check{display:flex;align-items:center;gap:10px;font-size:.82rem;color:var(--text-muted);margin-bottom:20px;}
-.form-check a{color:var(--blue-bright);}
-.form-submit{
-  width:100%;padding:14px;border-radius:10px;
-  background:linear-gradient(135deg,var(--blue),var(--blue-bright));
-  color:#fff;font-family:'Syne',sans-serif;font-weight:700;font-size:.95rem;
-  border:none;cursor:pointer;
-  box-shadow:0 6px 24px rgba(26,110,245,.4);
-  transition:all .25s;
-}
-.form-submit:hover{transform:translateY(-1px);box-shadow:0 8px 32px rgba(26,110,245,.5);}
-.modal-status{
-  margin:0 0 16px;font-size:.8rem;line-height:1.6;color:var(--text-muted);
-}
-.modal-status.success{color:#7ef3c0;}
-.modal-status.error{color:#ff9a9a;}
-.toast-stack{
-  position:fixed;right:20px;bottom:20px;z-index:250;
-  display:flex;flex-direction:column;gap:12px;pointer-events:none;
-}
-.app-toast{
-  min-width:260px;max-width:340px;padding:14px 16px;border-radius:14px;
-  background:rgba(5,14,36,.94);border:1px solid var(--glass-border);
-  color:var(--white);box-shadow:0 16px 40px rgba(0,0,0,.35);
-  transform:translateY(12px);opacity:0;transition:all .25s;
-}
-.app-toast.show{transform:none;opacity:1;}
-.app-toast.success{border-color:rgba(0,229,160,.35);}
-.app-toast.error{border-color:rgba(255,122,122,.35);}
-
-/* ─── ANIMATIONS ─── */
-.reveal{opacity:0;transform:translateY(28px);transition:opacity .7s ease, transform .7s ease;}
-.reveal.visible{opacity:1;transform:none;}
-.reveal-delay-1{transition-delay:.1s;}
-.reveal-delay-2{transition-delay:.2s;}
-.reveal-delay-3{transition-delay:.3s;}
-
-/* ─── RESPONSIVE ─── */
-@media(max-width:1100px){
-  .pricing-grid{grid-template-columns:repeat(2,1fr);}
-}
-@media(max-width:900px){
-  .hero-inner,.report-grid,.about-grid{grid-template-columns:1fr;gap:40px;}
-  .services-grid{grid-template-columns:1fr 1fr;}
-  .workflow-grid{grid-template-columns:1fr;}
-  .contact-grid{grid-template-columns:1fr;}
-  .footer-grid{grid-template-columns:1fr 1fr;}
-  .hero-visual{display:none;}
-  .about-img-wrap .about-badge-card{position:static;margin-top:16px;}
-}
-@media(max-width:600px){
-  .section-pad{padding:64px 20px;}
-  .services-grid,.pricing-grid{grid-template-columns:1fr;}
-  .hero-quick-cards,.report-gallery{grid-template-columns:1fr;}
-  .strip-inner{flex-direction:column;gap:16px;}
-  .strip-item{border-right:none;border-bottom:1px solid var(--glass-border);padding:0 0 16px;}
-  .strip-item:last-child{border-bottom:none;}
-  .footer-grid{grid-template-columns:1fr;}
-  .footer-bottom{flex-direction:column;gap:12px;text-align:center;}
-  .nav-links,.nav-cta{display:none;}
-  .hamburger{display:flex;}
-  .hero-stats{flex-direction:column;gap:20px;}
-  .pricing-card.featured::before{display:none;}
-}
-</style>
+<!-- Libraries (pinned, deferred, integrity-checked). Order matters: GSAP → ScrollTrigger → Lenis → page script. -->
+<script defer src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js" integrity="sha384-g4NTh/Iv5PPU4xPyhEWqPcwtNXOvdaDI8LLnyYfyNZOjKJeYQyjzQ9X5275eBjpt" crossorigin="anonymous"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js" integrity="sha384-Z3REaz79l2IaAZqJsSABtTbhjgOUYyV3p90XNnAPCSHg3EMTz1fouunq9WZRtj3d" crossorigin="anonymous"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/lenis@1.1.18/dist/lenis.min.js" integrity="sha384-tKsJDT6PlUI0pSBt9/sBKJluKgA19/a6mBrDsZaXotLB4ZYfMGM6xt6/WgGpYhTm" crossorigin="anonymous"></script>
+<script defer src="/assets/js/landing.js"></script>
 </head>
 <body>
 
-<!-- ─── NAVBAR ─── -->
-<nav id="navbar">
-  <div class="nav-inner">
-    <a href="#home" class="nav-logo">
-      <svg width="34" height="34" viewBox="0 0 34 34" fill="none" xmlns="http://www.w3.org/2000/svg" style="flex-shrink:0;">
-        <rect width="34" height="34" rx="9" fill="url(#navlg)"/>
-        <path d="M9 10h3v10h7v3H9V10z" fill="white"/>
-        <circle cx="23.5" cy="14" r="3.8" fill="none" stroke="#00d4ff" stroke-width="2.2"/>
-        <line x1="26.2" y1="16.8" x2="29" y2="19.8" stroke="#00d4ff" stroke-width="2.2" stroke-linecap="round"/>
-        <defs><linearGradient id="navlg" x1="0" y1="0" x2="34" y2="34" gradientUnits="userSpaceOnUse"><stop stop-color="#1a6ef5"/><stop offset="1" stop-color="#0a3fa0"/></linearGradient></defs>
+<a class="skip-link" href="#main">Skip to main content</a>
+<div class="scroll-progress" aria-hidden="true"><span class="scroll-progress__bar"></span></div>
+
+<!-- ============ ICON SPRITE (Lucide, ISC licence) ============ -->
+<svg xmlns="http://www.w3.org/2000/svg" class="icon-sprite" style="display:none" aria-hidden="true">
+<symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></symbol>
+<symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7" /><path d="M12 19V5" /></symbol>
+<symbol id="i-badge-check" viewBox="0 0 24 24"><path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z" /><path d="m9 12 2 2 4-4" /></symbol>
+<symbol id="i-boxes" viewBox="0 0 24 24"><path d="M2.97 12.92A2 2 0 0 0 2 14.63v3.24a2 2 0 0 0 .97 1.71l3 1.8a2 2 0 0 0 2.06 0L12 19v-5.5l-5-3-4.03 2.42Z" /><path d="m7 16.5-4.74-2.85" /><path d="m7 16.5 5-3" /><path d="M7 16.5v5.17" /><path d="M12 13.5V19l3.97 2.38a2 2 0 0 0 2.06 0l3-1.8a2 2 0 0 0 .97-1.71v-3.24a2 2 0 0 0-.97-1.71L17 10.5l-5 3Z" /><path d="m17 16.5-5-3" /><path d="m17 16.5 4.74-2.85" /><path d="M17 16.5v5.17" /><path d="M7.97 4.42A2 2 0 0 0 7 6.13v4.37l5 3 5-3V6.13a2 2 0 0 0-.97-1.71l-3-1.8a2 2 0 0 0-2.06 0l-3 1.8Z" /><path d="M12 8 7.26 5.15" /><path d="m12 8 4.74-2.85" /><path d="M12 13.5V8" /></symbol>
+<symbol id="i-building-2" viewBox="0 0 24 24"><path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z" /><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2" /><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2" /><path d="M10 6h4" /><path d="M10 10h4" /><path d="M10 14h4" /><path d="M10 18h4" /></symbol>
+<symbol id="i-calendar-check" viewBox="0 0 24 24"><path d="M8 2v4" /><path d="M16 2v4" /><rect width="18" height="18" x="3" y="4" rx="2" /><path d="M3 10h18" /><path d="m9 16 2 2 4-4" /></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></symbol>
+<symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></symbol>
+<symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6" /></symbol>
+<symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" /></symbol>
+<symbol id="i-circle-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><line x1="12" x2="12" y1="8" y2="12" /><line x1="12" x2="12.01" y1="16" y2="16" /></symbol>
+<symbol id="i-circle-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="m9 12 2 2 4-4" /></symbol>
+<symbol id="i-circle-x" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="m15 9-6 6" /><path d="m9 9 6 6" /></symbol>
+<symbol id="i-cloud" viewBox="0 0 24 24"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" /></symbol>
+<symbol id="i-facebook" viewBox="0 0 24 24"><path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z" /></symbol>
+<symbol id="i-file-check" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" /><path d="M14 2v4a2 2 0 0 0 2 2h4" /><path d="m9 15 2 2 4-4" /></symbol>
+<symbol id="i-file-text" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" /><path d="M14 2v4a2 2 0 0 0 2 2h4" /><path d="M10 9H8" /><path d="M16 13H8" /><path d="M16 17H8" /></symbol>
+<symbol id="i-file-x" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" /><path d="M14 2v4a2 2 0 0 0 2 2h4" /><path d="m14.5 12.5-5 5" /><path d="m9.5 12.5 5 5" /></symbol>
+<symbol id="i-flask-conical" viewBox="0 0 24 24"><path d="M10 2v7.527a2 2 0 0 1-.211.896L4.72 20.55a1 1 0 0 0 .9 1.45h12.76a1 1 0 0 0 .9-1.45l-5.069-10.127A2 2 0 0 1 14 9.527V2" /><path d="M8.5 2h7" /><path d="M7 16h10" /></symbol>
+<symbol id="i-headset" viewBox="0 0 24 24"><path d="M3 11h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5Zm0 0a9 9 0 1 1 18 0m0 0v5a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3Z" /><path d="M21 16v2a4 4 0 0 1-4 4h-5" /></symbol>
+<symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l4 2" /></symbol>
+<symbol id="i-indian-rupee" viewBox="0 0 24 24"><path d="M6 3h12" /><path d="M6 8h12" /><path d="m6 13 8.5 8" /><path d="M6 13h3" /><path d="M9 13c6.667 0 6.667-10 0-10" /></symbol>
+<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></symbol>
+<symbol id="i-languages" viewBox="0 0 24 24"><path d="m5 8 6 6" /><path d="m4 14 6-6 2-3" /><path d="M2 5h12" /><path d="M7 2h1" /><path d="m22 22-5-10-5 10" /><path d="M14 18h6" /></symbol>
+<symbol id="i-layout-dashboard" viewBox="0 0 24 24"><rect width="7" height="9" x="3" y="3" rx="1" /><rect width="7" height="5" x="14" y="3" rx="1" /><rect width="7" height="9" x="14" y="12" rx="1" /><rect width="7" height="5" x="3" y="16" rx="1" /></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></symbol>
+<symbol id="i-log-in" viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" /><polyline points="10 17 15 12 10 7" /><line x1="15" x2="3" y1="12" y2="12" /></symbol>
+<symbol id="i-mail" viewBox="0 0 24 24"><rect width="20" height="16" x="2" y="4" rx="2" /><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" /></symbol>
+<symbol id="i-map-pin" viewBox="0 0 24 24"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0" /><circle cx="12" cy="10" r="3" /></symbol>
+<symbol id="i-menu" viewBox="0 0 24 24"><line x1="4" x2="20" y1="12" y2="12" /><line x1="4" x2="20" y1="6" y2="6" /><line x1="4" x2="20" y1="18" y2="18" /></symbol>
+<symbol id="i-message-circle" viewBox="0 0 24 24"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" /></symbol>
+<symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14" /></symbol>
+<symbol id="i-monitor-smartphone" viewBox="0 0 24 24"><path d="M18 8V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h8" /><path d="M10 19v-3.96 3.15" /><path d="M7 19h5" /><rect width="6" height="10" x="16" y="12" rx="2" /></symbol>
+<symbol id="i-network" viewBox="0 0 24 24"><rect x="16" y="16" width="6" height="6" rx="1" /><rect x="2" y="16" width="6" height="6" rx="1" /><rect x="9" y="2" width="6" height="6" rx="1" /><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3" /><path d="M12 12V8" /></symbol>
+<symbol id="i-pause" viewBox="0 0 24 24"><rect x="14" y="4" width="4" height="16" rx="1" /><rect x="6" y="4" width="4" height="16" rx="1" /></symbol>
+<symbol id="i-phone" viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" /></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3" /></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14" /><path d="M12 5v14" /></symbol>
+<symbol id="i-printer" viewBox="0 0 24 24"><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" /><path d="M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6" /><rect x="6" y="14" width="12" height="8" rx="1" /></symbol>
+<symbol id="i-qr-code" viewBox="0 0 24 24"><rect width="5" height="5" x="3" y="3" rx="1" /><rect width="5" height="5" x="16" y="3" rx="1" /><rect width="5" height="5" x="3" y="16" rx="1" /><path d="M21 16h-3a2 2 0 0 0-2 2v3" /><path d="M21 21v.01" /><path d="M12 7v3a2 2 0 0 1-2 2H7" /><path d="M3 12h.01" /><path d="M12 3h.01" /><path d="M12 16v.01" /><path d="M16 12h1" /><path d="M21 12v.01" /><path d="M12 21v-1" /></symbol>
+<symbol id="i-quote" viewBox="0 0 24 24"><path d="M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z" /><path d="M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z" /></symbol>
+<symbol id="i-receipt" viewBox="0 0 24 24"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z" /><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8" /><path d="M12 17.5v-11" /></symbol>
+<symbol id="i-scan" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2" /><path d="M17 3h2a2 2 0 0 1 2 2v2" /><path d="M21 17v2a2 2 0 0 1-2 2h-2" /><path d="M7 21H5a2 2 0 0 1-2-2v-2" /></symbol>
+<symbol id="i-scan-barcode" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2" /><path d="M17 3h2a2 2 0 0 1 2 2v2" /><path d="M21 17v2a2 2 0 0 1-2 2h-2" /><path d="M7 21H5a2 2 0 0 1-2-2v-2" /><path d="M8 7v10" /><path d="M12 7v10" /><path d="M17 7v10" /></symbol>
+<symbol id="i-shield-check" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /><path d="m9 12 2 2 4-4" /></symbol>
+<symbol id="i-sigma" viewBox="0 0 24 24"><path d="M18 7V5a1 1 0 0 0-1-1H6.5a.5.5 0 0 0-.4.8l4.5 6a2 2 0 0 1 0 2.4l-4.5 6a.5.5 0 0 0 .4.8H17a1 1 0 0 0 1-1v-2" /></symbol>
+<symbol id="i-smartphone" viewBox="0 0 24 24"><rect width="14" height="20" x="5" y="2" rx="2" ry="2" /><path d="M12 18h.01" /></symbol>
+<symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" /><path d="M20 3v4" /><path d="M22 5h-4" /><path d="M4 17v2" /><path d="M5 18H3" /></symbol>
+<symbol id="i-star" viewBox="0 0 24 24"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z" /></symbol>
+<symbol id="i-stethoscope" viewBox="0 0 24 24"><path d="M11 2v2" /><path d="M5 2v2" /><path d="M5 3H4a2 2 0 0 0-2 2v4a6 6 0 0 0 12 0V5a2 2 0 0 0-2-2h-1" /><path d="M8 15a6 6 0 0 0 12 0v-3" /><circle cx="20" cy="10" r="2" /></symbol>
+<symbol id="i-trending-up" viewBox="0 0 24 24"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17" /><polyline points="16 7 22 7 22 13" /></symbol>
+<symbol id="i-user-cog" viewBox="0 0 24 24"><circle cx="18" cy="15" r="3" /><circle cx="9" cy="7" r="4" /><path d="M10 15H6a4 4 0 0 0-4 4v2" /><path d="m21.7 16.4-.9-.3" /><path d="m15.2 13.9-.9-.3" /><path d="m16.6 18.7.3-.9" /><path d="m19.1 12.2.3-.9" /><path d="m19.6 18.7-.4-1" /><path d="m16.8 12.3-.4-1" /><path d="m14.3 16.6 1-.4" /><path d="m20.7 13.8 1-.4" /></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></symbol>
+<symbol id="i-youtube" viewBox="0 0 24 24"><path d="M2.5 17a24.12 24.12 0 0 1 0-10 2 2 0 0 1 1.4-1.4 49.56 49.56 0 0 1 16.2 0A2 2 0 0 1 21.5 7a24.12 24.12 0 0 1 0 10 2 2 0 0 1-1.4 1.4 49.55 49.55 0 0 1-16.2 0A2 2 0 0 1 2.5 17" /><path d="m10 15 5-3-5-3z" /></symbol>
+<symbol id="i-zap" viewBox="0 0 24 24"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z" /></symbol>
+</svg>
+
+<!-- ============ NAVBAR ============ -->
+<header class="nav" id="site-nav">
+  <div class="container nav__inner">
+    <a class="brand" href="/" aria-label="LabFlow home">
+      <svg class="brand__mark" width="34" height="34" viewBox="0 0 34 34" aria-hidden="true" focusable="false">
+        <rect width="34" height="34" rx="9" fill="url(#brandGrad)"/>
+        <path d="M9 10h3v10h7v3H9V10z" fill="#fff"/>
+        <circle cx="23.5" cy="14" r="3.8" fill="none" stroke="#22D3EE" stroke-width="2.2"/>
+        <line x1="26.2" y1="16.8" x2="29" y2="19.8" stroke="#22D3EE" stroke-width="2.2" stroke-linecap="round"/>
+        <defs><linearGradient id="brandGrad" x1="0" y1="0" x2="34" y2="34" gradientUnits="userSpaceOnUse"><stop stop-color="#2563EB"/><stop offset="1" stop-color="#0A3FA0"/></linearGradient></defs>
       </svg>
-      <span>Lab<span style="color:#00d4ff;">Flow</span></span>
+      <span class="brand__word">Lab<span>Flow</span></span>
     </a>
-    <ul class="nav-links">
-      <li><a href="#home">Home</a></li>
-      <li><a href="#services">Services</a></li>
-      <li><a href="#tests">Tests</a></li>
-      <li><a href="#pricing">Pricing</a></li>
-      <li><a href="#about">About</a></li>
-      <li><a href="#contact">Contact</a></li>
-    </ul>
-    <a href="franchiseelogin.html" class="nav-cta">Franchisee Login</a>
-    <div class="hamburger" id="hamburger">
-      <span></span><span></span><span></span>
+
+    <nav class="nav__links" aria-label="Primary">
+      <a href="#features" data-nav-link>Features</a>
+      <a href="#how-it-works" data-nav-link>How it Works</a>
+      <a href="#pricing" data-nav-link>Pricing</a>
+      <a href="#faq" data-nav-link>FAQ</a>
+    </nav>
+
+    <div class="nav__actions">
+      <a class="btn btn--login" href="/franchiseelogin.html">
+        <svg class="ico" aria-hidden="true"><use href="#i-log-in"/></svg><span>Login</span>
+      </a>
+      <button class="btn btn--primary btn--sm nav__demo" type="button" data-demo-open data-magnetic>
+        <span>Book a Free Demo</span>
+      </button>
+      <button class="nav__menu-btn" type="button" aria-controls="mobile-menu" aria-expanded="false" data-menu-open>
+        <svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg>
+        <span class="sr-only">Open menu</span>
+      </button>
     </div>
   </div>
-</nav>
+</header>
 
-<!-- Mobile Menu -->
-<div class="mobile-menu" id="mobileMenu">
-  <a href="#home" onclick="closeMobile()">Home</a>
-  <a href="#services" onclick="closeMobile()">Services</a>
-  <a href="#tests" onclick="closeMobile()">Tests</a>
-  <a href="#pricing" onclick="closeMobile()">Pricing</a>
-  <a href="#about" onclick="closeMobile()">About</a>
-  <a href="#contact" onclick="closeMobile()">Contact</a>
-  <a href="franchiseelogin.html" class="btn-primary">Franchisee Login</a>
-</div>
+<!-- ============ MOBILE MENU ============ -->
+<dialog class="mobile-menu" id="mobile-menu" aria-label="Site menu" data-lenis-prevent>
+  <div class="mobile-menu__top">
+    <span class="brand__word">Lab<span>Flow</span></span>
+    <button class="icon-btn" type="button" data-menu-close>
+      <svg class="ico" aria-hidden="true"><use href="#i-x"/></svg>
+      <span class="sr-only">Close menu</span>
+    </button>
+  </div>
+  <nav class="mobile-menu__links" aria-label="Mobile">
+    <a href="#features" data-menu-link>Features</a>
+    <a href="#product" data-menu-link>Product tour</a>
+    <a href="#how-it-works" data-menu-link>How it Works</a>
+    <a href="#pricing" data-menu-link>Pricing</a>
+    <a href="#faq" data-menu-link>FAQ</a>
+  </nav>
+  <div class="mobile-menu__actions">
+    <button class="btn btn--primary btn--block" type="button" data-demo-open>Book a Free Demo</button>
+    <a class="btn btn--ghost-dark btn--block" href="/franchiseelogin.html">Login</a>
+  </div>
+  <p class="mobile-menu__contact">Questions? Call <a href="tel:+919528201801">+91 95282 01801</a></p>
+</dialog>
 
-<!-- ─── HERO ─── -->
-<section id="home" class="hero">
-  <div class="hero-grid"></div>
-  <div class="hero-inner">
-    <div class="hero-content">
-      <div class="hero-badge">
-        <span>Trusted by 2000+ Labs across India</span>
-      </div>
-      <h1 class="hero-title">
-        Original Portal Screens,<br>
-        <span>Letterhead Reports</span><br>
-        and Multilayer Control
-      </h1>
-      <p class="hero-desc">
-        LabFlow is a complete pathology operations platform with original report formats, invoicing, booking workflows, franchise controls, and dashboard analytics already built for real lab teams.
-      </p>
-      <div class="hero-actions">
-        <button class="btn-primary open-modal" data-plan="Premium">
-          <i class="fa fa-rocket"></i> Start Free Trial
-        </button>
-        <a href="#workflow" class="btn-outline">
-          <i class="fa fa-play-circle"></i> Explore Features
-        </a>
-      </div>
-      <div class="hero-stats">
-        <div class="stat">
-          <div class="stat-num">2000+</div>
-          <div class="stat-label">Labs Active</div>
-        </div>
-        <div class="stat">
-          <div class="stat-num">99.9%</div>
-          <div class="stat-label">Uptime SLA</div>
-        </div>
-        <div class="stat">
-          <div class="stat-num">24×7</div>
-          <div class="stat-label">Cloud Access</div>
-        </div>
-      </div>
+<main id="main">
+
+  <!-- ============ 1. HERO ============ -->
+  <section class="hero theme-dark" id="home" aria-labelledby="hero-title">
+    <div class="hero__bg" aria-hidden="true">
+      <span class="blob blob--1" data-depth="0.2"></span>
+      <span class="blob blob--2" data-depth="0.35"></span>
+      <span class="blob blob--3" data-depth="0.15"></span>
+      <span class="hero__grid"></span>
+      <canvas class="hero__gl" id="hero-gl" width="1" height="1"></canvas>
+      <span class="grain"></span>
     </div>
 
-    <div class="hero-visual">
-      <div class="hero-mockup">
-        <div class="mockup-bar">
-          <div class="mockup-dot" style="background:#ff5f57"></div>
-          <div class="mockup-dot" style="background:#febc2e"></div>
-          <div class="mockup-dot" style="background:#28c840"></div>
-          <span style="margin-left:12px;font-size:.7rem;color:var(--text-muted);">portal.labflow.in - Original Admin Dashboard</span>
+    <div class="container hero__inner">
+      <div class="hero__copy">
+        <p class="pill pill--dark" data-hero-anim><span class="pulse-dot" aria-hidden="true"></span>Pathology lab software · Built for Indian labs</p>
+        <h1 class="hero__title" id="hero-title"><span class="w" style="--i:0">From</span> <span class="w" style="--i:1">sample</span> <span class="w" style="--i:2">to</span> <span class="w" style="--i:3">signed</span> <span class="w" style="--i:4">report,</span> <span class="w" style="--i:5">in</span> <span class="w text-grad" style="--i:6">one</span> <span class="w text-grad" style="--i:7">connected</span> <span class="w text-grad" style="--i:8">portal.</span></h1>
+        <p class="hero__lead" data-hero-anim>LabFlow brings bookings, barcodes, result entry, letterhead reports, billing and your franchise network into one cloud portal, so your team spends less time on registers and more time on patients.</p>
+        <div class="hero__ctas" data-hero-anim>
+          <button class="btn btn--primary btn--lg" type="button" data-demo-open data-magnetic>
+            <svg class="ico" aria-hidden="true"><use href="#i-calendar-check"/></svg><span>Book a Free Demo</span>
+          </button>
+          <a class="btn btn--glass btn--lg" href="#pricing">See Pricing<svg class="ico" aria-hidden="true"><use href="#i-arrow-right"/></svg></a>
         </div>
-        <div class="mockup-content">
-          <img class="hero-dashboard-shot" src="images/dashboard.png" alt="Original LabFlow dashboard view">
-          <div class="hero-quick-cards">
-            <div class="hero-quick-card">
-              <strong>Revenue & cases</strong>
-              <span>Daily balance cards, live summary widgets, and analytics panels from the real portal.</span>
-            </div>
-            <div class="hero-quick-card">
-              <strong>Booking flow</strong>
-              <span>Barcode-ready intake, patient registration, and branch-wise operations in a single screen.</span>
-            </div>
-            <div class="hero-quick-card">
-              <strong>Billing ready</strong>
-              <span>Reports, QR invoices, pending tests, and franchise dashboards work together without context switching.</span>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div class="floating-card left">
-        <div class="fc-label">Original Report Formats</div>
-        <div class="fc-val">3+</div>
-        <div class="fc-sub">Letterhead, barcode and QR ready</div>
-      </div>
-      <div class="floating-card right">
-        <div class="fc-label">Portal Modules</div>
-        <div class="fc-val">10+</div>
-        <div class="fc-sub">Dashboard, cases, booking, expense, inventory</div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ─── FEATURES STRIP ─── -->
-<div class="features-strip">
-  <div class="strip-inner">
-    <div class="strip-item"><span class="strip-icon"><i class="fa fa-shield-alt"></i></span><span class="strip-text"><strong>HIPAA</strong> Compliant</span></div>
-    <div class="strip-item"><span class="strip-icon"><i class="fa fa-cloud"></i></span><span class="strip-text"><strong>Cloud</strong> Based</span></div>
-    <div class="strip-item"><span class="strip-icon"><i class="fa fa-qrcode"></i></span><span class="strip-text"><strong>QR</strong> Reports</span></div>
-    <div class="strip-item"><span class="strip-icon"><i class="fab fa-whatsapp"></i></span><span class="strip-text"><strong>WhatsApp</strong> Reports</span></div>
-    <div class="strip-item"><span class="strip-icon"><i class="fa fa-network-wired"></i></span><span class="strip-text"><strong>Multi-Layer</strong> Franchisee</span></div>
-  </div>
-</div>
-
-<!-- ─── REPORT SECTION ─── -->
-<section class="report-section section-pad" id="reports">
-  <div class="section-inner">
-    <div class="report-grid">
-      <div>
-        <div class="section-label reveal">Lab Reports</div>
-        <h2 class="section-title reveal reveal-delay-1">Create <span>High Quality</span><br>Reports & Share Online</h2>
-        <p class="section-desc reveal reveal-delay-2" style="margin-bottom:32px;">
-          Generate clear, professional, and branded pathology reports. Share instantly via WhatsApp, SMS, or Email — and let patients scan QR codes for instant access.
-        </p>
-        <button class="btn-primary open-modal reveal reveal-delay-3" data-plan="Growth Lab" style="display:inline-flex;">Start Free Trial <i class="fa fa-arrow-right" style="margin-left:8px;"></i></button>
-
-        <div class="report-features" style="margin-top:40px;">
-          <div class="rf-item reveal">
-            <div class="rf-icon"><i class="fa fa-share-alt"></i></div>
-            <div><div class="rf-title">Send Reports Online</div><div class="rf-desc">Share lab reports via Email, SMS & WhatsApp instantly from dashboard.</div></div>
-          </div>
-          <div class="rf-item reveal reveal-delay-1">
-            <div class="rf-icon"><i class="fa fa-sliders-h"></i></div>
-            <div><div class="rf-title">Powerful Customizations</div><div class="rf-desc">Customize test database, report formats, normal values & interpretations.</div></div>
-          </div>
-          <div class="rf-item reveal reveal-delay-2">
-            <div class="rf-icon"><i class="fa fa-qrcode"></i></div>
-            <div><div class="rf-title">QR Coded Reports</div><div class="rf-desc">Patients scan the QR on their bill to instantly download or view reports.</div></div>
-          </div>
-          <div class="rf-item reveal reveal-delay-3">
-            <div class="rf-icon"><i class="fa fa-calculator"></i></div>
-            <div><div class="rf-title">Auto Calculations</div><div class="rf-desc">Built-in formulas eliminate manual errors and save your team's time.</div></div>
-          </div>
-        </div>
+        <ul class="hero__meta" data-hero-anim>
+          <li><svg class="ico" aria-hidden="true"><use href="#i-circle-check"/></svg>Plans from ₹299/month + 18% GST</li>
+          <li><svg class="ico" aria-hidden="true"><use href="#i-circle-check"/></svg>Billed monthly</li>
+          <li><svg class="ico" aria-hidden="true"><use href="#i-circle-check"/></svg>Free demo, no payment details</li>
+        </ul>
       </div>
 
-      <div class="report-preview reveal">
-        <div class="report-gallery">
-          <div class="report-shot large">
-            <img src="images/format1.png" alt="Original letterhead pathology report format">
-            <div class="report-overlay">
-              <div class="eyebrow">Letterhead Report</div>
-              <h3>Original branded report format from the portal</h3>
-              <p>Showcase your actual lab letterhead, patient metadata, investigation details, QR code block, and signatories exactly the way users see them inside the software.</p>
-            </div>
-          </div>
-          <div class="report-gallery-side">
-            <div class="report-shot small">
-              <img src="images/format2.png" alt="Alternative LabFlow report format">
-              <div class="report-overlay">
-                <div class="eyebrow">Alternate Layout</div>
-                <h3>Multiple report styling options</h3>
-                <p>Support different panel layouts, parameter tables, and customized interpretations without breaking brand consistency.</p>
+      <div class="hero__stage" id="hero-stage">
+        <div class="stage__glow" aria-hidden="true"></div>
+
+        <!-- 3D tilted dashboard mockup (decorative, sample data) -->
+        <div class="stage__dash" aria-hidden="true">
+          <div class="stage__tilt" data-tilt-layer>
+            <div class="mock mock--dash">
+              <div class="mock__chrome">
+                <span class="dots"><i></i><i></i><i></i></span>
+                <span class="mock__url"><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg>labflowlis.com/admin</span>
               </div>
-            </div>
-            <div class="report-shot small">
-              <img src="images/invoice.png" alt="Original invoice screen from the portal">
-              <div class="report-overlay">
-                <div class="eyebrow">Invoice & QR Billing</div>
-                <h3>Billing that matches your portal workflow</h3>
-                <p>Generate patient invoices, booking references, totals, and print-ready slips connected to reporting and collections.</p>
+              <div class="mock__body">
+                <div class="mock__side">
+                  <span class="mock__logo"></span>
+                  <span class="is-on"><svg class="ico"><use href="#i-layout-dashboard"/></svg></span>
+                  <span><svg class="ico"><use href="#i-calendar-check"/></svg></span>
+                  <span><svg class="ico"><use href="#i-file-text"/></svg></span>
+                  <span><svg class="ico"><use href="#i-receipt"/></svg></span>
+                  <span><svg class="ico"><use href="#i-network"/></svg></span>
+                </div>
+                <div class="mock__main">
+                  <div class="mock__head"><b>Dashboard</b><span class="chip">Today</span></div>
+                  <div class="kpis">
+                    <div class="kpi"><small>Bookings</small><b>42</b><em class="up">+8</em></div>
+                    <div class="kpi"><small>Reports ready</small><b>37</b><em class="up">88%</em></div>
+                    <div class="kpi"><small>Pending</small><b>5</b><em>tests</em></div>
+                    <div class="kpi"><small>Collection</small><b>₹18,450</b><em class="up">UPI + cash</em></div>
+                  </div>
+                  <div class="mock__row">
+                    <div class="chart">
+                      <small>Bookings this week</small>
+                      <div class="bars"><i style="--h:42%"></i><i style="--h:58%"></i><i style="--h:50%"></i><i style="--h:72%"></i><i style="--h:64%"></i><i style="--h:88%"></i><i style="--h:76%"></i></div>
+                    </div>
+                    <div class="cases">
+                      <small>Recent cases</small>
+                      <p><span>#A-1042 · CBC, LFT</span><em class="st st--ok">Ready</em></p>
+                      <p><span>#A-1041 · Lipid profile</span><em class="st st--wip">In progress</em></p>
+                      <p><span>#A-1040 · HbA1c</span><em class="st st--new">Received</em></p>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
         </div>
-        <div class="report-stack-note">
-          <strong>No dummy preview here.</strong> This section now highlights the original report format, a secondary report layout, and the real invoice style already available in your portal so visitors understand the product from the first scroll.
+
+        <!-- Cut-out healthcare professionals (Pexels licence, see /assets/CREDITS.md) -->
+        <div class="person person--a" data-person>
+          <div class="person__parallax" data-depth="0.6">
+            <img class="person__img" src="/assets/images/doctor-scrubs-720.webp"
+                 srcset="/assets/images/doctor-scrubs-420.webp 420w, /assets/images/doctor-scrubs-720.webp 720w"
+                 sizes="(min-width: 1024px) 300px, (min-width: 640px) 36vw, 44vw"
+                 width="720" height="1341" alt="Smiling doctor in teal scrubs holding a notebook and stethoscope"
+                 fetchpriority="high" decoding="async">
+          </div>
+        </div>
+        <div class="person person--b" data-person>
+          <div class="person__parallax" data-depth="0.35">
+            <img class="person__img" src="/assets/images/doctor-coat-720.webp"
+                 srcset="/assets/images/doctor-coat-420.webp 420w, /assets/images/doctor-coat-720.webp 720w"
+                 sizes="(min-width: 1024px) 270px, (min-width: 640px) 32vw, 40vw"
+                 width="720" height="1008" alt="Smiling doctor in a white coat and glasses"
+                 decoding="async">
+          </div>
+        </div>
+
+        <!-- Floating glass UI cards (decorative, sample data) -->
+        <div class="float-card float-card--report" aria-hidden="true" data-float>
+          <div class="float-card__parallax" data-depth="0.9">
+            <div class="float-card__body">
+              <span class="fc-icon fc-icon--ok"><svg class="ico"><use href="#i-file-check"/></svg></span>
+              <div><b>Report generated</b><small>CBC · Case #A-1042</small></div>
+              <span class="fc-tag"><svg class="ico"><use href="#i-message-circle"/></svg>Sent on WhatsApp</span>
+            </div>
+          </div>
+        </div>
+        <div class="float-card float-card--billing" aria-hidden="true" data-float>
+          <div class="float-card__parallax" data-depth="1.1">
+            <div class="float-card__body">
+              <small>Today's billing</small>
+              <b class="fc-big">₹18,450</b>
+              <svg class="spark" viewBox="0 0 120 32" preserveAspectRatio="none"><path d="M0 26 L15 22 L30 24 L45 16 L60 18 L75 10 L90 13 L105 6 L120 8" /></svg>
+              <small class="fc-sub">42 bookings</small>
+            </div>
+          </div>
+        </div>
+        <div class="float-card float-card--branches" aria-hidden="true" data-float>
+          <div class="float-card__parallax" data-depth="0.7">
+            <div class="float-card__body">
+              <span class="fc-icon"><svg class="ico"><use href="#i-network"/></svg></span>
+              <div><small>Branches online</small><b>3 / 3</b></div>
+              <span class="live-dots"><i></i><i></i><i></i></span>
+            </div>
+          </div>
         </div>
       </div>
     </div>
-  </div>
-</section>
+    <p class="container hero__note">Product screens on this page use sample data.</p>
+  </section>
 
-<!-- ─── SERVICES ─── -->
-<section id="services" class="services-section section-pad">
-  <div class="section-inner">
-    <div class="section-header" style="max-width:600px;">
-      <div class="section-label reveal">Core Features</div>
-      <h2 class="section-title reveal reveal-delay-1">Built for <span>Security</span> &<br>Scale</h2>
-      <p class="section-desc reveal reveal-delay-2">Protect your data and grow your lab business with enterprise-grade features.</p>
+  <!-- ============ 2. TRUST MARQUEE ============ -->
+  <section class="marquee theme-dark" aria-label="LabFlow highlights">
+    <div class="marquee__track">
+      <ul class="marquee__list">
+        <li><svg class="ico" aria-hidden="true"><use href="#i-message-circle"/></svg>Reports on WhatsApp, email &amp; SMS</li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-qr-code"/></svg>QR-linked report downloads</li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-scan-barcode"/></svg>Barcode Studio</li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-sigma"/></svg>Formula-based calculations</li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-printer"/></svg>Letterhead PDF reports</li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-network"/></svg>3-level franchise network</li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-user-cog"/></svg>Staff roles &amp; activity log</li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-languages"/></svg>AI Copilot in English &amp; Hindi</li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-scan"/></svg>Radiology reporting</li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-cloud"/></svg>Works in any modern browser</li>
+      </ul>
+      <ul class="marquee__list" aria-hidden="true">
+        <li><svg class="ico"><use href="#i-message-circle"/></svg>Reports on WhatsApp, email &amp; SMS</li>
+        <li><svg class="ico"><use href="#i-qr-code"/></svg>QR-linked report downloads</li>
+        <li><svg class="ico"><use href="#i-scan-barcode"/></svg>Barcode Studio</li>
+        <li><svg class="ico"><use href="#i-sigma"/></svg>Formula-based calculations</li>
+        <li><svg class="ico"><use href="#i-printer"/></svg>Letterhead PDF reports</li>
+        <li><svg class="ico"><use href="#i-network"/></svg>3-level franchise network</li>
+        <li><svg class="ico"><use href="#i-user-cog"/></svg>Staff roles &amp; activity log</li>
+        <li><svg class="ico"><use href="#i-languages"/></svg>AI Copilot in English &amp; Hindi</li>
+        <li><svg class="ico"><use href="#i-scan"/></svg>Radiology reporting</li>
+        <li><svg class="ico"><use href="#i-cloud"/></svg>Works in any modern browser</li>
+      </ul>
     </div>
-    <div class="services-grid">
-      <div class="service-card reveal">
-        <div class="sc-icon"><i class="fa fa-users-cog"></i></div>
-        <div class="sc-title">Separate Franchisee & Staff Logins</div>
-        <p class="sc-desc">Provide each franchisee their own login with customizable permissions. Proofread and set normal values that technicians cannot change without authorization.</p>
-      </div>
-      <div class="service-card reveal reveal-delay-1">
-        <div class="sc-icon"><i class="fa fa-history"></i></div>
-        <div class="sc-title">Employee Activity Tracking</div>
-        <p class="sc-desc">LabFlow logs all important modifications made by employees. Audit any change at any time — giving lab owners complete peace of mind and accountability.</p>
-      </div>
-      <div class="service-card reveal reveal-delay-2">
-        <div class="sc-icon"><i class="fa fa-sitemap"></i></div>
-        <div class="sc-title">Multi-Layer Franchisee System</div>
-        <p class="sc-desc">An all-in-one portal for diagnostic centers and collection partners. Manage patient registration, billing, test tracking, reports, and business performance effortlessly.</p>
-      </div>
-      <div class="service-card reveal reveal-delay-3">
-        <div class="sc-icon"><i class="fa fa-chart-bar"></i></div>
-        <div class="sc-title">Business Analytics Dashboard</div>
-        <p class="sc-desc">Track daily income, expenses, test volume, and pending cases. Make data-driven decisions with real-time charts and comprehensive financial reports.</p>
-      </div>
-      <div class="service-card reveal">
-        <div class="sc-icon"><i class="fa fa-boxes"></i></div>
-        <div class="sc-title">Smart Inventory Management</div>
-        <p class="sc-desc">Monitor stock levels, track product batches, and receive alerts for low inventory. Keep your healthcare supplies always available and up-to-date.</p>
-      </div>
-      <div class="service-card reveal reveal-delay-1">
-        <div class="sc-icon"><i class="fa fa-file-invoice"></i></div>
-        <div class="sc-title">Professional Billing & Invoicing</div>
-        <p class="sc-desc">Create insurance-compliant, professionally designed bills. Track payments, manage ledgers, and handle UPI/cash/card transactions seamlessly.</p>
-      </div>
-    </div>
-  </div>
-</section>
+  </section>
 
-<section id="workflow" class="workflow-section section-pad">
-  <div class="section-inner">
-    <div class="section-header" style="max-width:760px;">
-      <div class="section-label reveal">Original Portal Workflow</div>
-      <h2 class="section-title reveal reveal-delay-1">Show the real <span>booking to billing</span><br>journey on the front page</h2>
-      <p class="section-desc reveal reveal-delay-2">Visitors now see the actual portal journey instead of abstract placeholders: new booking, all cases, order handling, and expense control using original screenshots from your product.</p>
-    </div>
-    <div class="workflow-grid">
-      <article class="workflow-card reveal">
-        <div class="workflow-media">
-          <img src="images/booking.png" alt="Original new booking screen">
-        </div>
-        <div class="workflow-body">
-          <div class="workflow-eyebrow">Step 01</div>
-          <h3 class="workflow-title">Capture bookings with patient, doctor, lab and barcode details</h3>
-          <p class="workflow-desc">The first operational screen now demonstrates the real entry workflow your users already know from the product instead of a generic illustration.</p>
-          <ul class="workflow-points">
-            <li><i class="fa fa-check-circle"></i><span>Patient demographics, doctor selection, lab mapping and clinical history in one flow.</span></li>
-            <li><i class="fa fa-check-circle"></i><span>Suitable for CTA visitors who want to understand how fast the booking desk can operate.</span></li>
+  <!-- ============ 3. PROBLEM → SOLUTION ============ -->
+  <section class="section" id="why-switch" aria-labelledby="ps-title">
+    <div class="container">
+      <header class="section-head section-head--center">
+        <p class="eyebrow" data-reveal>Why labs switch</p>
+        <h2 class="section-title" id="ps-title" data-split>Registers and WhatsApp photos can't run a <span class="text-grad">modern lab.</span></h2>
+        <p class="section-lead" data-reveal>Every manual step is a chance for a mix-up, a delay or a missed payment. LabFlow replaces them with one connected workflow.</p>
+      </header>
+
+      <div class="ps">
+        <article class="ps-card ps-card--before" data-reveal>
+          <h3 class="ps-card__title"><svg class="ico" aria-hidden="true"><use href="#i-file-x"/></svg>Without LabFlow</h3>
+          <ul class="ps-list">
+            <li><svg class="ico" aria-hidden="true"><use href="#i-circle-x"/></svg>Handwritten registers and lost booking slips</li>
+            <li><svg class="ico" aria-hidden="true"><use href="#i-circle-x"/></svg>Derived values worked out by hand</li>
+            <li><svg class="ico" aria-hidden="true"><use href="#i-circle-x"/></svg>Reports typed in Word, photos sent on WhatsApp</li>
+            <li><svg class="ico" aria-hidden="true"><use href="#i-circle-x"/></svg>Sample mix-ups at a busy counter</li>
+            <li><svg class="ico" aria-hidden="true"><use href="#i-circle-x"/></svg>No clear view of what each branch billed</li>
+            <li><svg class="ico" aria-hidden="true"><use href="#i-circle-x"/></svg>No record of who changed what</li>
           </ul>
-        </div>
-      </article>
-      <article class="workflow-card reveal reveal-delay-1">
-        <div class="workflow-media">
-          <img src="images/cases.png" alt="Original all cases screen">
-        </div>
-        <div class="workflow-body">
-          <div class="workflow-eyebrow">Step 02</div>
-          <h3 class="workflow-title">Track received cases, pending reports and completed status clearly</h3>
-          <p class="workflow-desc">This screen communicates operational visibility for admins and franchisees with searchable case listings and action buttons for result entry and report view.</p>
-          <ul class="workflow-points">
-            <li><i class="fa fa-check-circle"></i><span>Search filters for booking number, franchisee, patient and barcode.</span></li>
-            <li><i class="fa fa-check-circle"></i><span>Color-coded status rows help buyers instantly understand the workflow maturity.</span></li>
+        </article>
+        <div class="ps__arrow" aria-hidden="true"><svg class="ico"><use href="#i-arrow-right"/></svg></div>
+        <article class="ps-card ps-card--after tilt" data-reveal>
+          <h3 class="ps-card__title"><svg class="ico" aria-hidden="true"><use href="#i-badge-check"/></svg>With LabFlow</h3>
+          <ul class="ps-list">
+            <li><svg class="ico" aria-hidden="true"><use href="#i-circle-check"/></svg>Every booking, sample and payment in one searchable portal</li>
+            <li><svg class="ico" aria-hidden="true"><use href="#i-circle-check"/></svg>Formula Builder calculates derived values for you</li>
+            <li><svg class="ico" aria-hidden="true"><use href="#i-circle-check"/></svg>Letterhead PDF reports sent by WhatsApp, email, SMS or QR link</li>
+            <li><svg class="ico" aria-hidden="true"><use href="#i-circle-check"/></svg>Barcode labels tie each sample to the right patient and test</li>
+            <li><svg class="ico" aria-hidden="true"><use href="#i-circle-check"/></svg>Franchise ledgers, credits and commissions at a glance</li>
+            <li><svg class="ico" aria-hidden="true"><use href="#i-circle-check"/></svg>Staff permissions and an activity log for accountability</li>
           </ul>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 4. FEATURES BENTO ============ -->
+  <section class="section section--soft" id="features" aria-labelledby="features-title">
+    <div class="container">
+      <header class="section-head">
+        <p class="eyebrow" data-reveal>Features</p>
+        <h2 class="section-title" id="features-title" data-split>Everything your lab does in a day, <span class="text-grad">in one portal.</span></h2>
+        <p class="section-lead" data-reveal>Built around the real modules inside LabFlow, from the front desk to the final signed report.</p>
+      </header>
+
+      <div class="bento">
+        <article class="tile tile--reports tilt" data-bento>
+          <div class="tile__icon"><svg class="ico" aria-hidden="true"><use href="#i-file-text"/></svg></div>
+          <h3>Letterhead reports, shared in a tap</h3>
+          <p>Print PDF reports on your own letterhead with signatures and a QR code, then send them on WhatsApp, email or SMS. Patients can download reports from the QR link.</p>
+          <div class="tile__visual report-mini" aria-hidden="true">
+            <div class="report-mini__sheet">
+              <div class="rm-head"><span class="rm-logo"></span><span class="rm-lines"><i></i><i></i></span><span class="rm-qr"></span></div>
+              <b class="rm-title">Complete Blood Count</b>
+              <p><span>Haemoglobin</span><span>13.8</span><span>g/dL</span></p>
+              <p><span>Total WBC count</span><span>7.4</span><span>10³/µL</span></p>
+              <p class="flag"><span>Platelet count</span><span>132 L</span><span>10³/µL</span></p>
+              <p><span>PCV</span><span>41.2</span><span>%</span></p>
+              <div class="rm-sign"><i></i><i></i></div>
+            </div>
+            <div class="report-mini__share">
+              <span><svg class="ico"><use href="#i-message-circle"/></svg>WhatsApp</span>
+              <span><svg class="ico"><use href="#i-mail"/></svg>Email</span>
+              <span><svg class="ico"><use href="#i-smartphone"/></svg>SMS</span>
+              <span><svg class="ico"><use href="#i-qr-code"/></svg>QR link</span>
+            </div>
+          </div>
+        </article>
+
+        <article class="tile tilt" data-bento>
+          <div class="tile__icon"><svg class="ico" aria-hidden="true"><use href="#i-scan-barcode"/></svg></div>
+          <h3>Barcode Studio</h3>
+          <p>Print barcode labels or use pre-printed ones, and catch barcode mismatches before they become wrong reports.</p>
+        </article>
+
+        <article class="tile tilt" data-bento>
+          <div class="tile__icon"><svg class="ico" aria-hidden="true"><use href="#i-flask-conical"/></svg></div>
+          <h3>Test catalog &amp; formulas</h3>
+          <p>Tests, panels, packages, categories and reference ranges, plus a Formula Builder for calculated parameters.</p>
+        </article>
+
+        <article class="tile tilt" data-bento>
+          <div class="tile__icon"><svg class="ico" aria-hidden="true"><use href="#i-receipt"/></svg></div>
+          <h3>Billing, ledger &amp; expenses</h3>
+          <p>Generate bills and invoices, follow every payment in the ledger, and track expenses by budget category.</p>
+        </article>
+
+        <article class="tile tilt" data-bento>
+          <div class="tile__icon"><svg class="ico" aria-hidden="true"><use href="#i-user-cog"/></svg></div>
+          <h3>Staff roles &amp; activity</h3>
+          <p>Give each staff member their own login and permissions, and review their actions in the activity monitor.</p>
+        </article>
+
+        <article class="tile tile--wide tile--analytics tilt" data-bento>
+          <div class="tile__icon"><svg class="ico" aria-hidden="true"><use href="#i-trending-up"/></svg></div>
+          <h3>Dashboard analytics</h3>
+          <p>Bookings, collections, pending tests and revenue trends on one screen, so you can see how the day is going at a glance.</p>
+          <div class="tile__visual mini-chart" aria-hidden="true">
+            <i style="--h:35%"></i><i style="--h:48%"></i><i style="--h:42%"></i><i style="--h:60%"></i><i style="--h:55%"></i><i style="--h:72%"></i><i style="--h:66%"></i><i style="--h:84%"></i><i style="--h:78%"></i><i style="--h:92%"></i>
+          </div>
+        </article>
+
+        <article class="tile tile--wide tile--copilot tilt" data-bento>
+          <div class="tile__icon"><svg class="ico" aria-hidden="true"><use href="#i-sparkles"/></svg></div>
+          <h3>AI Copilot, in English or Hindi</h3>
+          <p>Ask the built-in Copilot to set up tests, panels and packages, or to check your catalog for missing units and reference ranges.</p>
+          <div class="tile__visual chat" aria-hidden="true">
+            <p class="chat__me">Lipid profile panel bana do</p>
+            <p class="chat__ai"><svg class="ico" aria-hidden="true"><use href="#i-sparkles"/></svg>Done. Lipid Profile panel created with its tests and reference ranges.</p>
+          </div>
+        </article>
+
+        <article class="tile tile--third tilt" data-bento>
+          <div class="tile__icon"><svg class="ico" aria-hidden="true"><use href="#i-stethoscope"/></svg></div>
+          <h3>Doctors &amp; partner labs</h3>
+          <p>Keep a doctor directory with rate cards and commissions, and send tests to partner labs.</p>
+        </article>
+
+        <article class="tile tile--third tilt" data-bento>
+          <div class="tile__icon"><svg class="ico" aria-hidden="true"><use href="#i-scan"/></svg></div>
+          <h3>Radiology reports</h3>
+          <p>Create radiology reports from templates alongside your pathology work, in the same portal.</p>
+        </article>
+
+        <article class="tile tile--third tilt" data-bento>
+          <div class="tile__icon"><svg class="ico" aria-hidden="true"><use href="#i-boxes"/></svg></div>
+          <h3>Inventory &amp; orders</h3>
+          <p>Track products and stock in inventory, and manage orders from a single operations list.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 5. PINNED PRODUCT SHOWCASE ============ -->
+  <section class="showcase theme-dark" id="product" aria-labelledby="product-title">
+    <div class="showcase__bg" aria-hidden="true"><span class="blob blob--4"></span><span class="grain"></span></div>
+    <div class="showcase__pin" data-showcase>
+      <div class="container showcase__inner">
+        <header class="section-head section-head--dark showcase__head">
+          <p class="eyebrow eyebrow--dark" data-reveal>Inside the portal</p>
+          <h2 class="section-title" id="product-title" data-split>See the screens your team <span class="text-grad">will use every day.</span></h2>
+        </header>
+
+        <div class="showcase__grid">
+          <div class="showcase__tabs" role="tablist" aria-label="LabFlow modules" aria-orientation="vertical">
+            <button class="stab is-active" role="tab" id="stab-billing" aria-controls="spanel-billing" aria-selected="true" type="button">
+              <span class="stab__num">01</span>
+              <span class="stab__text"><b>Billing</b><small>Bills, discounts, payment modes and balances in seconds.</small></span>
+              <span class="stab__bar" aria-hidden="true"><i></i></span>
+            </button>
+            <button class="stab" role="tab" id="stab-reports" aria-controls="spanel-reports" aria-selected="false" tabindex="-1" type="button">
+              <span class="stab__num">02</span>
+              <span class="stab__text"><b>Reports</b><small>Result entry, flags, letterhead PDF and one-tap sharing.</small></span>
+              <span class="stab__bar" aria-hidden="true"><i></i></span>
+            </button>
+            <button class="stab" role="tab" id="stab-dashboard" aria-controls="spanel-dashboard" aria-selected="false" tabindex="-1" type="button">
+              <span class="stab__num">03</span>
+              <span class="stab__text"><b>Admin dashboard</b><small>Bookings, collections and pending work at a glance.</small></span>
+              <span class="stab__bar" aria-hidden="true"><i></i></span>
+            </button>
+            <button class="stab" role="tab" id="stab-franchise" aria-controls="spanel-franchise" aria-selected="false" tabindex="-1" type="button">
+              <span class="stab__num">04</span>
+              <span class="stab__text"><b>Franchise module</b><small>Levels, price lists, credits and commissions. Pro plan.</small></span>
+              <span class="stab__bar" aria-hidden="true"><i></i></span>
+            </button>
+          </div>
+
+          <div class="device">
+            <div class="device__chrome" aria-hidden="true">
+              <span class="dots"><i></i><i></i><i></i></span>
+              <span class="mock__url"><svg class="ico"><use href="#i-lock"/></svg>labflowlis.com/admin</span>
+            </div>
+            <div class="device__screens">
+
+              <!-- Billing -->
+              <div class="screen is-active" role="tabpanel" id="spanel-billing" aria-labelledby="stab-billing">
+                <p class="sr-only">Billing screen: a bill for a sample patient with three tests, a discount, UPI payment and zero balance.</p>
+                <div class="scr scr--billing" aria-hidden="true">
+                  <div class="scr__head"><b>Generate bill</b><span class="chip">Case #A-1043</span></div>
+                  <div class="bill">
+                    <div class="bill__patient">
+                      <span class="avatar">AM</span>
+                      <div><b>Aarav Mehta</b><small>34 Y · Male · Ref. Dr. Sample</small></div>
+                    </div>
+                    <div class="bill__lines">
+                      <p><span>Complete Blood Count</span><b>₹350</b></p>
+                      <p><span>Lipid Profile</span><b>₹600</b></p>
+                      <p><span>HbA1c</span><b>₹450</b></p>
+                      <p class="muted"><span>Discount</span><b>− ₹100</b></p>
+                      <p class="total"><span>Total</span><b>₹1,300</b></p>
+                    </div>
+                    <div class="bill__pay">
+                      <span class="pay is-on">UPI</span><span class="pay">Cash</span><span class="pay">Card</span>
+                      <span class="bill__bal">Balance <b>₹0</b></span>
+                    </div>
+                    <div class="bill__actions"><span class="b b--primary"><svg class="ico"><use href="#i-printer"/></svg>Print bill</span><span class="b"><svg class="ico"><use href="#i-qr-code"/></svg>QR</span><span class="b"><svg class="ico"><use href="#i-scan-barcode"/></svg>Barcode</span></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Reports -->
+              <div class="screen" role="tabpanel" id="spanel-reports" aria-labelledby="stab-reports" aria-hidden="true" inert>
+                <p class="sr-only">Reports screen: a letterhead PDF report with flagged values, a QR code and buttons to share it on WhatsApp, email or SMS.</p>
+                <div class="scr scr--reports" aria-hidden="true">
+                  <div class="sheet">
+                    <div class="sheet__lh"><span class="rm-logo"></span><div><b>Sample Diagnostics</b><small>Your letterhead, address &amp; logo</small></div><span class="rm-qr"></span></div>
+                    <div class="sheet__pt"><span>Aarav Mehta · 34 Y / M</span><span>Case #A-1043</span></div>
+                    <b class="sheet__title">Lipid Profile</b>
+                    <p><span>Total cholesterol</span><span class="hi">226 H</span><span>mg/dL</span></p>
+                    <p><span>HDL cholesterol</span><span>48</span><span>mg/dL</span></p>
+                    <p><span>LDL cholesterol (calc.)</span><span class="hi">146 H</span><span>mg/dL</span></p>
+                    <p><span>Triglycerides</span><span>160</span><span>mg/dL</span></p>
+                    <div class="rm-sign"><i></i><i></i></div>
+                  </div>
+                  <div class="share">
+                    <span class="share__t">Share report</span>
+                    <span class="b b--wa"><svg class="ico"><use href="#i-message-circle"/></svg>WhatsApp</span>
+                    <span class="b"><svg class="ico"><use href="#i-mail"/></svg>Email</span>
+                    <span class="b"><svg class="ico"><use href="#i-smartphone"/></svg>SMS</span>
+                    <span class="b"><svg class="ico"><use href="#i-printer"/></svg>Print</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Dashboard -->
+              <div class="screen" role="tabpanel" id="spanel-dashboard" aria-labelledby="stab-dashboard" aria-hidden="true" inert>
+                <p class="sr-only">Admin dashboard: today's bookings, collections and pending tests, a weekly revenue chart and a list of pending work.</p>
+                <div class="scr scr--dash" aria-hidden="true">
+                  <div class="kpis kpis--3">
+                    <div class="kpi"><small>Bookings today</small><b>42</b><em class="up">+8 vs yesterday</em></div>
+                    <div class="kpi"><small>Collection</small><b>₹18,450</b><em class="up">UPI ₹11,200</em></div>
+                    <div class="kpi"><small>Pending tests</small><b>5</b><em>2 due in 1 hr</em></div>
+                  </div>
+                  <div class="dash-row">
+                    <div class="area">
+                      <small>Revenue, last 7 days</small>
+                      <svg viewBox="0 0 300 110" preserveAspectRatio="none"><defs><linearGradient id="areaG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#22D3EE" stop-opacity=".45"/><stop offset="1" stop-color="#22D3EE" stop-opacity="0"/></linearGradient></defs><path class="area__fill" d="M0 86 L50 70 L100 76 L150 50 L200 58 L250 30 L300 36 L300 110 L0 110Z" fill="url(#areaG)"/><path class="area__line" d="M0 86 L50 70 L100 76 L150 50 L200 58 L250 30 L300 36"/></svg>
+                    </div>
+                    <div class="todo">
+                      <small>Pending work</small>
+                      <p><i class="d d--wip"></i>Result entry · 3</p>
+                      <p><i class="d d--new"></i>Samples to receive · 4</p>
+                      <p><i class="d d--ok"></i>Reports to sign · 2</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Franchise -->
+              <div class="screen" role="tabpanel" id="spanel-franchise" aria-labelledby="stab-franchise" aria-hidden="true" inert>
+                <p class="sr-only">Franchise module: a network tree from the lab to super franchisees, franchisees and sub-franchisees, with wallet balances and a commission ledger.</p>
+                <div class="scr scr--franchise" aria-hidden="true">
+                  <div class="tree">
+                    <span class="node node--root">Your lab · Admin</span>
+                    <div class="tree__lvl">
+                      <span class="node">Super Franchisee<small>Wallet ₹24,000</small></span>
+                      <span class="node">Super Franchisee<small>Wallet ₹9,800</small></span>
+                    </div>
+                    <div class="tree__lvl">
+                      <span class="node node--sm">Franchisee</span><span class="node node--sm">Franchisee</span><span class="node node--sm">Franchisee</span>
+                    </div>
+                    <div class="tree__lvl"><span class="node node--xs">Sub-Franchisee</span><span class="node node--xs">Sub-Franchisee</span></div>
+                  </div>
+                  <div class="ledger">
+                    <small>Commission ledger</small>
+                    <p><span>Franchisee · CBC + LFT</span><b class="up">+ ₹84</b></p>
+                    <p><span>Credit transfer to Sub-Franchisee</span><b>₹2,000</b></p>
+                    <p><span>Super Franchisee · Thyroid profile</span><b class="up">+ ₹60</b></p>
+                  </div>
+                </div>
+              </div>
+
+            </div>
+          </div>
         </div>
-      </article>
-      <article class="workflow-card reveal reveal-delay-2">
-        <div class="workflow-media">
-          <img src="images/manageorders.png" alt="Original order management screen">
-        </div>
-        <div class="workflow-body">
-          <div class="workflow-eyebrow">Step 03</div>
-          <h3 class="workflow-title">Manage orders, filters and dispatch actions from a single operations panel</h3>
-          <p class="workflow-desc">The orders module gives the landing page a practical commerce and sample logistics angle that was missing from the dummy version.</p>
-          <ul class="workflow-points">
-            <li><i class="fa fa-check-circle"></i><span>Date-range filters, customer records, order statuses and action visibility are shown using real UI.</span></li>
-            <li><i class="fa fa-check-circle"></i><span>Helpful for labs handling merchandise, packages, kits or operational stock movement.</span></li>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 6. ADMIN PORTAL vs FRANCHISE MODULE ============ -->
+  <section class="section" id="plans-explained" aria-labelledby="plans-title">
+    <div class="container">
+      <header class="section-head section-head--center">
+        <p class="eyebrow" data-reveal>What each plan unlocks</p>
+        <h2 class="section-title" id="plans-title" data-split>Admin Portal or Franchise Module? <span class="text-grad">Here's the difference.</span></h2>
+        <p class="section-lead" data-reveal>Every lab gets the full Admin Portal. Add the Franchise Module when you run collection centres or franchises under your brand.</p>
+      </header>
+
+      <div class="unlock">
+        <article class="unlock-card" data-reveal>
+          <div class="unlock-card__top">
+            <span class="plan-chip">Basic · ₹299/month + GST</span>
+            <h3>Admin Portal</h3>
+            <p>Everything your own lab needs to run day to day.</p>
+          </div>
+          <div class="hub" aria-hidden="true">
+            <span class="hub__core"><svg class="ico"><use href="#i-building-2"/></svg>Your lab</span>
+            <span class="hub__chip" style="--a:0deg">Bookings</span>
+            <span class="hub__chip" style="--a:45deg">Samples</span>
+            <span class="hub__chip" style="--a:90deg">Reports</span>
+            <span class="hub__chip" style="--a:135deg">Billing</span>
+            <span class="hub__chip" style="--a:180deg">Tests</span>
+            <span class="hub__chip" style="--a:225deg">Staff</span>
+            <span class="hub__chip" style="--a:270deg">Doctors</span>
+            <span class="hub__chip" style="--a:315deg">Inventory</span>
+            <span class="hub__ring"></span>
+          </div>
+          <ul class="check-list">
+            <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>Booking, samples, barcodes and case tracking</li>
+            <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>Result entry, letterhead reports and report sharing</li>
+            <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>Billing, ledger, expenses and inventory</li>
+            <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>Doctors, partner labs, staff logins and analytics</li>
           </ul>
-        </div>
-      </article>
-      <article class="workflow-card reveal reveal-delay-3">
-        <div class="workflow-media">
-          <img src="images/expense.png" alt="Original expense dashboard screen">
-        </div>
-        <div class="workflow-body">
-          <div class="workflow-eyebrow">Step 04</div>
-          <h3 class="workflow-title">Keep expenses, revenue splits and decisions visible to management</h3>
-          <p class="workflow-desc">Instead of promising analytics in text only, the front page now shows the original expense view and management-level financial breakdown.</p>
-          <ul class="workflow-points">
-            <li><i class="fa fa-check-circle"></i><span>Expense total cards, category distribution and search-ready finance controls.</span></li>
-            <li><i class="fa fa-check-circle"></i><span>Strong support for decision-makers comparing software before a trial or demo.</span></li>
+        </article>
+
+        <div class="unlock__plus" aria-hidden="true"><svg class="ico"><use href="#i-plus"/></svg></div>
+
+        <article class="unlock-card unlock-card--pro" data-reveal>
+          <div class="unlock-card__top">
+            <span class="plan-chip plan-chip--pro">Pro · ₹999/month + GST</span>
+            <h3>Franchise Module</h3>
+            <p>Run a multi-level franchise network from your Admin Portal.</p>
+          </div>
+          <div class="net" aria-hidden="true">
+            <svg class="net__lines" viewBox="0 0 320 260" preserveAspectRatio="none">
+              <path d="M160 33 C160 60 80 60 80 87"/><path d="M160 33 C160 60 240 60 240 87"/>
+              <path d="M80 111 C80 136 40 136 40 160"/><path d="M80 111 C80 136 120 136 120 160"/>
+              <path d="M240 111 C240 136 200 136 200 160"/><path d="M240 111 C240 136 280 136 280 160"/>
+              <path d="M40 184 L40 227"/><path d="M200 184 L200 227"/>
+            </svg>
+            <span class="net__node net__node--root" style="--x:50%;--y:8%">Your lab</span>
+            <span class="net__node" style="--x:25%;--y:38%">Super Franchisee</span>
+            <span class="net__node" style="--x:75%;--y:38%">Super Franchisee</span>
+            <span class="net__node net__node--sm" style="--x:12.5%;--y:66%">Franchisee</span>
+            <span class="net__node net__node--sm" style="--x:37.5%;--y:66%">Franchisee</span>
+            <span class="net__node net__node--sm" style="--x:62.5%;--y:66%">Franchisee</span>
+            <span class="net__node net__node--sm" style="--x:87.5%;--y:66%">Franchisee</span>
+            <span class="net__node net__node--xs" style="--x:12.5%;--y:92%">Sub-Franchisee</span>
+            <span class="net__node net__node--xs" style="--x:62.5%;--y:92%">Sub-Franchisee</span>
+          </div>
+          <ul class="check-list">
+            <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>Own logins for Super Franchisees, Franchisees and Sub-Franchisees</li>
+            <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>Separate price lists for every franchise level</li>
+            <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>Credits, wallets and transfers with full credit history</li>
+            <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>Commission ledger, franchisee accounts and targets</li>
           </ul>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 7. HOW IT WORKS ============ -->
+  <section class="section section--soft" id="how-it-works" aria-labelledby="how-title">
+    <div class="container">
+      <header class="section-head section-head--center">
+        <p class="eyebrow" data-reveal>How it works</p>
+        <h2 class="section-title" id="how-title" data-split>From first call to first report <span class="text-grad">in four steps.</span></h2>
+      </header>
+
+      <div class="steps-wrap" data-steps>
+      <div class="steps__line" aria-hidden="true"><span class="steps__fill"></span></div>
+      <ol class="steps">
+        <li class="step" data-step>
+          <span class="step__num"><svg class="ico" aria-hidden="true"><use href="#i-calendar-check"/></svg><span class="sr-only">Step 1</span></span>
+          <h3>Book a free demo</h3>
+          <p>Pick a date and time. We walk you through booking, reports, billing and, if you need it, the franchise module.</p>
+        </li>
+        <li class="step" data-step>
+          <span class="step__num"><svg class="ico" aria-hidden="true"><use href="#i-indian-rupee"/></svg><span class="sr-only">Step 2</span></span>
+          <h3>Choose your plan</h3>
+          <p>Basic at ₹299/month or Pro at ₹999/month, plus 18% GST. Billed monthly.</p>
+        </li>
+        <li class="step" data-step>
+          <span class="step__num"><svg class="ico" aria-hidden="true"><use href="#i-flask-conical"/></svg><span class="sr-only">Step 3</span></span>
+          <h3>Set up your lab</h3>
+          <p>Add your tests and prices, upload your letterhead and signatures, and create staff logins.</p>
+        </li>
+        <li class="step" data-step>
+          <span class="step__num"><svg class="ico" aria-hidden="true"><use href="#i-zap"/></svg><span class="sr-only">Step 4</span></span>
+          <h3>Go live</h3>
+          <p>Start booking patients and sharing reports. On Pro, add your franchise network as you grow.</p>
+        </li>
+      </ol>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 8. WHY CHOOSE US ============ -->
+  <section class="section why theme-dark" id="why" aria-labelledby="why-title">
+    <div class="why__bg" aria-hidden="true"><span class="blob blob--5"></span><span class="grain"></span></div>
+    <div class="container">
+      <header class="section-head section-head--dark">
+        <p class="eyebrow eyebrow--dark" data-reveal>Why LabFlow</p>
+        <h2 class="section-title" id="why-title" data-split>Built for the way <span class="text-grad">Indian labs actually work.</span></h2>
+      </header>
+
+      <dl class="stats">
+        <div class="stat" data-reveal><dt>Portal screens across admin &amp; franchise</dt><dd><span data-count="40">40</span>+</dd></div>
+        <div class="stat" data-reveal><dt>Ways to deliver a report</dt><dd><span data-count="5">5</span></dd></div>
+        <div class="stat" data-reveal><dt>Franchise levels under your lab</dt><dd><span data-count="3">3</span></dd></div>
+        <div class="stat" data-reveal><dt>Languages in the AI Copilot</dt><dd><span data-count="2">2</span></dd></div>
+      </dl>
+
+      <div class="reasons">
+        <article class="reason tilt" data-bento>
+          <span class="reason__icon"><svg class="ico" aria-hidden="true"><use href="#i-monitor-smartphone"/></svg></span>
+          <h3>Access from anywhere</h3>
+          <p>LabFlow runs in the browser on desktops, laptops, tablets and phones. There is no server to install at your lab.</p>
+        </article>
+        <article class="reason tilt" data-bento>
+          <span class="reason__icon"><svg class="ico" aria-hidden="true"><use href="#i-shield-check"/></svg></span>
+          <h3>Secure sign-in &amp; roles</h3>
+          <p>Role-based staff permissions, a device limit for each login and secure sessions keep patient data in the right hands.</p>
+        </article>
+        <article class="reason tilt" data-bento>
+          <span class="reason__icon"><svg class="ico" aria-hidden="true"><use href="#i-history"/></svg></span>
+          <h3>Every change on record</h3>
+          <p>The staff activity monitor and the ledger show who changed bookings, payments and reports, and when.</p>
+        </article>
+        <article class="reason tilt" data-bento>
+          <span class="reason__icon"><svg class="ico" aria-hidden="true"><use href="#i-zap"/></svg></span>
+          <h3>Fast at the front desk</h3>
+          <p>Quick booking groups, barcode labels and saved test packages keep the patient queue moving.</p>
+        </article>
+        <article class="reason tilt" data-bento>
+          <span class="reason__icon"><svg class="ico" aria-hidden="true"><use href="#i-indian-rupee"/></svg></span>
+          <h3>Made for India</h3>
+          <p>Prices in rupees with GST shown upfront, WhatsApp report sharing and a Copilot that understands English and Hindi.</p>
+        </article>
+        <article class="reason tilt" data-bento>
+          <span class="reason__icon"><svg class="ico" aria-hidden="true"><use href="#i-headset"/></svg></span>
+          <h3>Real people to help</h3>
+          <p>Call or WhatsApp us on +91 95282 01801, and learn at your own pace with training videos inside the portal.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 9. PRICING ============ -->
+  <section class="section pricing" id="pricing" aria-labelledby="pricing-title" data-gst="ex">
+    <div class="container">
+      <header class="section-head section-head--center">
+        <p class="eyebrow" data-reveal>Pricing</p>
+        <h2 class="section-title" id="pricing-title" data-split>Two simple monthly plans. <span class="text-grad">No surprises.</span></h2>
+        <p class="section-lead" data-reveal>Pay monthly for exactly what your lab needs. Start with a free product demo, then choose your plan.</p>
+      </header>
+
+      <div class="gst-toggle" data-reveal>
+        <span class="gst-toggle__label" id="gst-label">Show prices including 18% GST</span>
+        <button class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="gst-label" data-gst-switch><span class="switch__thumb"></span></button>
+      </div>
+      <p class="pricing__gst-note" data-reveal><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg>Prices exclusive of 18% GST, which is charged additionally on every monthly bill.</p>
+      <p class="sr-only" aria-live="polite" data-gst-live></p>
+
+      <div class="plans">
+        <!-- Basic -->
+        <article class="plan" data-reveal aria-labelledby="plan-basic-name">
+          <div class="plan__head">
+            <h3 class="plan__name" id="plan-basic-name">Basic</h3>
+            <span class="plan__tag">Admin Portal</span>
+          </div>
+          <p class="plan__desc">For a single lab that wants billing, reporting and every day-to-day operation in one place.</p>
+          <div class="plan__price">
+            <span class="plan__cur">₹</span><span class="plan__amt" data-price-ex="299" data-price-inc="352.82">299</span>
+            <span class="plan__per">/month<br><span data-gst-suffix>+ 18% GST</span></span>
+          </div>
+          <p class="plan__total" data-total-ex="Total payable ₹352.82/month incl. 18% GST" data-total-inc="₹299 + ₹53.82 GST, billed monthly">Total payable ₹352.82/month incl. 18% GST</p>
+          <button class="btn btn--outline btn--block" type="button" data-demo-open data-plan="basic">Book a Free Demo</button>
+          <ul class="plan__features">
+            <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>Full Admin Portal</li>
+            <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>Booking, samples, barcodes &amp; case tracking</li>
+            <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>Letterhead PDF reports with QR code</li>
+            <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>WhatsApp, email &amp; SMS report sharing</li>
+            <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>Billing, invoices, ledger &amp; expenses</li>
+            <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>Doctors, partner labs &amp; staff logins</li>
+            <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>Dashboard analytics &amp; AI Copilot</li>
+            <li class="is-off"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg><span>Franchise Module <span class="sr-only">(not included)</span></span></li>
+          </ul>
+        </article>
+
+        <!-- Pro -->
+        <article class="plan plan--pro" data-reveal aria-labelledby="plan-pro-name">
+          <span class="plan__badge"><svg class="ico" aria-hidden="true"><use href="#i-star"/></svg>Most Popular · Best for growing networks</span>
+          <div class="plan__head">
+            <h3 class="plan__name" id="plan-pro-name">Pro</h3>
+            <span class="plan__tag">Admin Portal + Franchise Module</span>
+          </div>
+          <p class="plan__desc">For labs running or building a network of collection centres and franchises.</p>
+          <div class="plan__price">
+            <span class="plan__cur">₹</span><span class="plan__amt" data-price-ex="999" data-price-inc="1,178.82">999</span>
+            <span class="plan__per">/month<br><span data-gst-suffix>+ 18% GST</span></span>
+          </div>
+          <p class="plan__total" data-total-ex="Total payable ₹1,178.82/month incl. 18% GST" data-total-inc="₹999 + ₹179.82 GST, billed monthly">Total payable ₹1,178.82/month incl. 18% GST</p>
+          <button class="btn btn--primary btn--block" type="button" data-demo-open data-plan="pro" data-magnetic>Book a Free Demo</button>
+          <ul class="plan__features">
+            <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><strong>Everything in Basic</strong></li>
+            <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><strong>Franchise Module</strong></li>
+            <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>Separate logins for Super Franchisees, Franchisees &amp; Sub-Franchisees</li>
+            <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>Price lists for each franchise level</li>
+            <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>Credits, wallets &amp; transfers</li>
+            <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>Commission ledger &amp; franchisee accounts</li>
+            <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>Targets for your network</li>
+          </ul>
+        </article>
+      </div>
+
+      <p class="pricing__fine" data-reveal>All plans are billed monthly. We don't offer a free trial or a lifetime plan. A free product demo is available on request.</p>
+
+      <!-- Comparison table -->
+      <div class="compare" data-reveal>
+        <h3 class="compare__title" id="compare-title">Compare plans</h3>
+        <div class="compare__scroll" role="region" aria-labelledby="compare-title" tabindex="0">
+          <table class="compare__table">
+            <caption class="sr-only">Feature comparison between the Basic plan at ₹299 per month and the Pro plan at ₹999 per month, both plus 18% GST</caption>
+            <thead>
+              <tr>
+                <th scope="col">Feature</th>
+                <th scope="col">Basic<small>₹299/mo + GST</small></th>
+                <th scope="col" class="is-pro">Pro<small>₹999/mo + GST</small></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="compare__group"><th scope="colgroup" colspan="3">Admin Portal</th></tr>
+              <tr><th scope="row">Patient booking, samples &amp; case tracking</th><td><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td><td class="is-pro"><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td></tr>
+              <tr><th scope="row">Barcode Studio &amp; TRF forms</th><td><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td><td class="is-pro"><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td></tr>
+              <tr><th scope="row">Test directory, panels, packages &amp; categories</th><td><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td><td class="is-pro"><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td></tr>
+              <tr><th scope="row">Formula Builder &amp; reference ranges</th><td><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td><td class="is-pro"><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td></tr>
+              <tr><th scope="row">Letterhead PDF reports with signatures &amp; QR code</th><td><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td><td class="is-pro"><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td></tr>
+              <tr><th scope="row">Report sharing by WhatsApp, email &amp; SMS</th><td><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td><td class="is-pro"><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td></tr>
+              <tr><th scope="row">Radiology reports</th><td><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td><td class="is-pro"><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td></tr>
+              <tr><th scope="row">Billing, invoices &amp; ledger</th><td><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td><td class="is-pro"><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td></tr>
+              <tr><th scope="row">Expenses &amp; budget categories</th><td><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td><td class="is-pro"><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td></tr>
+              <tr><th scope="row">Inventory, products &amp; orders</th><td><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td><td class="is-pro"><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td></tr>
+              <tr><th scope="row">Doctor directory, rate cards &amp; commission</th><td><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td><td class="is-pro"><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td></tr>
+              <tr><th scope="row">Partner labs</th><td><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td><td class="is-pro"><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td></tr>
+              <tr><th scope="row">Staff logins, permissions &amp; activity monitor</th><td><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td><td class="is-pro"><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td></tr>
+              <tr><th scope="row">Dashboard analytics</th><td><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td><td class="is-pro"><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td></tr>
+              <tr><th scope="row">AI Copilot (English &amp; Hindi)</th><td><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td><td class="is-pro"><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td></tr>
+              <tr><th scope="row">Lab branding &amp; print settings</th><td><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td><td class="is-pro"><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td></tr>
+
+              <tr class="compare__group"><th scope="colgroup" colspan="3">Franchise Module</th></tr>
+              <tr><th scope="row">Separate logins for Super Franchisees, Franchisees &amp; Sub-Franchisees</th><td><span class="no"><svg class="ico" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">Not included</span></span></td><td class="is-pro"><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td></tr>
+              <tr><th scope="row">Price lists for each franchise level</th><td><span class="no"><svg class="ico" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">Not included</span></span></td><td class="is-pro"><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td></tr>
+              <tr><th scope="row">Credits, wallets &amp; transfers</th><td><span class="no"><svg class="ico" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">Not included</span></span></td><td class="is-pro"><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td></tr>
+              <tr><th scope="row">Credit history &amp; franchisee accounts</th><td><span class="no"><svg class="ico" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">Not included</span></span></td><td class="is-pro"><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td></tr>
+              <tr><th scope="row">Commission ledger</th><td><span class="no"><svg class="ico" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">Not included</span></span></td><td class="is-pro"><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td></tr>
+              <tr><th scope="row">Targets for your network</th><td><span class="no"><svg class="ico" aria-hidden="true"><use href="#i-minus"/></svg><span class="sr-only">Not included</span></span></td><td class="is-pro"><span class="yes"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="sr-only">Included</span></span></td></tr>
+
+              <tr class="compare__group"><th scope="colgroup" colspan="3">Billing</th></tr>
+              <tr><th scope="row">Billing cycle</th><td>Monthly</td><td class="is-pro">Monthly</td></tr>
+              <tr><th scope="row">Price before GST</th><td>₹299</td><td class="is-pro">₹999</td></tr>
+              <tr><th scope="row">GST (18%, charged extra)</th><td>₹53.82</td><td class="is-pro">₹179.82</td></tr>
+              <tr class="compare__total"><th scope="row">Total payable per month</th><td>₹352.82</td><td class="is-pro">₹1,178.82</td></tr>
+            </tbody>
+          </table>
         </div>
-      </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 10. TESTIMONIALS (PLACEHOLDERS) ============ -->
+  <!-- PLACEHOLDER CONTENT: no verified customer reviews were found in the codebase.
+       Replace each card with a real review (quote, name, role, lab, city) before launch,
+       or delete this section. Never publish invented reviews. -->
+  <section class="section section--soft" id="testimonials" aria-labelledby="testi-title" data-placeholder-section>
+    <div class="container">
+      <header class="section-head section-head--center">
+        <p class="eyebrow" data-reveal>Customer stories</p>
+        <h2 class="section-title" id="testi-title" data-split>What lab owners say <span class="text-grad">about LabFlow</span></h2>
+        <p class="placeholder-note" data-reveal><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg>Sample layout: real customer reviews will appear here.</p>
+      </header>
+
+      <div class="carousel" role="region" aria-roledescription="carousel" aria-label="Customer reviews" data-carousel>
+        <div class="carousel__viewport">
+          <div class="carousel__track">
+            <div class="carousel__slide" role="group" aria-roledescription="slide" aria-label="1 of 3">
+              <figure class="quote-card is-placeholder">
+                <span class="placeholder-tag">Placeholder</span>
+                <svg class="quote-card__mark ico" aria-hidden="true"><use href="#i-quote"/></svg>
+                <blockquote><p>A real review from a LabFlow customer goes here, for example how report delivery changed for their lab.</p></blockquote>
+                <figcaption><span class="avatar avatar--ph" aria-hidden="true">?</span><span><b>Customer name</b><small>Role, lab name, city</small></span></figcaption>
+              </figure>
+            </div>
+            <div class="carousel__slide" role="group" aria-roledescription="slide" aria-label="2 of 3">
+              <figure class="quote-card is-placeholder">
+                <span class="placeholder-tag">Placeholder</span>
+                <svg class="quote-card__mark ico" aria-hidden="true"><use href="#i-quote"/></svg>
+                <blockquote><p>A real review about billing, the ledger or day-to-day speed at the front desk goes here.</p></blockquote>
+                <figcaption><span class="avatar avatar--ph" aria-hidden="true">?</span><span><b>Customer name</b><small>Role, lab name, city</small></span></figcaption>
+              </figure>
+            </div>
+            <div class="carousel__slide" role="group" aria-roledescription="slide" aria-label="3 of 3">
+              <figure class="quote-card is-placeholder">
+                <span class="placeholder-tag">Placeholder</span>
+                <svg class="quote-card__mark ico" aria-hidden="true"><use href="#i-quote"/></svg>
+                <blockquote><p>A real review from a franchise network owner about the Franchise Module goes here.</p></blockquote>
+                <figcaption><span class="avatar avatar--ph" aria-hidden="true">?</span><span><b>Customer name</b><small>Role, lab name, city</small></span></figcaption>
+              </figure>
+            </div>
+          </div>
+        </div>
+        <div class="carousel__controls">
+          <button class="icon-btn icon-btn--light" type="button" data-carousel-prev><svg class="ico" aria-hidden="true"><use href="#i-chevron-left"/></svg><span class="sr-only">Previous review</span></button>
+          <button class="icon-btn icon-btn--light" type="button" data-carousel-toggle aria-pressed="false"><svg class="ico" aria-hidden="true"><use href="#i-pause"/></svg><span class="sr-only" data-carousel-toggle-label>Pause automatic rotation</span></button>
+          <button class="icon-btn icon-btn--light" type="button" data-carousel-next><svg class="ico" aria-hidden="true"><use href="#i-chevron-right"/></svg><span class="sr-only">Next review</span></button>
+          <p class="carousel__status" aria-live="polite" data-carousel-status>Review 1 of 3</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 11. FAQ ============ -->
+  <section class="section" id="faq" aria-labelledby="faq-title">
+    <div class="container faq">
+      <header class="section-head faq__head">
+        <p class="eyebrow" data-reveal>FAQ</p>
+        <h2 class="section-title" id="faq-title" data-split>Questions, <span class="text-grad">answered.</span></h2>
+        <p class="section-lead" data-reveal>Can't find your answer? Call or WhatsApp <a href="tel:+919528201801">+91 95282 01801</a>.</p>
+      </header>
+      <div class="accordion" data-accordion>
+        <div class="acc">
+          <h3 class="acc__h"><button class="acc__btn" type="button" aria-expanded="true" aria-controls="faq-1" id="faq-1-btn">Do you offer a free trial?<svg class="ico" aria-hidden="true"><use href="#i-chevron-down"/></svg></button></h3>
+          <div class="acc__panel" id="faq-1" role="region" aria-labelledby="faq-1-btn"><p>No. LabFlow does not offer a free trial. Instead, you can <a href="#book-demo" data-demo-open>book a free product demo</a>: we'll walk you through LabFlow on your own workflow before you subscribe.</p></div>
+        </div>
+        <div class="acc">
+          <h3 class="acc__h"><button class="acc__btn" type="button" aria-expanded="false" aria-controls="faq-2" id="faq-2-btn">Is there a lifetime plan?<svg class="ico" aria-hidden="true"><use href="#i-chevron-down"/></svg></button></h3>
+          <div class="acc__panel" id="faq-2" role="region" aria-labelledby="faq-2-btn" hidden><p>No. We don't offer any lifetime or one-time plan. All subscriptions are billed monthly.</p></div>
+        </div>
+        <div class="acc">
+          <h3 class="acc__h"><button class="acc__btn" type="button" aria-expanded="false" aria-controls="faq-3" id="faq-3-btn">Is GST included in the price?<svg class="ico" aria-hidden="true"><use href="#i-chevron-down"/></svg></button></h3>
+          <div class="acc__panel" id="faq-3" role="region" aria-labelledby="faq-3-btn" hidden><p>No. All prices are exclusive of 18% GST, which is charged additionally. Basic is ₹299 + ₹53.82 GST = <strong>₹352.82 per month</strong>. Pro is ₹999 + ₹179.82 GST = <strong>₹1,178.82 per month</strong>.</p></div>
+        </div>
+        <div class="acc">
+          <h3 class="acc__h"><button class="acc__btn" type="button" aria-expanded="false" aria-controls="faq-4" id="faq-4-btn">What's the difference between ₹299 and ₹999?<svg class="ico" aria-hidden="true"><use href="#i-chevron-down"/></svg></button></h3>
+          <div class="acc__panel" id="faq-4" role="region" aria-labelledby="faq-4-btn" hidden><p>The Franchise Module. Basic (₹299/month + GST) gives you the full Admin Portal: booking, samples, reports, billing, staff and every day-to-day operation for your lab. Pro (₹999/month + GST) includes everything in Basic plus the Franchise Module, so you can run Super Franchisees, Franchisees and Sub-Franchisees with their own logins, price lists, credits and commissions.</p></div>
+        </div>
+        <div class="acc">
+          <h3 class="acc__h"><button class="acc__btn" type="button" aria-expanded="false" aria-controls="faq-5" id="faq-5-btn">How does billing work?<svg class="ico" aria-hidden="true"><use href="#i-chevron-down"/></svg></button></h3>
+          <div class="acc__panel" id="faq-5" role="region" aria-labelledby="faq-5-btn" hidden><p>Subscriptions are billed monthly. Each bill shows the plan price plus 18% GST.</p></div>
+        </div>
+        <div class="acc">
+          <h3 class="acc__h"><button class="acc__btn" type="button" aria-expanded="false" aria-controls="faq-6" id="faq-6-btn">Does LabFlow work on mobile?<svg class="ico" aria-hidden="true"><use href="#i-chevron-down"/></svg></button></h3>
+          <div class="acc__panel" id="faq-6" role="region" aria-labelledby="faq-6-btn" hidden><p>Yes. LabFlow runs in a modern web browser, so you and your staff can use it on desktops, laptops, tablets and phones without installing anything.</p></div>
+        </div>
+        <div class="acc">
+          <h3 class="acc__h"><button class="acc__btn" type="button" aria-expanded="false" aria-controls="faq-7" id="faq-7-btn">How are reports shared with patients?<svg class="ico" aria-hidden="true"><use href="#i-chevron-down"/></svg></button></h3>
+          <div class="acc__panel" id="faq-7" role="region" aria-labelledby="faq-7-btn" hidden><p>Reports are created as PDFs on your letterhead. You can print them, or send them on WhatsApp, by email or by SMS. The QR code on the report lets patients download it themselves.</p></div>
+        </div>
+        <div class="acc">
+          <h3 class="acc__h"><button class="acc__btn" type="button" aria-expanded="false" aria-controls="faq-8" id="faq-8-btn">Can I see LabFlow before I pay?<svg class="ico" aria-hidden="true"><use href="#i-chevron-down"/></svg></button></h3>
+          <div class="acc__panel" id="faq-8" role="region" aria-labelledby="faq-8-btn" hidden><p>Yes. Book a free demo and we'll show you the screens that matter to your lab. No payment details are needed to book a demo.</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 12. FINAL CTA + DEMO FORM ============ -->
+  <section class="cta-band theme-dark" id="book-demo" aria-labelledby="cta-title">
+    <div class="cta-band__bg" aria-hidden="true"><span class="cta-band__swirl"></span><span class="grain"></span></div>
+    <div class="container cta-band__inner">
+      <div class="cta-band__copy">
+        <p class="eyebrow eyebrow--dark" data-reveal>Book a free demo</p>
+        <h2 class="section-title" id="cta-title" data-split>See LabFlow on your own workflow. <span class="text-grad">Free.</span></h2>
+        <ul class="cta-band__points">
+          <li data-reveal><svg class="ico" aria-hidden="true"><use href="#i-circle-check"/></svg>A guided walkthrough of booking, reports, billing and the Franchise Module</li>
+          <li data-reveal><svg class="ico" aria-hidden="true"><use href="#i-circle-check"/></svg>Ask about plans, GST and getting your lab set up</li>
+          <li data-reveal><svg class="ico" aria-hidden="true"><use href="#i-circle-check"/></svg>No payment details needed</li>
+        </ul>
+        <div class="cta-band__contact" data-reveal>
+          <a href="tel:+919528201801"><svg class="ico" aria-hidden="true"><use href="#i-phone"/></svg>+91 95282 01801</a>
+          <a href="https://wa.me/919528201801" target="_blank" rel="noopener noreferrer"><svg class="ico" aria-hidden="true"><use href="#i-message-circle"/></svg>WhatsApp us</a>
+        </div>
+        <img class="cta-band__person" src="/assets/images/doctor-senior-720.webp"
+             srcset="/assets/images/doctor-senior-420.webp 420w, /assets/images/doctor-senior-720.webp 720w"
+             sizes="(min-width: 1024px) 300px, 0px" width="720" height="881"
+             alt="Smiling senior doctor in a white coat with a stethoscope" loading="lazy" decoding="async">
+      </div>
+      <div class="cta-band__form glass-card" data-reveal>
+        <h3 class="form-card__title">Request your demo</h3>
+        <p class="form-card__sub">Tell us about your lab. We'll call you to confirm the slot.</p>
+        <div data-demo-slot="inline"></div>
+        <noscript><p class="form-noscript">Please call <a href="tel:+919528201801">+91 95282 01801</a> or <a href="https://wa.me/919528201801">message us on WhatsApp</a> to book your free demo.</p></noscript>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- ============ 13. FOOTER ============ -->
+<footer class="footer theme-dark">
+  <div class="container footer__grid">
+    <div class="footer__brand">
+      <a class="brand" href="/" aria-label="LabFlow home">
+        <svg class="brand__mark" width="34" height="34" viewBox="0 0 34 34" aria-hidden="true" focusable="false"><rect width="34" height="34" rx="9" fill="url(#brandGrad)"/><path d="M9 10h3v10h7v3H9V10z" fill="#fff"/><circle cx="23.5" cy="14" r="3.8" fill="none" stroke="#22D3EE" stroke-width="2.2"/><line x1="26.2" y1="16.8" x2="29" y2="19.8" stroke="#22D3EE" stroke-width="2.2" stroke-linecap="round"/></svg>
+        <span class="brand__word">Lab<span>Flow</span></span>
+      </a>
+      <p>Cloud pathology lab software for bookings, barcodes, reports, billing and franchise networks.</p>
+      <div class="social">
+        <a href="https://www.youtube.com/@labflowlis" target="_blank" rel="noopener noreferrer"><svg class="ico" aria-hidden="true"><use href="#i-youtube"/></svg><span class="sr-only">LabFlow on YouTube</span></a>
+        <a href="https://www.facebook.com/profile.php?id=61578724281379" target="_blank" rel="noopener noreferrer"><svg class="ico" aria-hidden="true"><use href="#i-facebook"/></svg><span class="sr-only">LabFlow on Facebook</span></a>
+        <a href="https://wa.me/919528201801" target="_blank" rel="noopener noreferrer"><svg class="ico" aria-hidden="true"><use href="#i-message-circle"/></svg><span class="sr-only">Chat with LabFlow on WhatsApp</span></a>
+        <a href="mailto:qodex786@gmail.com"><svg class="ico" aria-hidden="true"><use href="#i-mail"/></svg><span class="sr-only">Email LabFlow</span></a>
+      </div>
+    </div>
+    <nav class="footer__col" aria-label="Product">
+      <h3>Product</h3>
+      <a href="#features">Features</a>
+      <a href="#product">Product tour</a>
+      <a href="#pricing">Pricing</a>
+      <a href="#faq">FAQ</a>
+      <a href="/franchiseelogin.html">Login</a>
+    </nav>
+    <nav class="footer__col" aria-label="Resources">
+      <h3>Resources</h3>
+      <a href="/pathology-software">Pathology software</a>
+      <a href="/lab-management-software">Lab management software</a>
+      <a href="/laboratory-information-system">Laboratory information system</a>
+      <a href="/blog">Blog</a>
+    </nav>
+    <nav class="footer__col" aria-label="Company">
+      <h3>Company</h3>
+      <a href="/about">About</a>
+      <a href="/contact">Contact</a>
+      <a href="/terms.html">Terms &amp; Conditions</a>
+      <a href="/privacy.html">Privacy Policy</a>
+      <a href="/refund-policy">Refund Policy</a>
+    </nav>
+    <div class="footer__col footer__contact">
+      <h3>Contact</h3>
+      <a href="tel:+919528201801"><svg class="ico" aria-hidden="true"><use href="#i-phone"/></svg>+91 95282 01801</a>
+      <a href="mailto:qodex786@gmail.com"><svg class="ico" aria-hidden="true"><use href="#i-mail"/></svg>qodex786@gmail.com</a>
+      <p><svg class="ico" aria-hidden="true"><use href="#i-map-pin"/></svg>S-12, Upper Ground Floor, Okhla, New Delhi 110025</p>
     </div>
   </div>
-</section>
-
-<!-- ─── SCREENSHOTS SLIDER ─── -->
-<section class="screenshots-section section-pad">
-  <div class="section-inner">
-    <div class="section-header reveal" style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:24px;margin-bottom:40px;">
-      <div>
-        <div class="section-label">Software Preview</div>
-        <h2 class="section-title" style="margin-bottom:0;">Manage Everything<br>from <span>One Dashboard</span></h2>
-      </div>
-      <div class="slider-controls">
-        <button class="slider-btn" id="ss-prev"><i class="fa fa-chevron-left"></i></button>
-        <button class="slider-btn" id="ss-next"><i class="fa fa-chevron-right"></i></button>
-      </div>
-    </div>
-    <div class="screenshots-track" id="ssTrack">
-      <div class="ss-card">
-        <img class="ss-img" src="images/dashboard.png" alt="Original dashboard screenshot">
-        <div class="ss-info"><div class="ss-title">Daily Accounting Simplified</div><div class="ss-desc">Track daily income, expenses, and transactions easily for better financial control.</div></div>
-      </div>
-      <div class="ss-card">
-        <img class="ss-img" src="images/cases.png" alt="Original all cases screenshot">
-        <div class="ss-info"><div class="ss-title">Track Pending Tests</div><div class="ss-desc">See which tests are pending, in-progress, or completed — all in one page.</div></div>
-      </div>
-      <div class="ss-card">
-        <img class="ss-img" src="images/manageorders.png" alt="Original order management screenshot">
-        <div class="ss-info"><div class="ss-title">Manage Orders Effortlessly</div><div class="ss-desc">Track, update, and process all orders from a single dashboard with clear status updates.</div></div>
-      </div>
-      <div class="ss-card">
-        <img class="ss-img" src="images/expense.png" alt="Original expense management screenshot">
-        <div class="ss-info"><div class="ss-title">Track Expenses & Transactions</div><div class="ss-desc">Add expenses, view records within date ranges, and track cash, card, or UPI payments.</div></div>
-      </div>
-      <div class="ss-card">
-        <img class="ss-img" src="images/inventory.png" alt="Original inventory management screenshot">
-        <div class="ss-info"><div class="ss-title">Smart Inventory Management</div><div class="ss-desc">Monitor stock, track batches, and receive low-inventory alerts for healthcare supplies.</div></div>
-      </div>
-      <div class="ss-card">
-        <img class="ss-img" src="images/testdata.png" alt="Original test database screenshot">
-        <div class="ss-info"><div class="ss-title">Comprehensive Test Database</div><div class="ss-desc">Manage all pathology tests, set pricing, define reference ranges, and keep catalog updated.</div></div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ─── TESTS SHOWCASE ─── -->
-<section id="tests" class="tests-section section-pad">
-  <div class="section-inner">
-    <div class="section-header">
-      <div class="section-label reveal">Test Catalog</div>
-      <h2 class="section-title reveal reveal-delay-1">Comprehensive <span>Pathology Tests</span><br>Built-in to Platform</h2>
-      <p class="section-desc reveal reveal-delay-2">15+ major pathology panels with pre-defined parameters, reference ranges, and auto-calculations — ready to use out of the box.</p>
-    </div>
-    <div class="tests-grid">
-
-      <div class="test-card reveal">
-        <div class="test-card-header">
-          <div><div class="test-name">CBC — Complete Blood Count</div><div class="test-code">Code: CBC-001</div></div>
-          <span class="test-type-badge type-hema">Haematology</span>
-        </div>
-        <div class="test-params">
-          <div class="test-param-row"><span class="param-name">Haemoglobin</span><span class="param-val">14.2</span><span class="param-unit">g/dL</span></div>
-          <div class="test-param-row"><span class="param-name">WBC Count</span><span class="param-val">7,400</span><span class="param-unit">/µL</span></div>
-          <div class="test-param-row"><span class="param-name">Platelets</span><span class="param-val">2.3 L</span><span class="param-unit">/µL</span></div>
-          <div class="test-param-row"><span class="param-name">PCV / Haematocrit</span><span class="param-val">42.5</span><span class="param-unit">%</span></div>
-        </div>
-        <div class="test-more">+14 more parameters</div>
-      </div>
-
-      <div class="test-card reveal reveal-delay-1">
-        <div class="test-card-header">
-          <div><div class="test-name">Thyroid Function Test (TFT)</div><div class="test-code">Code: TFT-002</div></div>
-          <span class="test-type-badge type-endo">Endocrinology</span>
-        </div>
-        <div class="test-params">
-          <div class="test-param-row"><span class="param-name">TSH</span><span class="param-val">2.45</span><span class="param-unit">µIU/mL</span></div>
-          <div class="test-param-row"><span class="param-name">T3 (Total)</span><span class="param-val">1.12</span><span class="param-unit">ng/mL</span></div>
-          <div class="test-param-row"><span class="param-name">T4 (Total)</span><span class="param-val">8.6</span><span class="param-unit">µg/dL</span></div>
-          <div class="test-param-row"><span class="param-name">Free T3</span><span class="param-val">3.2</span><span class="param-unit">pg/mL</span></div>
-        </div>
-        <div class="test-more">+2 more parameters</div>
-      </div>
-
-      <div class="test-card reveal reveal-delay-2">
-        <div class="test-card-header">
-          <div><div class="test-name">Liver Function Test (LFT)</div><div class="test-code">Code: LFT-003</div></div>
-          <span class="test-type-badge type-bio">Biochemistry</span>
-        </div>
-        <div class="test-params">
-          <div class="test-param-row"><span class="param-name">SGOT / AST</span><span class="param-val">28</span><span class="param-unit">U/L</span></div>
-          <div class="test-param-row"><span class="param-name">SGPT / ALT</span><span class="param-val">32</span><span class="param-unit">U/L</span></div>
-          <div class="test-param-row"><span class="param-name">Total Bilirubin</span><span class="param-val">0.9</span><span class="param-unit">mg/dL</span></div>
-          <div class="test-param-row"><span class="param-name">Albumin</span><span class="param-val">4.2</span><span class="param-unit">g/dL</span></div>
-        </div>
-        <div class="test-more">+9 more parameters</div>
-      </div>
-
-      <div class="test-card reveal">
-        <div class="test-card-header">
-          <div><div class="test-name">Lipid Profile</div><div class="test-code">Code: LIP-004</div></div>
-          <span class="test-type-badge type-lipid">Cardiology</span>
-        </div>
-        <div class="test-params">
-          <div class="test-param-row"><span class="param-name">Total Cholesterol</span><span class="param-val">178</span><span class="param-unit">mg/dL</span></div>
-          <div class="test-param-row"><span class="param-name">HDL Cholesterol</span><span class="param-val">52</span><span class="param-unit">mg/dL</span></div>
-          <div class="test-param-row"><span class="param-name">LDL Cholesterol</span><span class="param-val">105</span><span class="param-unit">mg/dL</span></div>
-          <div class="test-param-row"><span class="param-name">Triglycerides</span><span class="param-val">140</span><span class="param-unit">mg/dL</span></div>
-        </div>
-        <div class="test-more">+2 more parameters</div>
-      </div>
-
-      <div class="test-card reveal reveal-delay-1">
-        <div class="test-card-header">
-          <div><div class="test-name">Kidney Function Test (KFT)</div><div class="test-code">Code: KFT-005</div></div>
-          <span class="test-type-badge type-bio">Biochemistry</span>
-        </div>
-        <div class="test-params">
-          <div class="test-param-row"><span class="param-name">Serum Creatinine</span><span class="param-val">0.9</span><span class="param-unit">mg/dL</span></div>
-          <div class="test-param-row"><span class="param-name">Blood Urea</span><span class="param-val">28</span><span class="param-unit">mg/dL</span></div>
-          <div class="test-param-row"><span class="param-name">Uric Acid</span><span class="param-val">5.2</span><span class="param-unit">mg/dL</span></div>
-          <div class="test-param-row"><span class="param-name">eGFR</span><span class="param-val">>90</span><span class="param-unit">mL/min</span></div>
-        </div>
-        <div class="test-more">+6 more parameters</div>
-      </div>
-
-      <div class="test-card reveal reveal-delay-2">
-        <div class="test-card-header">
-          <div><div class="test-name">Urine Routine & Microscopy</div><div class="test-code">Code: URN-006</div></div>
-          <span class="test-type-badge type-urine">Urinology</span>
-        </div>
-        <div class="test-params">
-          <div class="test-param-row"><span class="param-name">Colour</span><span class="param-val">Yellow</span><span class="param-unit">—</span></div>
-          <div class="test-param-row"><span class="param-name">Protein</span><span class="param-val">Nil</span><span class="param-unit">—</span></div>
-          <div class="test-param-row"><span class="param-name">Glucose</span><span class="param-val">Nil</span><span class="param-unit">—</span></div>
-          <div class="test-param-row"><span class="param-name">Pus Cells</span><span class="param-val">2–4</span><span class="param-unit">/HPF</span></div>
-        </div>
-        <div class="test-more">+12 more parameters</div>
-      </div>
-
-      <div class="test-card reveal">
-        <div class="test-card-header">
-          <div><div class="test-name">Blood Sugar Tests (BSL)</div><div class="test-code">Code: BSL-007</div></div>
-          <span class="test-type-badge type-endo">Endocrinology</span>
-        </div>
-        <div class="test-params">
-          <div class="test-param-row"><span class="param-name">Fasting Blood Sugar</span><span class="param-val">88</span><span class="param-unit">mg/dL</span></div>
-          <div class="test-param-row"><span class="param-name">Post Prandial</span><span class="param-val">124</span><span class="param-unit">mg/dL</span></div>
-          <div class="test-param-row"><span class="param-name">HbA1c</span><span class="param-val">5.6</span><span class="param-unit">%</span></div>
-          <div class="test-param-row"><span class="param-name">Random Blood Sugar</span><span class="param-val">102</span><span class="param-unit">mg/dL</span></div>
-        </div>
-        <div class="test-more">+1 more parameter</div>
-      </div>
-
-      <div class="test-card reveal reveal-delay-1">
-        <div class="test-card-header">
-          <div><div class="test-name">Widal Test</div><div class="test-code">Code: MIC-008</div></div>
-          <span class="test-type-badge type-micro">Microbiology</span>
-        </div>
-        <div class="test-params">
-          <div class="test-param-row"><span class="param-name">Salmonella O</span><span class="param-val">Neg</span><span class="param-unit">Titre</span></div>
-          <div class="test-param-row"><span class="param-name">Salmonella H</span><span class="param-val">1:80</span><span class="param-unit">Titre</span></div>
-          <div class="test-param-row"><span class="param-name">Salmonella AH</span><span class="param-val">Neg</span><span class="param-unit">Titre</span></div>
-          <div class="test-param-row"><span class="param-name">Salmonella BH</span><span class="param-val">Neg</span><span class="param-unit">Titre</span></div>
-        </div>
-      </div>
-
-      <div class="test-card reveal reveal-delay-2">
-        <div class="test-card-header">
-          <div><div class="test-name">Malaria Antigen (RDT)</div><div class="test-code">Code: MIC-009</div></div>
-          <span class="test-type-badge type-micro">Microbiology</span>
-        </div>
-        <div class="test-params">
-          <div class="test-param-row"><span class="param-name">P. Falciparum Ag</span><span class="param-val">Negative</span><span class="param-unit">—</span></div>
-          <div class="test-param-row"><span class="param-name">P. Vivax Ag</span><span class="param-val">Negative</span><span class="param-unit">—</span></div>
-          <div class="test-param-row"><span class="param-name">Pan Malaria</span><span class="param-val">Negative</span><span class="param-unit">—</span></div>
-        </div>
-      </div>
-
-      <div class="test-card reveal">
-        <div class="test-card-header">
-          <div><div class="test-name">Dengue NS1 & Antibody</div><div class="test-code">Code: MIC-010</div></div>
-          <span class="test-type-badge type-micro">Microbiology</span>
-        </div>
-        <div class="test-params">
-          <div class="test-param-row"><span class="param-name">Dengue NS1 Ag</span><span class="param-val">Negative</span><span class="param-unit">—</span></div>
-          <div class="test-param-row"><span class="param-name">Dengue IgM</span><span class="param-val">Negative</span><span class="param-unit">—</span></div>
-          <div class="test-param-row"><span class="param-name">Dengue IgG</span><span class="param-val">Reactive</span><span class="param-unit">—</span></div>
-        </div>
-      </div>
-
-      <div class="test-card reveal reveal-delay-1">
-        <div class="test-card-header">
-          <div><div class="test-name">Serum Electrolytes</div><div class="test-code">Code: BIO-011</div></div>
-          <span class="test-type-badge type-bio">Biochemistry</span>
-        </div>
-        <div class="test-params">
-          <div class="test-param-row"><span class="param-name">Sodium (Na⁺)</span><span class="param-val">138</span><span class="param-unit">mEq/L</span></div>
-          <div class="test-param-row"><span class="param-name">Potassium (K⁺)</span><span class="param-val">4.1</span><span class="param-unit">mEq/L</span></div>
-          <div class="test-param-row"><span class="param-name">Chloride (Cl⁻)</span><span class="param-val">102</span><span class="param-unit">mEq/L</span></div>
-          <div class="test-param-row"><span class="param-name">Bicarbonate</span><span class="param-val">24</span><span class="param-unit">mEq/L</span></div>
-        </div>
-      </div>
-
-      <div class="test-card reveal reveal-delay-2">
-        <div class="test-card-header">
-          <div><div class="test-name">ESR & CRP</div><div class="test-code">Code: HAE-012</div></div>
-          <span class="test-type-badge type-hema">Haematology</span>
-        </div>
-        <div class="test-params">
-          <div class="test-param-row"><span class="param-name">ESR (Westergren)</span><span class="param-val">12</span><span class="param-unit">mm/hr</span></div>
-          <div class="test-param-row"><span class="param-name">CRP (Quantitative)</span><span class="param-val">2.4</span><span class="param-unit">mg/L</span></div>
-          <div class="test-param-row"><span class="param-name">hs-CRP</span><span class="param-val">1.8</span><span class="param-unit">mg/L</span></div>
-        </div>
-      </div>
-
-      <div class="test-card reveal">
-        <div class="test-card-header">
-          <div><div class="test-name">Calcium & Phosphorus</div><div class="test-code">Code: BIO-013</div></div>
-          <span class="test-type-badge type-bio">Biochemistry</span>
-        </div>
-        <div class="test-params">
-          <div class="test-param-row"><span class="param-name">Serum Calcium</span><span class="param-val">9.4</span><span class="param-unit">mg/dL</span></div>
-          <div class="test-param-row"><span class="param-name">Serum Phosphorus</span><span class="param-val">3.8</span><span class="param-unit">mg/dL</span></div>
-          <div class="test-param-row"><span class="param-name">Alkaline Phosphatase</span><span class="param-val">74</span><span class="param-unit">U/L</span></div>
-          <div class="test-param-row"><span class="param-name">Vitamin D3</span><span class="param-val">28.5</span><span class="param-unit">ng/mL</span></div>
-        </div>
-      </div>
-
-      <div class="test-card reveal reveal-delay-1">
-        <div class="test-card-header">
-          <div><div class="test-name">HIV Antibody Screening</div><div class="test-code">Code: SER-014</div></div>
-          <span class="test-type-badge type-micro">Serology</span>
-        </div>
-        <div class="test-params">
-          <div class="test-param-row"><span class="param-name">HIV 1 & 2 Ag/Ab</span><span class="param-val">Non-reactive</span><span class="param-unit">—</span></div>
-          <div class="test-param-row"><span class="param-name">HIV-1 p24 Ag</span><span class="param-val">Non-reactive</span><span class="param-unit">—</span></div>
-          <div class="test-param-row"><span class="param-name">Western Blot</span><span class="param-val">Indeterminate</span><span class="param-unit">—</span></div>
-        </div>
-      </div>
-
-      <div class="test-card reveal reveal-delay-2">
-        <div class="test-card-header">
-          <div><div class="test-name">Vitamin B12 & Folate</div><div class="test-code">Code: BIO-015</div></div>
-          <span class="test-type-badge type-bio">Biochemistry</span>
-        </div>
-        <div class="test-params">
-          <div class="test-param-row"><span class="param-name">Vitamin B12</span><span class="param-val">285</span><span class="param-unit">pg/mL</span></div>
-          <div class="test-param-row"><span class="param-name">Serum Folate</span><span class="param-val">9.4</span><span class="param-unit">ng/mL</span></div>
-          <div class="test-param-row"><span class="param-name">Homocysteine</span><span class="param-val">11.2</span><span class="param-unit">µmol/L</span></div>
-        </div>
-      </div>
-
-    </div>
-  </div>
-</section>
-
-<!-- ─── PRICING ─── -->
-<section id="pricing" class="pricing-section section-pad">
-  <div class="section-inner">
-    <div class="section-header" style="text-align:center;margin-bottom:40px;">
-      <div class="section-label reveal" style="justify-content:center;">Pricing Plans</div>
-      <h2 class="section-title reveal reveal-delay-1" style="text-align:center;margin:0 auto 16px;">Flexible Pricing for<br><span>Every Lab</span></h2>
-      <p class="section-desc reveal reveal-delay-2" style="margin:0 auto 32px;">No hidden fees, easy setup, full support. Choose the plan that fits your lab's growth.</p>
-    </div>
-    <div class="pricing-toggle reveal" style="justify-content:center;">
-      <span class="toggle-label">Monthly</span>
-      <label class="toggle-wrap">
-        <input type="checkbox" id="billingToggle">
-        <span class="toggle-track"></span>
-      </label>
-      <span class="toggle-label">Yearly</span>
-      <span class="toggle-save">Save 20%</span>
-    </div>
-    <div class="pricing-grid">
-
-      <div class="pricing-card reveal">
-        <div class="pc-layer">Layer 1</div>
-        <div class="pc-name">Starter Lab</div>
-        <div class="pc-price"><sup>₹</sup><span id="p1">699</span> <span>+GST/mo</span></div>
-        <div class="pc-period">Billed annually with 20% discount</div>
-        <div class="pc-divider"></div>
-        <ul class="pc-features">
-          <li><i class="fa fa-check-circle"></i>Testing Booking</li>
-          <li><i class="fa fa-check-circle"></i>Doctor Manage</li>
-          <li><i class="fa fa-check-circle"></i>Online Report</li>
-          <li><i class="fa fa-check-circle"></i>Report QR Code</li>
-          <li><i class="fa fa-check-circle"></i>Generate Bill</li>
-          <li><i class="fa fa-check-circle"></i>Manager Staff</li>
-          <li><i class="fa fa-check-circle"></i>Manage Expense</li>
-          <li><i class="fa fa-check-circle"></i>Business Analytics</li>
-          <li><i class="fa fa-check-circle"></i>Test Database</li>
-          <li><i class="fa fa-check-circle"></i>Trek Ledger</li>
-          <li><i class="fa fa-check-circle"></i>Branding</li>
-          <li><i class="fa fa-check-circle"></i>Customized Profile</li>
-        </ul>
-        <button class="pc-btn outline open-modal" data-plan="Starter Lab">Start Free Trial</button>
-      </div>
-
-      <div class="pricing-card featured reveal reveal-delay-1">
-        <div class="pc-layer">Layer 2</div>
-        <div class="pc-name">Growth Lab</div>
-        <div class="pc-price"><sup>₹</sup><span id="p2">1999</span> <span>+GST/mo</span></div>
-        <div class="pc-period">Billed annually with 20% discount</div>
-        <div class="pc-divider"></div>
-        <ul class="pc-features">
-          <li><i class="fa fa-check-circle"></i>Everything in Starter</li>
-          <li><i class="fa fa-check-circle"></i>Staff Login</li>
-          <li><i class="fa fa-check-circle"></i>LIS Integration (extra)</li>
-          <li><i class="fa fa-check-circle"></i>Dynamic Dashboard</li>
-          <li><i class="fa fa-check-circle"></i>Online Report</li>
-          <li><i class="fa fa-check-circle"></i>Report QR Code</li>
-          <li><i class="fa fa-check-circle"></i>Customized Profile</li>
-          <li><i class="fa fa-check-circle"></i>Business Analytics</li>
-          <li><i class="fa fa-check-circle"></i>Test Database</li>
-          <li><i class="fa fa-check-circle"></i>Generate Bill</li>
-          <li><i class="fa fa-check-circle"></i>Manage Staff</li>
-        </ul>
-        <button class="pc-btn solid open-modal" data-plan="Growth Lab">Start Free Trial</button>
-      </div>
-
-      <div class="pricing-card reveal reveal-delay-2">
-        <div class="pc-layer">Layer 3</div>
-        <div class="pc-name">Professional Lab</div>
-        <div class="pc-price"><sup>₹</sup><span id="p3">4999</span> <span>+GST/mo</span></div>
-        <div class="pc-period">Billed annually with 20% discount</div>
-        <div class="pc-divider"></div>
-        <ul class="pc-features">
-          <li><i class="fa fa-check-circle"></i>Everything in Growth</li>
-          <li><i class="fa fa-check-circle"></i>Manage Panel</li>
-          <li><i class="fa fa-check-circle"></i>Manage Packaging</li>
-          <li><i class="fa fa-check-circle"></i>Staff Tracking</li>
-          <li><i class="fa fa-check-circle"></i>Manage Franchises</li>
-          <li><i class="fa fa-check-circle"></i>Manage Sub Franchises</li>
-          <li><i class="fa fa-check-circle"></i>Franchisee Staff Login</li>
-          <li><i class="fa fa-check-circle"></i>Templates</li>
-          <li><i class="fa fa-check-circle"></i>LIS Integration (extra)</li>
-          <li><i class="fa fa-check-circle"></i>Dynamic Dashboard</li>
-        </ul>
-        <button class="pc-btn outline open-modal" data-plan="Professional Lab">Start Free Trial</button>
-      </div>
-
-      <div class="pricing-card reveal reveal-delay-3">
-        <div class="pc-layer">Layer 4</div>
-        <div class="pc-name">Enterprise</div>
-        <div class="pc-price"><sup>₹</sup><span id="p4">9999</span> <span>+GST/mo</span></div>
-        <div class="pc-period">Billed annually with 20% discount</div>
-        <div class="pc-divider"></div>
-        <ul class="pc-features">
-          <li><i class="fa fa-check-circle"></i>Everything in Professional</li>
-          <li><i class="fa fa-check-circle"></i>Unlimited Franchisee Login</li>
-          <li><i class="fa fa-check-circle"></i>Franchisee KYC</li>
-          <li><i class="fa fa-check-circle"></i>Bulk Test Pricing</li>
-          <li><i class="fa fa-check-circle"></i>Certificate Management</li>
-          <li><i class="fa fa-check-circle"></i>Inventory Management</li>
-          <li><i class="fa fa-check-circle"></i>Reagent Stock Management</li>
-          <li><i class="fa fa-check-circle"></i>Payment Gateway</li>
-          <li><i class="fa fa-check-circle"></i>Manage Website</li>
-          <li><i class="fa fa-check-circle"></i>White Labeling (extra)</li>
-          <li><i class="fa fa-check-circle"></i>Manage Domain</li>
-        </ul>
-        <button class="pc-btn outline open-modal" data-plan="Enterprise">Start Free Trial</button>
-      </div>
-
-    </div>
-  </div>
-</section>
-
-<!-- ─── ABOUT ─── -->
-<section id="about" class="about-section section-pad">
-  <div class="section-inner">
-    <div class="about-grid">
-      <div class="about-img-wrap reveal">
-        <div class="about-img">
-          <img src="images/laboratory-3827738_1920.jpg" alt="Modern pathology laboratory environment">
-        </div>
-        <div class="about-badge-card">
-          <div style="font-size:.72rem;color:var(--cyan);font-weight:700;letter-spacing:.08em;text-transform:uppercase;">Original assets used</div>
-          <div style="font-family:'Syne',sans-serif;font-size:1.05rem;color:var(--white);margin:8px 0 6px;">Real portal UI + high-quality lab imagery</div>
-          <div style="font-size:.8rem;color:var(--text-muted);line-height:1.6;">Landing page storytelling now matches the actual software experience.</div>
-        </div>
-        <div class="about-stats-grid" style="margin-top:20px;">
-          <div class="about-stat-item"><div class="ast-num">2000+</div><div class="ast-label">Labs Using Platform</div></div>
-          <div class="about-stat-item"><div class="ast-num">99.9%</div><div class="ast-label">Data Accuracy</div></div>
-          <div class="about-stat-item"><div class="ast-num">24×7</div><div class="ast-label">Cloud Access</div></div>
-          <div class="about-stat-item"><div class="ast-num">HIPAA</div><div class="ast-label">Compliant & Secure</div></div>
-        </div>
-      </div>
-      <div class="reveal reveal-delay-1">
-        <div class="section-label">About LabFlow</div>
-        <h2 class="section-title">Built by Healthcare<br><span>Technology Experts</span></h2>
-        <p class="about-text">Lab Flow has been building healthcare and laboratory software since 2017, combining pathology workflow understanding with practical IT delivery for diagnostics teams, collection centers, and multilayer franchises.</p>
-        <p class="about-text">The front page now highlights what matters most to serious buyers: original report formats, invoice design, dashboard visibility, booking operations, and the real portal modules already inside your product.</p>
-        <p class="about-text">Our goal is simple: help labs move faster with dependable booking, billing, reporting, analytics, and operational control while still keeping the interface approachable for daily staff usage.</p>
-        <div style="margin-top:32px;">
-          <a href="#workflow" class="btn-primary" style="text-decoration:none;display:inline-flex;">
-            <i class="fa fa-compass"></i> Explore Features
-          </a>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ─── CONTACT ─── -->
-<section id="contact" class="contact-section section-pad">
-  <div class="section-inner">
-    <div class="section-header" style="text-align:center;margin-bottom:48px;">
-      <div class="section-label reveal" style="justify-content:center;">Get In Touch</div>
-      <h2 class="section-title reveal reveal-delay-1" style="text-align:center;margin:0 auto 16px;">Contact Our <span>Team</span></h2>
-      <p class="section-desc reveal reveal-delay-2" style="margin:0 auto;">Have questions about our services or need help? Reach out to our expert team anytime.</p>
-    </div>
-    <div class="contact-grid">
-      <div class="contact-card reveal">
-        <div class="cc-icon"><i class="fa fa-envelope"></i></div>
-        <div class="cc-title">Email Us</div>
-        <div class="cc-label">General Inquiries</div>
-        <div class="cc-value">qodex786@gmail.com</div>
-        <div class="cc-label">Support</div>
-        <div class="cc-value">qodex786@gmail.com</div>
-      </div>
-      <div class="contact-card reveal reveal-delay-1">
-        <div class="cc-icon"><i class="fa fa-phone-alt"></i></div>
-        <div class="cc-title">Call Us</div>
-        <div class="cc-label">Main Office</div>
-        <div class="cc-value">+91 9528201801</div>
-        <div class="cc-label">Support</div>
-        <div class="cc-value">+91 9528201801</div>
-      </div>
-      <div class="contact-card reveal reveal-delay-2">
-        <div class="cc-icon"><i class="fa fa-map-marker-alt"></i></div>
-        <div class="cc-title">Visit Us</div>
-        <div class="cc-label">Address</div>
-        <div class="cc-value" style="font-size:.82rem;">Gangosagar,<br>Uttar Pradesh,<br>India</div>
-        <a href="https://www.google.com/maps/search/?api=1&query=Gangosagar%2C%20Uttar%20Pradesh" target="_blank" rel="noopener noreferrer" class="map-btn">
-          <i class="fa fa-map"></i> Open in Maps
-        </a>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ─── FOOTER ─── -->
-<footer>
-  <div class="footer-inner">
-    <div class="footer-grid">
-      <div class="footer-brand">
-        <a href="#home" class="logo" style="text-decoration:none;">
-          <svg width="30" height="30" viewBox="0 0 34 34" fill="none" xmlns="http://www.w3.org/2000/svg" style="flex-shrink:0;">
-            <rect width="34" height="34" rx="9" fill="url(#ftlg)"/>
-            <path d="M9 10h3v10h7v3H9V10z" fill="white"/>
-            <circle cx="23.5" cy="14" r="3.8" fill="none" stroke="#00d4ff" stroke-width="2.2"/>
-            <line x1="26.2" y1="16.8" x2="29" y2="19.8" stroke="#00d4ff" stroke-width="2.2" stroke-linecap="round"/>
-            <defs><linearGradient id="ftlg" x1="0" y1="0" x2="34" y2="34" gradientUnits="userSpaceOnUse"><stop stop-color="#1a6ef5"/><stop offset="1" stop-color="#0a3fa0"/></linearGradient></defs>
-          </svg>
-          <span>Lab<span style="color:#00d4ff;">Flow</span></span>
-        </a>
-        <p>Bringing Quality Healthcare Services to Your Doorstep. Advanced pathology lab management for modern diagnostics centers.</p>
-        <div class="social-links">
-          <a href="#" target="_blank" rel="noopener noreferrer" class="social-link" aria-label="Facebook"><i class="fab fa-facebook-f"></i></a>
-          <a href="#" target="_blank" rel="noopener noreferrer" class="social-link" aria-label="Instagram"><i class="fab fa-instagram"></i></a>
-          <a href="#" target="_blank" rel="noopener noreferrer" class="social-link" aria-label="X"><i class="fab fa-twitter"></i></a>
-          <a href="#" target="_blank" rel="noopener noreferrer" class="social-link" aria-label="YouTube"><i class="fab fa-youtube"></i></a>
-          <a href="mailto:qodex786@gmail.com" class="social-link" aria-label="Email"><i class="fa fa-envelope"></i></a>
-        </div>
-      </div>
-      <div class="footer-col">
-        <h4>Services</h4>
-        <ul>
-          <li><a href="#">Multilayer Portal</a></li>
-          <li><a href="#">Security & Privacy</a></li>
-          <li><a href="#">Referral Bonus</a></li>
-          <li><a href="#">Lab Reports</a></li>
-          <li><a href="#">LIMS Software</a></li>
-        </ul>
-      </div>
-      <div class="footer-col">
-        <h4>Quick Links</h4>
-        <ul>
-          <li><a href="privacyPolicy.html">Privacy Policy</a></li>
-          <li><a href="return_refund.html">Return & Refund</a></li>
-          <li><a href="termsservices.html">Terms of Service</a></li>
-          <li><a href="aboutus.html">About Us</a></li>
-          <li><a href="franchiseelogin.html">Franchisee Login</a></li>
-        </ul>
-      </div>
-      <div class="footer-col">
-        <h4>Newsletter</h4>
-        <p style="font-size:.83rem;color:var(--text-muted);line-height:1.7;margin-bottom:20px;">Subscribe for the latest updates, health tips, and product news.</p>
-        <form class="newsletter-form" id="subscribeform" data-newsletter-form>
-          <input type="email" id="emailsubscribe" name="email" placeholder="Your email address" autocomplete="email" required>
-          <button type="submit">Subscribe</button>
-        </form>
-        <div class="newsletter-feedback" data-newsletter-feedback aria-live="polite"></div>
-      </div>
-    </div>
-    <div class="footer-bottom">
-      <span>&copy; 2026 LabFlow. All rights reserved.</span>
-      <div style="display:flex;gap:24px;">
-        <a href="privacyPolicy.html">Privacy Policy</a>
-        <a href="termsservices.html">Terms of Service</a>
-      </div>
-    </div>
+  <div class="container footer__bottom">
+    <p>&copy; <span data-year>2026</span> LabFlow. All rights reserved.</p>
+    <p>Prices exclusive of 18% GST · Billed monthly</p>
   </div>
 </footer>
 
-<!-- ─── MODAL ─── -->
-<div class="modal-overlay" id="modal">
-  <div class="modal">
-    <button class="modal-close" id="modalClose">&times;</button>
-    <div class="modal-title">Get Started Free</div>
-    <div class="modal-sub" id="modalSub">Fill in your details and we'll contact you shortly.</div>
-    <form id="trialForm">
-      <input type="hidden" id="selectedPlan" name="plan">
-      <div class="form-group">
-        <label class="form-label" for="trialName">Full Name</label>
-        <input type="text" class="form-input" id="trialName" name="name" placeholder="Enter your full name" required>
-      </div>
-      <div class="form-group">
-        <label class="form-label" for="trialEmail">Email</label>
-        <input type="email" class="form-input" id="trialEmail" name="email" placeholder="Enter your email" autocomplete="email" required>
-      </div>
-      <div class="form-group">
-        <label class="form-label" for="trialPhone">Phone Number</label>
-        <input type="tel" class="form-input" id="trialPhone" name="phone" placeholder="Enter your phone number" required>
-      </div>
-      <div class="form-group">
-        <label class="form-label" for="trialCity">City</label>
-        <input type="text" class="form-input" id="trialCity" name="city" placeholder="Enter your city" required>
-      </div>
-      <div class="form-check">
-        <input type="checkbox" id="trialTerms" required>
-        <label for="trialTerms">I agree to the <a href="termsservices.html">Terms & Conditions</a></label>
-      </div>
-      <div class="modal-status" id="trialFormStatus" aria-live="polite"></div>
-      <button class="form-submit" type="submit">Submit Application</button>
-    </form>
-  </div>
+<!-- ============ FLOATING UI ============ -->
+<div class="mobile-cta" data-mobile-cta>
+  <button class="btn btn--primary btn--block" type="button" data-demo-open>
+    <svg class="ico" aria-hidden="true"><use href="#i-calendar-check"/></svg>Book a Free Demo
+  </button>
+  <a class="mobile-cta__call" href="tel:+919528201801"><svg class="ico" aria-hidden="true"><use href="#i-phone"/></svg><span class="sr-only">Call LabFlow</span></a>
 </div>
 
-<script src="index.js"></script>
+<button class="to-top" type="button" data-to-top>
+  <svg class="ico" aria-hidden="true"><use href="#i-arrow-up"/></svg><span class="sr-only">Back to top</span>
+</button>
+
+<div class="toasts" role="status" aria-live="polite" data-toasts></div>
+
+<!-- ============ DEMO MODAL ============ -->
+<dialog class="modal" id="demo-modal" aria-labelledby="demo-modal-title" aria-describedby="demo-modal-sub" data-lenis-prevent>
+  <div class="modal__panel">
+    <div class="modal__head">
+      <div>
+        <h2 class="modal__title" id="demo-modal-title">Book a free demo</h2>
+        <p class="modal__sub" id="demo-modal-sub">Tell us about your lab. We'll call you to confirm the slot.</p>
+      </div>
+      <button class="icon-btn icon-btn--light" type="button" data-modal-close>
+        <svg class="ico" aria-hidden="true"><use href="#i-x"/></svg><span class="sr-only">Close</span>
+      </button>
+    </div>
+    <div data-demo-slot="modal"></div>
+  </div>
+</dialog>
+
+<!-- ============ DEMO FORM TEMPLATE (cloned into the modal and the final section) ============ -->
+<template id="tpl-demo-form">
+  <form class="demo-form" novalidate data-demo-form>
+    <div class="form-summary" tabindex="-1" role="alert" hidden data-error-summary>
+      <p class="form-summary__title"></p>
+      <ul></ul>
+    </div>
+
+    <div class="field">
+      <label for="fullName">Full name <span class="req" aria-hidden="true">*</span></label>
+      <input id="fullName" name="fullName" type="text" autocomplete="name" maxlength="80" required aria-describedby="fullName-error">
+      <p class="field__error" id="fullName-error"></p>
+    </div>
+
+    <div class="field">
+      <label for="mobile">Mobile number <span class="req" aria-hidden="true">*</span></label>
+      <div class="field__prefix">
+        <span aria-hidden="true">+91</span>
+        <input id="mobile" name="mobile" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="16" required aria-describedby="mobile-hint mobile-error">
+      </div>
+      <p class="field__hint" id="mobile-hint">10-digit Indian mobile number</p>
+      <p class="field__error" id="mobile-error"></p>
+    </div>
+
+    <div class="field-row">
+      <div class="field">
+        <label for="businessName">Lab / clinic name <span class="req" aria-hidden="true">*</span></label>
+        <input id="businessName" name="businessName" type="text" autocomplete="organization" maxlength="120" required aria-describedby="businessName-error">
+        <p class="field__error" id="businessName-error"></p>
+      </div>
+      <div class="field">
+        <label for="city">City <span class="req" aria-hidden="true">*</span></label>
+        <input id="city" name="city" type="text" autocomplete="address-level2" maxlength="60" required aria-describedby="city-error">
+        <p class="field__error" id="city-error"></p>
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="plan">Interested plan <span class="req" aria-hidden="true">*</span></label>
+      <select id="plan" name="plan" required aria-describedby="plan-error">
+        <option value="">Select a plan</option>
+        <option value="basic">Basic: ₹299/month + GST (Admin Portal)</option>
+        <option value="pro">Pro: ₹999/month + GST (with Franchise Module)</option>
+        <option value="not-sure">Not sure yet</option>
+      </select>
+      <p class="field__error" id="plan-error"></p>
+    </div>
+
+    <div class="field-row">
+      <div class="field">
+        <label for="preferredDate">Preferred date <span class="req" aria-hidden="true">*</span></label>
+        <input id="preferredDate" name="preferredDate" type="date" required aria-describedby="preferredDate-error">
+        <p class="field__error" id="preferredDate-error"></p>
+      </div>
+      <div class="field">
+        <label for="preferredTime">Preferred time <span class="req" aria-hidden="true">*</span></label>
+        <select id="preferredTime" name="preferredTime" required aria-describedby="preferredTime-error">
+          <option value="">Select a time</option>
+          <option value="10:00">10:00 AM</option>
+          <option value="11:00">11:00 AM</option>
+          <option value="12:00">12:00 PM</option>
+          <option value="13:00">1:00 PM</option>
+          <option value="14:00">2:00 PM</option>
+          <option value="15:00">3:00 PM</option>
+          <option value="16:00">4:00 PM</option>
+          <option value="17:00">5:00 PM</option>
+          <option value="18:00">6:00 PM</option>
+          <option value="19:00">7:00 PM</option>
+        </select>
+        <p class="field__error" id="preferredTime-error"></p>
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="message">Message <span class="field__opt">(optional)</span></label>
+      <textarea id="message" name="message" rows="3" maxlength="500" aria-describedby="message-count message-error"></textarea>
+      <p class="field__hint field__count" id="message-count" aria-live="polite">0 / 500</p>
+      <p class="field__error" id="message-error"></p>
+    </div>
+
+    <!-- Spam trap: hidden from people and assistive tech -->
+    <div class="hp" aria-hidden="true">
+      <label for="website">Website</label>
+      <input id="website" name="website" type="text" tabindex="-1" autocomplete="off">
+    </div>
+
+    <button class="btn btn--primary btn--block btn--lg form-submit" type="submit" data-submit>
+      <span class="spinner" aria-hidden="true"></span>
+      <span data-submit-label>Book my free demo</span>
+    </button>
+    <p class="form-legal">By submitting, you agree to our <a href="/terms.html" target="_blank" rel="noopener">Terms &amp; Conditions</a> and <a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a>. We use your details only to arrange your demo.</p>
+  </form>
+
+  <div class="demo-success" tabindex="-1" hidden data-demo-success>
+    <svg class="demo-success__check" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="24"/><path d="M15 27 l7.5 7.5 L37.5 19"/></svg>
+    <h3 class="demo-success__title">Demo request received</h3>
+    <p class="demo-success__text" data-success-text></p>
+    <button class="btn btn--outline" type="button" data-success-done>Done</button>
+  </div>
+</template>
+
 </body>
 </html>

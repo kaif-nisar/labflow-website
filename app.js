@@ -645,6 +645,11 @@ app.use(express.static("public", {
             res.setHeader("Cache-Control", "no-cache, must-revalidate");
             return;
         }
+        // Landing page CSS/JS keep stable file names, so revalidate them (cheap 304s) to ship updates at once.
+        if (/[/\\]public[/\\]assets[/\\](?:css|js)[/\\][^/\\]+\.(?:css|js|mjs)$/i.test(filePath)) {
+            res.setHeader("Cache-Control", "no-cache, must-revalidate");
+            return;
+        }
         if (/[/\\]public[/\\][^/\\]+\.html$/i.test(filePath)) {
             res.setHeader("Cache-Control", "no-cache, must-revalidate");
             return;

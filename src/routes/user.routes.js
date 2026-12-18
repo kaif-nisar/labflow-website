@@ -376,6 +376,8 @@ import {
 } from "../controllers/machineConnector.controller.js"
 import { addvideo, getAllVideos, deletevideo } from "../controllers/videos.controller.js";
 import { subscribe } from "../controllers/sunscribe.controller.js";
+import { createDemoRequest } from "../controllers/demoRequest.controller.js";
+import rateLimit from "express-rate-limit";
 import {saveTestTemplate, getTemplatesByTestId, deleteTemplateByName} from "../controllers/testTemplate.controller.js"
 import {
   listReferenceValues,
@@ -1429,6 +1431,15 @@ router.route("/machine-connectors/:id/recent-data")
 // ─────────────────────────────────────────────────────────────────────────────
 router.route("/getAllInvoices").get(verifyJWT, getAllInvoices);
 router.route("/handleRequest").post(handleRequest);
+// Public "Book a Free Demo" form on the landing page
+const demoRequestLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 8,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: "Too many demo requests from this network. Please call or WhatsApp us instead." },
+});
+router.route("/demo-request").post(demoRequestLimiter, createDemoRequest);
 router.route("/addvideo").post(verifySuperAdmin, addvideo);
 router.route("/getAllVideos").get(getAllVideos);
 router.route("/deleteVideo/:id").delete(verifySuperAdmin, deletevideo);

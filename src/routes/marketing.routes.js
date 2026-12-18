@@ -1,4 +1,6 @@
 import { Router } from "express";
+import path from "path";
+import { fileURLToPath } from "url";
 
 import {
     allPages,
@@ -12,6 +14,8 @@ import {
 import { renderBlogIndex, renderBlogPost, renderPage } from "../utils/marketingRenderer.js";
 
 const router = Router();
+// The homepage is the static landing page (public/index.html); the other SEO pages stay server-rendered.
+const LANDING_FILE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../public/index.html");
 
 const resolveSiteOrigin = (req) => {
     const configuredOrigin = String(process.env.PUBLIC_SITE_URL || process.env.SITE_URL || "").trim();
@@ -75,8 +79,8 @@ router.get("/seo-data.json", (req, res) => {
 });
 
 router.get("/", (req, res) => {
-    const page = getPageBySlug("/");
-    res.status(200).type("html").send(renderPage(page, "/", resolveSiteOrigin(req)));
+    res.set("Cache-Control", "no-cache, must-revalidate");
+    res.sendFile(LANDING_FILE);
 });
 
 router.get("/blog", (req, res) => {

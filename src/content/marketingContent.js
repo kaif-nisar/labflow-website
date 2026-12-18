@@ -22,7 +22,7 @@ const SITE = {
 };
 
 const CTA_LINKS = {
-    demo: "/demo",
+    demo: "/#book-demo",
     pricing: "/pricing",
     features: "/features",
     whatsapp: `https://wa.me/${SITE.whatsappNumber}`,
@@ -243,9 +243,9 @@ const pageSeeds = [
     },
     {
         slug: "/pricing",
-        title: "Pathology Software Pricing India | LabFlow Demo and Plan Enquiry",
-        description: "Explore LabFlow pathology software pricing, plan fit, onboarding, and feature scope for small labs, diagnostic centers, and franchise networks.",
-        h1: "Flexible Pathology Software Pricing for Growing Labs",
+        title: "Pathology Software Pricing India | LabFlow ₹299 and ₹999 Monthly Plans",
+        description: "LabFlow pricing: Basic ₹299/month and Pro (Franchise) ₹999/month, plus 18% GST. Billed monthly, no lifetime plan, free product demo on request.",
+        h1: "Simple Monthly Pricing for Pathology Labs and Franchise Networks",
         primaryKeyword: "pathology software price india",
         secondaryKeywords: ["pathology software demo", "pathology software for small labs", "best pathology software india"],
         intent: "pricing",
@@ -593,35 +593,15 @@ blogPosts.push(...additionalBlogSeeds);
 const redirectMap = {
     "/aboutus.html": "/about",
     "/contactus.html": "/contact",
-    "/privacyPolicy.html": "/privacy-policy",
-    "/termsservices.html": "/terms-and-conditions",
+    "/privacyPolicy.html": "/privacy.html",
+    "/termsservices.html": "/terms.html",
+    "/privacy-policy": "/privacy.html",
+    "/terms-and-conditions": "/terms.html",
     "/return_refund.html": "/refund-policy",
     "/index.html": "/"
 };
 
 const legalPages = [
-    {
-        slug: "/privacy-policy",
-        title: "Privacy Policy | LabFlowLIS",
-        description: "Read the LabFlowLIS privacy policy for website enquiries, demo requests, and software-related communication.",
-        h1: "Privacy Policy",
-        primaryKeyword: "LabFlowLIS privacy policy",
-        secondaryKeywords: ["privacy policy", "data privacy", "pathology software privacy"],
-        intent: "legal",
-        market: "Global",
-        related: ["/contact", "/about"]
-    },
-    {
-        slug: "/terms-and-conditions",
-        title: "Terms and Conditions | LabFlowLIS",
-        description: "Terms and conditions for using the LabFlowLIS website, requesting demos, and engaging with LabFlowLIS software services.",
-        h1: "Terms and Conditions",
-        primaryKeyword: "LabFlowLIS terms",
-        secondaryKeywords: ["terms and conditions", "software terms"],
-        intent: "legal",
-        market: "Global",
-        related: ["/contact", "/pricing"]
-    },
     {
         slug: "/refund-policy",
         title: "Refund and Cancellation Policy | LabFlowLIS",
