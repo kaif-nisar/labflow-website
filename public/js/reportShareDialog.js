@@ -157,6 +157,8 @@
 .lfsd-hint.is-error{color:#b91c1c;}
 .lfsd-hint.is-ok{color:#047857;}
 .lfsd-notice{font-size:12.5px;background:#fffbeb;color:#92400e;border:1px solid #fde68a;border-radius:9px;padding:9px 11px;margin:0;}
+.lfsd-ext-toggle{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;border:1px solid var(--lfsd-border);background:var(--lfsd-subtle);font-size:12.5px;font-weight:600;color:var(--lfsd-text);cursor:pointer;}
+.lfsd-ext-toggle input{accent-color:var(--lfsd-accent);cursor:pointer;}
 .lfsd-actions{display:flex;gap:8px;flex-wrap:wrap;}
 .lfsd-btn{border:1px solid var(--lfsd-border);background:var(--lfsd-surface);color:var(--lfsd-text);font-weight:600;font-size:13.5px;padding:10px 14px;border-radius:9px;cursor:pointer;display:inline-flex;align-items:center;gap:8px;}
 .lfsd-btn:hover{background:var(--lfsd-subtle);}
@@ -264,6 +266,10 @@ html[data-theme="dark"] .lfsd-notice{background:#422006;color:#fde68a;border-col
       <label class="lfsd-label" for="lfsdContact" data-lfsd="field-label"></label>
       <input id="lfsdContact" class="lfsd-input" data-lfsd="input" spellcheck="false" />
       <p class="lfsd-hint" data-lfsd="hint" aria-live="polite"></p>
+      <label class="lfsd-ext-toggle" data-lfsd="ext-wrap" hidden>
+        <input type="checkbox" data-lfsd="ext-chk" checked />
+        <span data-lfsd="ext-label">Include external attachments</span>
+      </label>
       <div class="lfsd-actions">
         <button type="button" class="lfsd-btn is-primary" data-lfsd="send"></button>
         ${hasPreview || typeof options.openPdf === "function" ? `<button type="button" class="lfsd-btn" data-lfsd="open-pdf"><i class="fa-solid fa-up-right-from-square"></i> Open PDF</button>` : ""}
@@ -278,6 +284,40 @@ html[data-theme="dark"] .lfsd-notice{background:#422006;color:#fde68a;border-col
         const hint = q("hint");
         const sendBtn = q("send");
         const statusEl = q("status");
+        const extWrap = q("ext-wrap");
+        const extChk = q("ext-chk");
+        const extLabel = q("ext-label");
+
+        function applyExternalSummary(summary) {
+            if (!extWrap || !extChk || !extLabel) return;
+            const totalCnt = Number(summary?.count || 0);
+            const defCnt = Number(summary?.defaultCount || 0);
+            if (totalCnt > 0) {
+                extWrap.hidden = false;
+                extChk.checked = defCnt > 0;
+                extLabel.textContent = defCnt > 0
+                    ? `Include ${defCnt} default external attachment${defCnt === 1 ? "" : "s"}`
+                    : `Include external attachments (${totalCnt} attached, none marked default)`;
+            } else {
+                extWrap.hidden = true;
+            }
+        }
+
+        const initialExtSummary = options.externalAttachmentSummary || report?.externalAttachmentSummary || null;
+        if (initialExtSummary) {
+            applyExternalSummary(initialExtSummary);
+        } else if (bookingId) {
+            fetch(`/api/v1/user/bookings/external-report-counts?bookingIds=${encodeURIComponent(bookingId)}`, {
+                credentials: "include",
+                __topLoaderSilent: true,
+            })
+                .then((r) => (r.ok ? r.json() : null))
+                .then((d) => {
+                    const summary = d?.counts?.[bookingId];
+                    if (summary && active?.overlay === overlay) applyExternalSummary(summary);
+                })
+                .catch(() => {});
+        }
 
         let resolveClosed;
         const closed = new Promise((r) => { resolveClosed = r; });
@@ -448,9 +488,17 @@ html[data-theme="dark"] .lfsd-notice{background:#422006;color:#fde68a;border-col
                     setStatus("The report link is not ready yet. Please try again in a moment.", "error");
                     return;
                 }
+                let finalPublicUrl = publicUrl;
+                if (extWrap && !extWrap.hidden && extChk) {
+                    try {
+                        const u = new URL(publicUrl, window.location.origin);
+                        u.searchParams.set("includeExternal", extChk.checked ? "1" : "0");
+                        finalPublicUrl = u.toString();
+                    } catch { /* keep raw publicUrl */ }
+                }
                 const message = typeof options.messageBuilder === "function"
-                    ? options.messageBuilder({ report, publicUrl })
-                    : buildWhatsappMessage({ report, publicUrl, kind: options.kind });
+                    ? options.messageBuilder({ report, publicUrl: finalPublicUrl })
+                    : buildWhatsappMessage({ report, publicUrl: finalPublicUrl, kind: options.kind });
                 // Opened synchronously inside the click (popup blockers), and
                 // without the "noopener" feature: with it window.open() always
                 // returns null, which used to be reported as a failure.
@@ -477,11 +525,14 @@ html[data-theme="dark"] .lfsd-notice{background:#422006;color:#fde68a;border-col
                 setStatus("Sending email…", "info");
                 try {
                     const pdfBlob = typeof options.getPdfBlob === "function" ? await ensurePdf() : null;
-                    const payload = await options.sendEmail({ email, pdfBlob });
+                    const includeExternal = extWrap && !extWrap.hidden && extChk ? Boolean(extChk.checked) : true;
+                    global.__labflowShareIncludeExternal = includeExternal;
+                    const payload = await options.sendEmail({ email, pdfBlob, includeExternal });
                     setStatus(payload?.message || `Report emailed to ${email}.`, "ok");
                 } catch (error) {
                     setStatus(error?.message || "Email could not be sent. Please try again.", "error");
                 } finally {
+                    delete global.__labflowShareIncludeExternal;
                     state.busy = false;
                     sendBtn.disabled = false;
                 }

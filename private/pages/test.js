@@ -17,7 +17,9 @@
       });
     };
     return loadScript("/js/catalogStudioEngine.js", () => Boolean(window.CatalogStudio))
-      .then(() => loadScript("/js/catalogStudioPages.js", () => Boolean(window.CatalogStudioPages)));
+      .then(() => loadScript("/js/catalogStudioPages.js", () => Boolean(window.CatalogStudioPages)))
+      // smart search (xray / x-ray, usg = ultrasound, other names); optional
+      .then(() => loadScript("/js/lfTestSearch.js", () => Boolean(window.LFTestSearch)).catch(() => {}));
   }
 
   window.subpageReady = ensureAssets().then(() =>

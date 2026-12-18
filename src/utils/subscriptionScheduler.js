@@ -5,6 +5,10 @@ import nodemailer from "nodemailer";
 import { Tenant } from "../models/tenant.model.js";
 import { purgeExpiredCancelledBookings } from "./bookingCancellation.js";
 import { initDataRetentionScheduler } from "./dataRetention/scheduler.js";
+import {
+  runExpiredExternalReportsSweep,
+  runExternalReportOrphanSweep,
+} from "./externalReports/retention.js";
 
 // Email transporter setup
 const transporter = nodemailer.createTransport({
@@ -131,17 +135,47 @@ const sendExpiryWarningEmail = async (user) => {
   }
 };
 
+// External report attachments: strict 60-day TTL hourly sweeper + daily orphan sweeper
+let isExternalReportTtlRunning = false;
+export const scheduleExternalReportRetention = () => {
+  cron.schedule("0 * * * *", async () => {
+    if (isExternalReportTtlRunning) return;
+    isExternalReportTtlRunning = true;
+    try {
+      await runExpiredExternalReportsSweep();
+    } catch (error) {
+      console.error("[External Report Sweep] Hourly TTL sweep failed:", error?.message || error);
+    } finally {
+      isExternalReportTtlRunning = false;
+    }
+  });
+
+  cron.schedule("15 3 * * *", async () => {
+    try {
+      await runExternalReportOrphanSweep();
+    } catch (error) {
+      console.error("[External Report Orphan Sweep] Daily sweep failed:", error?.message || error);
+    }
+  }, { timezone: "Asia/Kolkata" });
+};
+
 // Initialize all schedulers
 export const initializeSchedulers = () => {
   scheduleSubscriptionCheck();
   scheduleExpiryWarnings();
   scheduleCancelledBookingPurge();
+  scheduleExternalReportRetention();
   // Booking / customization retention: Super Admin -> Data Cleanup (auto mode).
   // The old 3:00 / 3:30 AM jobs deleted customizations and pending bookings
   // without checking documented tests (and left their data behind) - removed.
   initDataRetentionScheduler();
   // catch up on anything that expired while the server was down
   setTimeout(() => runCancelledBookingPurge("startup run"), 60 * 1000);
+  setTimeout(() => {
+    runExpiredExternalReportsSweep().catch((err) => {
+      console.error("[External Report Sweep] Startup run failed:", err?.message || err);
+    });
+  }, 45 * 1000);
   // Run once on server start
   (async () => {
     try {

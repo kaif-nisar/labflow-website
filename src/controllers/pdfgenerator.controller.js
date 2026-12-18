@@ -56,6 +56,12 @@ import {
     requestOrigin,
     resolveTenantModelType,
 } from '../utils/reportSignOff.js';
+import {
+    listActiveAttachmentsForBooking,
+    renderExternalAttachmentPdf,
+} from '../utils/externalReports/service.js';
+import { mergePdfBuffers } from '../utils/externalReports/pdfComposer.js';
+import { loadTenantSafeAreaMm } from '../utils/externalReports/safeArea.js';
 
 /**
  * Payment gate for the public PDF route. The tenant and booking always come
@@ -879,6 +885,10 @@ const pdfgeneratorcontroller2 = async ({ pdfformat, layerone, showInvest, showIn
                 );
             }
 
+            if (typeof mergedValues.postProcessPdfBuffer === "function") {
+                finalpdfbufferwithmargin = await mergedValues.postProcessPdfBuffer(finalpdfbufferwithmargin);
+            }
+
             res.setHeader('Content-Type', 'application/pdf');
             res.setHeader('Content-Disposition', 'attachment; filename="final_report.pdf"');
             res.setHeader('Content-Length', finalpdfbufferwithmargin.length);
@@ -1226,13 +1236,15 @@ const saveOrUpdatePdfSetting = async ({
 
 // Backend API endpoint for merging PDFs
 const mergePdfsController = async (req, res) => {
-    const { reportIds, checkBox } = req.body;
+    const { reportIds, checkBox, includeExternal } = req.body;
 
     if (!reportIds || !Array.isArray(reportIds) || reportIds.length < 2) {
         return res.status(400).json({
             message: 'Please provide at least 2 report IDs to merge'
         });
     }
+
+    const wantExternal = includeExternal === true || includeExternal === "true" || includeExternal === "1";
     if (reportIds.length > 200) {
         return res.status(400).json({ message: 'At most 200 reports can be merged at once' });
     }
@@ -1292,8 +1304,22 @@ const mergePdfsController = async (req, res) => {
         // Loop through each reportId and generate PDF
         for (let reportId of reportIds) {
             try {
-                // Fetch customization for this report
-                const gettingcustomization = await customization.findOne({ reportId });
+                // Resolve customization safely whether caller passed Report _id or bookingId string
+                const signOffDoc = signOffReports.get(String(reportId));
+                const custCandidates = [reportId, signOffDoc?._id]
+                    .map((v) => String(v || "").trim())
+                    .filter((v) => mongoose.Types.ObjectId.isValid(v));
+                const bookingKey = String(signOffDoc?.bookingId || reportId || "").trim();
+                const custOr = [];
+                if (custCandidates.length > 0) {
+                    custOr.push({ reportId: { $in: custCandidates } });
+                }
+                if (bookingKey) {
+                    custOr.push({ bookingId: bookingKey });
+                }
+                const gettingcustomization = custOr.length > 0
+                    ? await customization.findOne({ $or: custOr })
+                    : null;
 
                 const tid = req.user.tenantId._id;
                 let userId;
@@ -1362,6 +1388,41 @@ const mergePdfsController = async (req, res) => {
                     mergedPdf.addPage(page);
                 });
 
+                // Optionally append this booking's default external attachments in booking order
+                if (wantExternal) {
+                    const resolvedBookingId = signOffReports.get(String(reportId))?.bookingId || String(reportId);
+                    const extDenial = await getReportAccessDenial(req.user, resolvedBookingId);
+                    if (!extDenial) {
+                        const activeExts = await listActiveAttachmentsForBooking(tid, resolvedBookingId);
+                        const defaultExts = activeExts.filter((att) => att.includeByDefault !== false);
+                        if (defaultExts.length > 0) {
+                            const [cachedLhUrl, cachedSafe] = await Promise.all([
+                                !checkBox ? resolveUsableBackgroundImageUrl(tid, "") : Promise.resolve(""),
+                                defaultExts.some((a) => a.letterhead?.fitMode === "fit-inside-safe-area")
+                                    ? loadTenantSafeAreaMm(tid)
+                                    : Promise.resolve(undefined),
+                            ]);
+                            for (const extDoc of defaultExts) {
+                                try {
+                                    const extPdfBuf = await renderExternalAttachmentPdf({
+                                        attachmentDoc: extDoc,
+                                        overrideSettings: checkBox ? { applyLetterhead: false } : {},
+                                        firstPageOnly: false,
+                                        resolveLetterheadUrlFn: resolveUsableBackgroundImageUrl,
+                                        cachedLetterheadUrl: checkBox ? "" : cachedLhUrl,
+                                        cachedSafeArea: cachedSafe,
+                                    });
+                                    const extPdf = await PDFDocument.load(extPdfBuf);
+                                    const extPages = await mergedPdf.copyPages(extPdf, extPdf.getPageIndices());
+                                    extPages.forEach((p) => mergedPdf.addPage(p));
+                                } catch (extErr) {
+                                    console.error(`Error rendering external attachment ${extDoc._id} for ${resolvedBookingId}:`, extErr?.message || extErr);
+                                }
+                            }
+                        }
+                    }
+                }
+
             } catch (error) {
                 console.error(`Error processing report ${reportId}:`, error);
                 // Continue with other reports even if one fails
@@ -1386,6 +1447,159 @@ const mergePdfsController = async (req, res) => {
     }
 };
 
+/**
+ * Generate a single internal LabFlow report PDF buffer for a booking/report key
+ * without writing directly to an Express HTTP response. Returns null when no
+ * saved PrintSetting HTML exists for that report yet.
+ */
+async function generateInternalReportPdfBuffer({
+    reportKey,
+    tenantId,
+    user,
+    tenantModelType = "",
+    origin = "",
+    withoutLetterhead = false,
+    signOffReport = null,
+}) {
+    const resolvedReport =
+        signOffReport || (reportKey ? await loadReportForSignOff(reportKey, tenantId) : null);
+
+    const effectiveModelType =
+        tenantModelType || (await resolveTenantModelType({ user, tenantId: tenantId || resolvedReport?.tenantId }));
+
+    const rawKeys = [
+        reportKey ? String(reportKey).trim() : "",
+        resolvedReport?._id ? String(resolvedReport._id).trim() : "",
+        resolvedReport?.bookingId ? String(resolvedReport.bookingId).trim() : "",
+    ].filter(Boolean);
+
+    const objectIdKeys = [...new Set(rawKeys.filter((k) => mongoose.Types.ObjectId.isValid(k)))];
+    const bookingIdKeys = [...new Set([
+        reportKey ? String(reportKey).trim() : "",
+        resolvedReport?.bookingId ? String(resolvedReport.bookingId).trim() : "",
+    ].filter(Boolean))];
+
+    const custOrClauses = [];
+    if (objectIdKeys.length > 0) {
+        custOrClauses.push({ reportId: { $in: objectIdKeys } });
+    }
+    if (bookingIdKeys.length > 0) {
+        custOrClauses.push({ bookingId: { $in: bookingIdKeys } });
+    }
+
+    let gettingcustomization = null;
+    if (custOrClauses.length > 0) {
+        gettingcustomization = await customization.findOne({
+            $or: custOrClauses,
+            ...(tenantId ? { tenantId } : {}),
+        });
+        if (!gettingcustomization) {
+            gettingcustomization = await customization.findOne({
+                $or: custOrClauses,
+            });
+        }
+    }
+
+    if (!gettingcustomization?.htmlContent) {
+        return null;
+    }
+
+    const ownerUserId =
+        user?.role === "staff"
+            ? user.parentUser || user._id
+            : user?._id || resolvedReport?.createdBy || null;
+
+    const [tenantDefaultSetting, doctorsignDoc] = await Promise.all([
+        tenantId
+            ? defaultpdfsetting.findOne({ tenantId }).lean()
+            : Promise.resolve(null),
+        tenantId
+            ? doctorsign.findOne({ tenantId }).select("signatureLayout").lean()
+            : Promise.resolve(null),
+    ]);
+
+    const mergedSignatureLayout = resolveEffectiveSignatureLayout({
+        doctorsignDoc,
+        defaultpdfsetting: tenantDefaultSetting,
+        customizationDoc: gettingcustomization,
+    });
+
+    const {
+        hasUserSavedPrintSettings: _savedFlag,
+        showInvestExplicit: _investFlag,
+        ...labWide
+    } = resolveLabWidePrintPreferences({
+        tenantDefaults: tenantDefaultSetting,
+        reportCustomization: gettingcustomization,
+    });
+
+    let resolvedBg = "";
+    if (!withoutLetterhead) {
+        resolvedBg = await resolveUsableBackgroundImageUrl(
+            tenantId,
+            gettingcustomization?.backgroundImageUrl || ""
+        );
+    }
+
+    const effectiveUser = user || {
+        role: "admin",
+        pdfFormat: gettingcustomization?.pdfformat || gettingcustomization?.pdfFormat || "reportFormat1",
+        tenantId: { _id: tenantId, modelType: tenantModelType },
+    };
+    const effectiveUserWithTenant = effectiveUser?.tenantId && typeof effectiveUser.tenantId === "object" && effectiveUser.tenantId.modelType
+        ? effectiveUser
+        : {
+            ...effectiveUser,
+            tenantId: {
+                _id: effectiveUser?.tenantId?._id || effectiveUser?.tenantId || tenantId,
+                modelType: effectiveUser?.tenantId?.modelType || effectiveModelType || "",
+            },
+        };
+
+    const resolvedRawInvestMargin =
+        tenantDefaultSetting?.investigationmargin ??
+        gettingcustomization?.investigationmargin ??
+        DEFAULT_PDF_PREFERENCES.investigationmargin;
+    const mergedInvestMargin = parseNumericValue(resolvedRawInvestMargin, 40) + 20;
+
+    const mergedValues = {
+        pdfformat: gettingcustomization?.pdfformat || gettingcustomization?.pdfFormat || "",
+        ...labWide,
+        reportId: String(gettingcustomization.reportId || objectIdKeys[0] || resolvedReport?._id || ""),
+        bookingId: resolvedReport?.bookingId || gettingcustomization?.bookingId || "",
+        htmlContent: gettingcustomization?.htmlContent || "",
+        cssContent: gettingcustomization?.cssContent || "",
+        header: gettingcustomization?.header || "",
+        footer: gettingcustomization?.footer || "",
+        backgroundImageUrl: resolvedBg,
+        investigationmargin: mergedInvestMargin,
+        signatureLayout: mergedSignatureLayout,
+        showlab: gettingcustomization?.showlab ?? false,
+        showdoctorfirst: gettingcustomization?.showdoctorfirst ?? true,
+        showdoctorsecond: gettingcustomization?.showdoctorsecond ?? true,
+        fileInputLab: gettingcustomization?.fileInputLab || "",
+        fileInputDoctorleft: gettingcustomization?.fileInputDoctorleft || "",
+        fileInputDoctorright: gettingcustomization?.fileInputDoctorright || "",
+        fileInputLabtext: gettingcustomization?.fileInputLabtext || "",
+        fileInputDoctorlefttext: gettingcustomization?.fileInputDoctorlefttext || "",
+        fileInputDoctorrighttext: gettingcustomization?.fileInputDoctorrighttext || "",
+        tenantId,
+    };
+
+    if (effectiveModelType === "1layer") {
+        mergedValues.layerone = true;
+    }
+
+    await applySignOffToPdfValues(mergedValues, {
+        reportDoc: resolvedReport,
+        modelType: effectiveModelType,
+        origin,
+    });
+
+    const buffer = await generateSinglePdfBuffer(mergedValues, effectiveUserWithTenant);
+    return Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
+}
+
 // Helper function to generate single PDF buffer
 async function generateSinglePdfBuffer(mergedValues, user) {
 
@@ -1398,7 +1612,7 @@ async function generateSinglePdfBuffer(mergedValues, user) {
 
     const resolvedSingleFormat = mergedValues.pdfformat || pdfformat;
     const format3 = resolvedSingleFormat === "reportFormat3" ? true : false;
-    const layerone = user.tenantId.modelType === "1layer";
+    const layerone = Boolean(mergedValues.layerone) || user?.tenantId?.modelType === "1layer";
 
     if (layerone && !["reportFormat", "reportFormat1", "reportFormat5"].includes(resolvedSingleFormat)) {
         mergedValues.showInvest = false;
@@ -1534,6 +1748,7 @@ async function generateSinglePdfBuffer(mergedValues, user) {
                 }) + footermarginPx + 24)
                 : Math.max(130, 88 + footermarginPx);
 
+            const safeInvestMargin = parseNumericValue(mergedValues.investigationmargin, 60);
             pdfBuffer = await page.pdf({
                 format: 'A4',
                 printBackground: true,
@@ -1542,7 +1757,7 @@ async function generateSinglePdfBuffer(mergedValues, user) {
                 headerTemplate: offlineHeaderTemplate,
                 footerTemplate: offlineFooterTemplate,
                 margin: {
-                    top: `${headermarginPx + (format3 ? ((mergedValues.investigationmargin * 1.10) + (layerone ? (mergedValues.investigationmargin < 110 ? 75 : 15) : (mergedValues.investigationmargin < 160 ? 55 : 0))) : ((mergedValues.investigationmargin * 0.90) + (layerone ? 10 : 0)))}px`,
+                    top: `${headermarginPx + (format3 ? ((safeInvestMargin * 1.10) + (layerone ? (safeInvestMargin < 110 ? 75 : 15) : (safeInvestMargin < 160 ? 55 : 0))) : ((safeInvestMargin * 0.90) + (layerone ? 10 : 0)))}px`,
                     bottom: `${mergedBottomPx}px`,
                     left: '10px',
                     right: '10px'
@@ -1754,6 +1969,47 @@ const getpdfcontrolleruser = async (req, res) => {
                 modelType: await resolveTenantModelType({ tenantId: signOffReport.tenantId }),
                 origin: requestOrigin(req),
             });
+        }
+
+        const wantExternalPublic =
+            req.body?.includeExternal === true ||
+            req.body?.includeExternal === "true" ||
+            req.body?.includeExternal === "1" ||
+            req.query?.includeExternal === "1";
+
+        if (wantExternalPublic) {
+            const targetBookingId = access?.booking?.bookingId || signOffReport?.bookingId || "";
+            const targetTenantId = access?.booking?.tenantId || signOffReport?.tenantId || printTenantId || null;
+            if (targetBookingId && targetTenantId) {
+                mergedValues.postProcessPdfBuffer = async (oursPdfBuf) => {
+                    const activeExts = await listActiveAttachmentsForBooking(targetTenantId, targetBookingId);
+                    const selectedExts = activeExts.filter((att) => att.includeByDefault !== false);
+                    if (selectedExts.length === 0) {
+                        return oursPdfBuf;
+                    }
+                    const [cachedLhUrl, cachedSafe] = await Promise.all([
+                        !shouldDisableResolvedBackground
+                            ? resolveUsableBackgroundImageUrl(targetTenantId, "")
+                            : Promise.resolve(""),
+                        selectedExts.some((a) => a.letterhead?.fitMode === "fit-inside-safe-area")
+                            ? loadTenantSafeAreaMm(targetTenantId)
+                            : Promise.resolve(undefined),
+                    ]);
+                    const renderedBuffers = [oursPdfBuf];
+                    for (const extDoc of selectedExts) {
+                        const extBuf = await renderExternalAttachmentPdf({
+                            attachmentDoc: extDoc,
+                            overrideSettings: shouldDisableResolvedBackground ? { applyLetterhead: false } : {},
+                            firstPageOnly: false,
+                            resolveLetterheadUrlFn: resolveUsableBackgroundImageUrl,
+                            cachedLetterheadUrl: shouldDisableResolvedBackground ? "" : cachedLhUrl,
+                            cachedSafeArea: cachedSafe,
+                        });
+                        renderedBuffers.push(extBuf);
+                    }
+                    return mergePdfBuffers(renderedBuffers);
+                };
+            }
         }
 
         // Generate the PDF with merged values
@@ -2068,5 +2324,6 @@ export {
     // shared with the radiology PDF renderer (src/utils/radiology/pdf.js)
     launchPdfBrowser,
     resolveUsableBackgroundImageUrl,
+    generateInternalReportPdfBuffer,
 
 };

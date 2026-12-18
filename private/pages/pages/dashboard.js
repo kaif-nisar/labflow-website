@@ -1,4 +1,9 @@
     (function () {
+      // Progressive page: the admin shell shows this layout at once instead
+      // of waiting for every request; each block shows a skeleton until its
+      // own answer arrives. Set synchronously, during the shell's script run.
+      window.__lfProgressivePage = true;
+
       let charts = {};
 
       function byId(id) { return document.getElementById(id); }
@@ -363,9 +368,52 @@
         return `${year}-${month}-${day}`;
       }
 
+      // ---- Progressive loading helpers ----
+      const OPS_VALUE_IDS = ["totalBookings", "totalRevenue", "pendingTests", "franchiseCommission"];
+      const SUBSCRIPTION_VALUE_IDS = [
+        "remainingDaysTop", "subscriptionEndTop", "planTypeTop", "subPlanType", "subPlanLayer",
+        "subDuration", "subPrice", "subStart", "subEnd", "subEffectiveEnd", "subDays", "subGrace",
+        "tenantStatus", "tenantName", "tenantCode"
+      ];
+      // a value still showing the template's "--" is waiting for its request
+      function markPending(ids, pending) {
+        ids.forEach((id) => {
+          const el = byId(id);
+          if (!el) return;
+          const waiting = pending && String(el.textContent || "").trim() === "--";
+          el.classList.toggle("lf-dash-pending", waiting);
+          if (waiting) el.setAttribute("aria-busy", "true");
+          else el.removeAttribute("aria-busy");
+        });
+      }
+
+      function showOpsError(show, retry) {
+        const host = byId("metricsGrid");
+        let box = byId("dashOpsError");
+        if (!show) {
+          if (box) box.remove();
+          return;
+        }
+        if (!host || !host.parentNode) return;
+        if (!box) {
+          box = document.createElement("div");
+          box.id = "dashOpsError";
+          box.className = "lf-dash-error";
+          box.setAttribute("role", "alert");
+          box.innerHTML = '<span>Dashboard figures could not load.</span><button type="button">Retry</button>';
+          box.querySelector("button").addEventListener("click", retry);
+          host.parentNode.insertBefore(box, host);
+        }
+      }
+
+      // A newer request (filter changed) wins; an older answer is dropped.
+      let opsRequestSeq = 0;
+
       async function loadOperationalData(customOptions = {}) {
+        const seq = ++opsRequestSeq;
         const loader = byId("filterLoadingIndicator");
         if (loader) loader.style.display = "inline-flex";
+        markPending(OPS_VALUE_IDS, true);
 
         const presetSelect = byId("dashPresetSelect");
         const startInput   = byId("dashStartDate");
@@ -473,17 +521,29 @@
           }
         }
 
+        let failed = false;
         try {
           const opsResult = await requestJson(`${API_BASE}/api/v1/user/get-booking-for-dashboard?${queryParams.toString()}`);
+          if (seq !== opsRequestSeq) return;
           if (opsResult.ok && opsResult.data) {
             renderOperationalData(opsResult.data, window.user || {});
+          } else {
+            // Retry only helps when the server or network failed; a refusal
+            // (e.g. staff without booking access) keeps the quiet "--" as before.
+            failed = !opsResult.ok && (opsResult.status >= 500 || opsResult.status === 408 || opsResult.status === 429);
           }
         } catch (err) {
+          if (seq !== opsRequestSeq) return;
+          failed = true;
           console.error("Failed to load dashboard operational data:", err);
         } finally {
-          if (loader) loader.style.display = "none";
-          const stamp = byId("dashLastUpdated");
-          if (stamp) stamp.textContent = `Last sync: ${now.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`;
+          if (seq === opsRequestSeq) {
+            if (loader) loader.style.display = "none";
+            markPending(OPS_VALUE_IDS, false);
+            showOpsError(failed, () => loadOperationalData(customOptions));
+            const stamp = byId("dashLastUpdated");
+            if (stamp) stamp.textContent = `Last sync: ${now.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`;
+          }
         }
       }
 
@@ -552,7 +612,10 @@
 
         setupFilterListeners();
 
-        // 1. Initial fetch for subscription & recharge plans
+        // All three reads start together, each fills its own block. (The
+        // operational data used to wait for the subscription and plans.)
+        markPending(SUBSCRIPTION_VALUE_IDS, true);
+        const opsTask = loadOperationalData({ preset: "one_month", days: 30 });
         const [subResult, rechargeResult] = await Promise.allSettled([
           requestJson(`${API_BASE}/api/v1/user/check-subscription`, { method: "POST" }),
           requestJson(`${API_BASE}/api/v1/user/recharge-options`,   { method: "GET"  })
@@ -564,10 +627,11 @@
         requestAnimationFrame(() => {
           if (sub.ok     && sub.data)     renderSubscription(sub.data);
           if (recharge.ok&& recharge.data)renderPlansTable(recharge.data);
+          // whatever the answer, no value keeps a loading look
+          markPending(SUBSCRIPTION_VALUE_IDS, false);
         });
 
-        // 2. Fetch tenant operational data with default 1 month
-        await loadOperationalData({ preset: "one_month", days: 30 });
+        await opsTask;
       }
 
       if (document.readyState === "loading") {

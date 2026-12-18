@@ -838,6 +838,34 @@
         justify-content: space-between;
       }
     }
+    /* ─── PROGRESSIVE LOADING ──────────────────────────────── */
+    /* The shell shows this page at once; a value waiting for its request
+       shows as a skeleton bar instead of "--". */
+    #ops-dashboard .lf-dash-pending {
+      display: inline-block;
+      min-width: 3.5em;
+      color: transparent !important;
+      border-radius: 6px;
+      background: linear-gradient(90deg, #e2e8f0 0%, #f1f5f9 50%, #e2e8f0 100%);
+      background-size: 200% 100%;
+      animation: lfDashWave 1.4s ease-in-out infinite;
+    }
+    html[data-theme="dark"] #ops-dashboard .lf-dash-pending {
+      background: linear-gradient(90deg, #1f2d47 0%, #2a3c5c 50%, #1f2d47 100%);
+      background-size: 200% 100%;
+    }
+    @keyframes lfDashWave { 0% { background-position: 100% 50%; } 100% { background-position: -100% 50%; } }
+    @media (prefers-reduced-motion: reduce) { #ops-dashboard .lf-dash-pending { animation: none; } }
+    #ops-dashboard .lf-dash-error {
+      display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px;
+      margin: 0 0 12px; padding: 9px 12px; border-radius: 10px;
+      border: 1px solid #fecaca; background: #fef2f2; color: #991b1b; font-size: 12.5px;
+    }
+    html[data-theme="dark"] #ops-dashboard .lf-dash-error { background: rgba(127, 29, 29, .28); border-color: rgba(248, 113, 113, .35); color: #fecaca; }
+    #ops-dashboard .lf-dash-error button {
+      border: 1px solid currentColor; background: transparent; color: inherit;
+      border-radius: 8px; padding: 3px 12px; font: inherit; font-weight: 600; cursor: pointer;
+    }
   </style>
 </head>
 <body>

@@ -569,6 +569,19 @@
             // field values as loaded, to tell what the user changed
             editInitial: null,
             editReviewPending: null,
+            // ---- Progressive loading ----
+            // a catalog request is in flight
+            catalogLoading: false,
+            // a catalog (cached or fresh) is on screen
+            catalogLoaded: false,
+            // ...and the server sent it for the current doctor / franchisee
+            catalogFresh: false,
+            catalogFailed: false,
+            // the doctor the server priced the catalog on screen for
+            catalogPricedDoctorId: '',
+            reconciledDoctorId: '',
+            // New Booking: the doctors list has answered (loaded or failed)
+            doctorsSettled: true,
         };
 
         function syncIdentityState() {
@@ -587,6 +600,193 @@
         }
 
         syncIdentityState();
+
+        // ---- Progressive loading ------------------------------------------
+        // The layout is usable at once. Each data block (catalog, doctors,
+        // labs, franchisees, last booking) loads on its own with a local
+        // loader. Save stays disabled only while data the booking itself
+        // depends on is missing; the reason is shown above the button.
+        const perfPage = options.perfPage || (isEditMode ? 'editbooking' : 'new_booking');
+        const regions = options.regionScope || (window.LFRegion ? window.LFRegion.scope() : null);
+        const pageAnchor = refs.submitBtn || refs.availableList || null;
+        let firstRegionMarked = false;
+        const submitBlocks = new Map();
+        let submitBusy = false;
+        let submitHintEl = null;
+
+        try {
+            window.LFRegion?.ensureStyles?.();
+        } catch (error) {
+            // styles are cosmetic
+        }
+
+        function perfMark(stage) {
+            try {
+                window.LFPerf?.mark(perfPage, stage);
+            } catch (error) {
+                // debug timings only
+            }
+        }
+
+        function markRegionFilled() {
+            if (firstRegionMarked) return;
+            firstRegionMarked = true;
+            perfMark('first');
+        }
+
+        // The shell tore the page down (or the user moved on): late answers
+        // must not touch it any more.
+        function pageIsGone() {
+            if (regions && regions.disposed) return true;
+            return Boolean(pageAnchor && !pageAnchor.isConnected);
+        }
+
+        function isAbortError(error) {
+            return Boolean(error) && (error.name === 'AbortError' || error.code === 20);
+        }
+
+        // Worth a Retry button: the network or the server failed. A refusal
+        // (401/403/404 ...) is a lasting answer: the block keeps its quiet empty
+        // state, as it always did.
+        function isRetryableFailure(error) {
+            const status = Number(error?.status) || 0;
+            if (!status) return true;
+            return status >= 500 || status === 408 || status === 429;
+        }
+
+        function responseError(response, data, fallback) {
+            const error = new Error(getResponseMessage(data, fallback));
+            error.status = response.status;
+            return error;
+        }
+
+        function requestJson(url, ctx = null) {
+            return fetch(url, ctx?.signal ? { signal: ctx.signal } : undefined)
+                .then(async (response) => ({ response, data: await getResponseJson(response) }));
+        }
+
+        function renderSubmitHint(block) {
+            if (!refs.submitBtn) return;
+            if (!block) {
+                if (submitHintEl) submitHintEl.remove();
+                submitHintEl = null;
+                return;
+            }
+            if (!submitHintEl || !submitHintEl.isConnected) {
+                submitHintEl = document.createElement('p');
+                submitHintEl.className = 'lf-region-hint';
+                submitHintEl.setAttribute('role', 'status');
+                submitHintEl.setAttribute('aria-live', 'polite');
+                refs.submitBtn.insertAdjacentElement('beforebegin', submitHintEl);
+            }
+            const isError = block.tone === 'error';
+            submitHintEl.classList.toggle('lf-region-hint--error', isError);
+            submitHintEl.innerHTML = `${isError ? '' : '<span class="lf-region-skel__dot" aria-hidden="true"></span>'}<span>${escapeHtml(block.text)}</span>`
+                + (typeof block.retry === 'function' ? '<button type="button" class="lf-region-error__retry">Retry</button>' : '');
+            const retryButton = submitHintEl.querySelector('.lf-region-error__retry');
+            if (retryButton) {
+                retryButton.addEventListener('click', () => block.retry());
+            }
+        }
+
+        function getSubmitPrintButton() {
+            return refs.submitBtn?.parentElement?.querySelector('#submit-and-print-btn') || null;
+        }
+
+        function applySubmitState() {
+            const blocked = submitBlocks.size > 0;
+            if (refs.submitBtn) refs.submitBtn.disabled = submitBusy || blocked;
+            if (refs.mobileSubmit) refs.mobileSubmit.disabled = submitBusy || blocked;
+            // "Submit & Print" is not touched by the busy state (as before),
+            // only by missing data.
+            const printButton = getSubmitPrintButton();
+            if (printButton) printButton.disabled = blocked;
+            renderSubmitHint(submitBusy ? null : (submitBlocks.values().next().value || null));
+        }
+
+        function setSubmitBlock(key, block) {
+            if (block) {
+                submitBlocks.set(key, typeof block === 'string' ? { text: block } : block);
+            } else {
+                submitBlocks.delete(key);
+            }
+            applySubmitState();
+        }
+
+        // Save clicked while required data is still missing (keyboard
+        // shortcut, print button): say why instead of saving.
+        function reportSubmitBlocked() {
+            const block = submitBlocks.values().next().value;
+            if (!block) return false;
+            showMessage(block.text, 'error');
+            return true;
+        }
+
+        const queuedSearch = { value: null };
+
+        function refreshSubmitGate() {
+            let block = null;
+            if (state.catalogLoading) {
+                block = { text: state.catalogLoaded ? 'Checking latest prices…' : 'Loading tests & prices…' };
+            } else if (state.catalogFailed) {
+                block = {
+                    text: state.catalogItems.length ? 'Latest prices could not load.' : 'Tests list could not load.',
+                    tone: 'error',
+                    retry: retryCatalog,
+                };
+            } else if (!state.doctorsSettled) {
+                block = { text: 'Loading doctors…' };
+            } else if (state.catalogLoaded && !state.catalogFresh) {
+                block = { text: 'Checking latest prices…' };
+            }
+            setSubmitBlock('data', block);
+        }
+
+        // Runs a data block through LFRegion: local skeleton, inline error
+        // with Retry, late or superseded answers ignored.
+        function loadRegion(el, fn, opts = {}) {
+            if (!regions || !el) {
+                return Promise.resolve()
+                    .then(() => fn(null))
+                    .catch((error) => logNonBlockingApiWarning(`${opts.label || 'Section'} failed, page will continue`, error));
+            }
+            const wasDisabled = el.tagName === 'SELECT' ? el.disabled : null;
+            return regions.load(el, async (ctx) => {
+                try {
+                    const value = await fn({ signal: ctx.signal, isCurrent: ctx.isCurrent, throwOnError: true });
+                    if (ctx.isCurrent()) markRegionFilled();
+                    return value;
+                } finally {
+                    if (opts.restoreDisabled && wasDisabled !== null && ctx.isCurrent()) {
+                        el.disabled = wasDisabled;
+                    }
+                }
+            }, {
+                skeleton: el.tagName === 'SELECT' ? 'select' : (opts.skeleton || 'list'),
+                label: opts.label,
+                errorText: opts.errorText,
+                errorHost: opts.errorHost,
+            });
+        }
+
+        // An input whose value a loading block will set (doctor / lab name on
+        // report): read-only with a "Loading…" placeholder until then, so
+        // nothing the user types gets overwritten. The block's own render
+        // (updateDoctorField / updateLabField) decides read-only afterwards.
+        function holdInputForData(input, placeholder) {
+            if (!input || input.readOnly) return () => {};
+            const restorePlaceholder = window.LFRegion?.markInputPending
+                ? window.LFRegion.markInputPending(input, placeholder)
+                : () => {};
+            input.readOnly = true;
+            let released = false;
+            return (afterRender) => {
+                if (released) return;
+                released = true;
+                restorePlaceholder();
+                if (typeof afterRender === 'function') afterRender();
+            };
+        }
 
         const bookingHelpers = getBookingHelpers();
         const patientTitleController = bookingHelpers.bindPatientTitleGenderSync({
@@ -624,12 +824,9 @@
                 refs.editLoaderText.textContent = text || 'Please wait…';
             }
 
-            if (refs.submitBtn) {
-                refs.submitBtn.disabled = Boolean(isLoading);
-            }
-            if (refs.mobileSubmit) {
-                refs.mobileSubmit.disabled = Boolean(isLoading);
-            }
+            // Save stays disabled while busy and while required data is missing.
+            submitBusy = Boolean(isLoading);
+            applySubmitState();
         }
 
         function getDoctorOptionLabel(doctor) {
@@ -692,7 +889,16 @@
                 rateSource: item.rateSource || '',
                 selectedViaGroupId: toId(item.selectedViaGroupId),
                 selectedViaGroupName: item.selectedViaGroupName || '',
+                // only for the search box: other names, category, modality...
+                aliases: normalizeSearchWords(item.aliases),
+                searchTags: normalizeSearchWords(item.searchTags),
+                searchRank: item.searchRank != null && Number.isFinite(Number(item.searchRank)) ? Number(item.searchRank) : null,
             };
+        }
+
+        function normalizeSearchWords(value) {
+            const list = Array.isArray(value) ? value : String(value || '').split(/[,;\n]+/);
+            return list.map((word) => String(word ?? '').trim()).filter(Boolean);
         }
 
         function flattenCatalog(catalog) {
@@ -1025,10 +1231,13 @@
             refs.franchiseeSelect.innerHTML = options.join('');
         }
 
-        async function fetchDoctors(preferredDoctorId = '') {
+        // ctx (optional, from loadRegion): { signal, isCurrent, throwOnError }.
+        // A stale answer changes nothing; with throwOnError a failure still
+        // applies the empty state and then throws, so the region offers Retry.
+        async function fetchDoctors(preferredDoctorId = '', ctx = null) {
             try {
-                const response = await fetch(`${BASE}/api/v1/user/all-doctor`);
-                const data = await getResponseJson(response);
+                const { response, data } = await requestJson(`${BASE}/api/v1/user/all-doctor`, ctx);
+                if (ctx && !ctx.isCurrent()) return [];
 
                 if (!response.ok) {
                     if (isExpectedEmptyStateResponse(response, data, ['no doctor found', 'no doctors found'])) {
@@ -1038,7 +1247,7 @@
                         return [];
                     }
 
-                    throw new Error(getResponseMessage(data, 'Doctors load nahi ho paye'));
+                    throw responseError(response, data, 'Doctors load nahi ho paye');
                 }
 
                 state.doctors = getArrayResponse(data);
@@ -1047,18 +1256,21 @@
                 renderDoctors(preferredDoctorId || state.selectedDoctorId || state.selfDoctorId);
                 return state.doctors;
             } catch (error) {
+                if (ctx && (!ctx.isCurrent() || isAbortError(error))) return [];
                 state.doctors = [];
                 state.selfDoctorId = '';
                 renderDoctors(preferredDoctorId || state.selectedDoctorId || state.selfDoctorId);
                 logNonBlockingApiWarning('Doctors list load failed, page will continue', error);
+                if (ctx?.throwOnError && isRetryableFailure(error)) throw error;
                 return [];
             }
         }
 
-        async function fetchLabs(preferredLabId = '') {
+        // ctx as for fetchDoctors; ctx.prefetched: a requestJson() already in flight.
+        async function fetchLabs(preferredLabId = '', ctx = null) {
             try {
-                const response = await fetch(`${BASE}/api/v1/user/all-Lab`);
-                const data = await getResponseJson(response);
+                const { response, data } = await (ctx?.prefetched || requestJson(`${BASE}/api/v1/user/all-Lab`, ctx));
+                if (ctx?.isCurrent && !ctx.isCurrent()) return [];
 
                 if (!response.ok) {
                     if (isExpectedEmptyStateResponse(response, data, ['no lab found', 'no labs found'])) {
@@ -1067,21 +1279,23 @@
                         return [];
                     }
 
-                    throw new Error(getResponseMessage(data, 'Labs load nahi ho paye'));
+                    throw responseError(response, data, 'Labs load nahi ho paye');
                 }
 
                 state.labs = getArrayResponse(data);
                 renderLabs(preferredLabId || getSelectedLabId());
                 return state.labs;
             } catch (error) {
+                if (ctx?.isCurrent && (!ctx.isCurrent() || isAbortError(error))) return [];
                 state.labs = [];
                 renderLabs(preferredLabId || getSelectedLabId());
                 logNonBlockingApiWarning('Labs list load failed, page will continue', error);
+                if (ctx?.throwOnError && isRetryableFailure(error)) throw error;
                 return [];
             }
         }
 
-        async function fetchSubFranchisees(preferredId = '', preferredName = '') {
+        async function fetchSubFranchisees(preferredId = '', preferredName = '', ctx = null) {
             syncIdentityState();
             if (!refs.franchiseeSelect) return [];
 
@@ -1092,8 +1306,8 @@
             }
 
             try {
-                const response = await fetch(`${BASE}/api/v1/user/get-super-franchisee?userId=${state.rootUserId}`);
-                const data = await getResponseJson(response);
+                const { response, data } = await requestJson(`${BASE}/api/v1/user/get-super-franchisee?userId=${state.rootUserId}`, ctx);
+                if (ctx && !ctx.isCurrent()) return [];
 
                 if (!response.ok) {
                     if (isExpectedEmptyStateResponse(response, data, ['no franchisee found', 'no franchisees found'])) {
@@ -1102,16 +1316,18 @@
                         return [];
                     }
 
-                    throw new Error(getResponseMessage(data, 'Franchisee list load nahi ho paayi'));
+                    throw responseError(response, data, 'Franchisee list load nahi ho paayi');
                 }
 
                 state.subFranchisees = getArrayResponse(data);
                 renderSubFranchisees(preferredId, preferredName);
                 return state.subFranchisees;
             } catch (error) {
+                if (ctx && (!ctx.isCurrent() || isAbortError(error))) return [];
                 state.subFranchisees = [];
                 renderSubFranchisees(preferredId, preferredName);
                 logNonBlockingApiWarning('Franchisee list load failed, page will continue', error);
+                if (ctx?.throwOnError && isRetryableFailure(error)) throw error;
                 return [];
             }
         }
@@ -2017,6 +2233,74 @@
             autoFillImagingRows();
         }
 
+        // ---- Test search ---------------------------------------------------
+        // One box finds an item by its name, short name, booking code, other
+        // names (aliases), sample type or category. It understands
+        // "xray" / "x ray" / "x-ray", "usg" = ultrasound, "cbc", "lft", words
+        // in any order, Hindi words and small typos
+        // (public/js/lfTestSearch.js). If that script did not load, the old
+        // substring search below is used.
+        const SEARCH_RESULT_LIMIT = 300;
+        const searchIndexCache = { items: null, index: null };
+
+        function getTestSearch() {
+            const engine = window.LFTestSearch;
+            return engine && typeof engine.createIndex === 'function' ? engine : null;
+        }
+
+        function getSearchFields(item) {
+            return {
+                name: item.itemName,
+                shortName: item.shortName,
+                code: item.bookingCode,
+                aliases: item.aliases,
+                tags: [
+                    ...ensureArray(item.sampleTypes),
+                    ...ensureArray(item.searchTags),
+                    item.selectedViaGroupName,
+                    item.itemType,
+                ].filter(Boolean),
+                rank: item.searchRank,
+            };
+        }
+
+        // Built once per catalog (the catalog array is replaced on refresh).
+        function getCatalogSearchIndex() {
+            const engine = getTestSearch();
+            if (!engine) return null;
+            if (searchIndexCache.items !== state.catalogItems) {
+                searchIndexCache.items = state.catalogItems;
+                searchIndexCache.index = engine.createIndex(state.catalogItems, getSearchFields);
+            }
+            return searchIndexCache.index;
+        }
+
+        // Keeps the list's own order; only drops what does not match.
+        function filterBySearch(list, query, getFields) {
+            const engine = getTestSearch();
+            if (!query || !engine) return null;
+            const hits = new Set(engine.filterList(list, query, getFields));
+            return list.filter((entry) => hits.has(entry));
+        }
+
+        function highlightSearchText(text, query) {
+            const engine = getTestSearch();
+            if (!query || !engine || typeof engine.highlight !== 'function') return escapeHtml(text);
+            return engine.highlight(text, query, { open: '<mark class="lf-ts-mark">', close: '</mark>' });
+        }
+
+        function ensureSearchStyles() {
+            if (document.getElementById('lf-test-search-style')) return;
+            const style = document.createElement('style');
+            style.id = 'lf-test-search-style';
+            style.textContent = [
+                'mark.lf-ts-mark{background:rgba(250,204,21,.38);color:inherit;padding:0 1px;border-radius:3px;}',
+                '.lf-ts-via{font-style:italic;opacity:.85;}',
+                '.lf-ts-hint{cursor:default!important;font-size:12px;opacity:.8;font-style:italic;}',
+            ].join('');
+            document.head.appendChild(style);
+        }
+
         function scoreSearchMatch(item, query) {
             if (!query) return 0;
             const q = query.trim().toLowerCase();
@@ -2050,20 +2334,31 @@
             return 100 + boost;
         }
 
-        function getFilteredAvailableItems(query = String(refs.availableSearch?.value || '').trim().toLowerCase()) {
+        // [{ item, via, fuzzy }] best first. via: the other name that matched
+        // when the item's own name did not; fuzzy: matched only with a typo.
+        function searchAvailableItems(query = String(refs.availableSearch?.value || '').trim().toLowerCase()) {
             const blockedKeys = new Set([
                 ...Array.from(state.lockedItems.keys()),
                 ...Array.from(state.newSelectedItems.keys()),
             ]);
+            const isOpen = (item) => !blockedKeys.has(buildItemKey(item.itemType, item.itemId));
+
+            if (!query) {
+                return state.catalogItems.filter(isOpen).map((item) => ({ item, via: null, fuzzy: false }));
+            }
+
+            const index = getCatalogSearchIndex();
+            if (index) {
+                try {
+                    return index.search(query, { filter: isOpen, limit: SEARCH_RESULT_LIMIT });
+                } catch (error) {
+                    console.error('Test search failed, using the simple search:', error);
+                }
+            }
 
             const matched = state.catalogItems.filter((item) => {
-                const key = buildItemKey(item.itemType, item.itemId);
-                if (blockedKeys.has(key)) {
+                if (!isOpen(item)) {
                     return false;
-                }
-
-                if (!query) {
-                    return true;
                 }
 
                 const searchPool = [
@@ -2072,14 +2367,12 @@
                     item.itemType,
                     item.bookingCode,
                     ensureArray(item.sampleTypes).join(', '),
+                    ensureArray(item.aliases).join(', '),
+                    ensureArray(item.searchTags).join(', '),
                 ].join(' ').toLowerCase();
 
                 return searchPool.includes(query);
             });
-
-            if (!query) {
-                return matched;
-            }
 
             // Sort matched items by Short Name & relevance priority
             return matched.sort((a, b) => {
@@ -2089,7 +2382,11 @@
                     return scoreB - scoreA;
                 }
                 return String(a.itemName || '').localeCompare(String(b.itemName || ''));
-            });
+            }).map((item) => ({ item, via: null, fuzzy: false }));
+        }
+
+        function getFilteredAvailableItems(query = String(refs.availableSearch?.value || '').trim().toLowerCase()) {
+            return searchAvailableItems(query).map((result) => result.item);
         }
 
         function getFilteredSelectedItems(query = String(refs.selectedSearch?.value || '').trim().toLowerCase()) {
@@ -2117,7 +2414,11 @@
                 }))
                 : [];
 
-            return [...lockedItems, ...newItems, ...removedItems].filter((item) => {
+            const allItems = [...lockedItems, ...newItems, ...removedItems];
+            const found = filterBySearch(allItems, query, getSearchFields);
+            if (found) return found;
+
+            return allItems.filter((item) => {
                 if (!query) return true;
 
                 const searchPool = [
@@ -2134,6 +2435,17 @@
         }
 
         function getFilteredGroups(query = String(refs.groupSearch?.value || '').trim().toLowerCase()) {
+            const found = filterBySearch(getEditableGroups(), query, (group) => ({
+                name: group.name,
+                tags: [
+                    group.description,
+                    ...ensureArray(group.items).map((item) => item.itemName),
+                    ...ensureArray(group.items).map((item) => item.shortName),
+                    ...ensureArray(group.items).map((item) => (item.bookingCode ? String(item.bookingCode) : '')),
+                ].filter(Boolean),
+            }));
+            if (found) return found;
+
             return getEditableGroups().filter((group) => {
                 if (!query) return true;
 
@@ -2193,16 +2505,30 @@
         function renderAvailableItems() {
             if (!refs.availableList) return;
 
-            const query = String(refs.availableSearch?.value || '').trim().toLowerCase();
-            const filteredItems = getFilteredAvailableItems(query);
+            // Typing before the catalog has arrived: keep the loader, not
+            // "No matching items" (the search runs once the list is here).
+            if (state.catalogLoading && state.catalogItems.length === 0) {
+                return;
+            }
 
-            if (filteredItems.length === 0) {
+            const query = String(refs.availableSearch?.value || '').trim().toLowerCase();
+            const results = searchAvailableItems(query);
+
+            if (results.length === 0) {
                 refs.availableList.innerHTML = '<span class="tests-name-option" style="cursor:default;">No matching items found</span>';
                 return;
             }
 
-            refs.availableList.innerHTML = filteredItems.map((item) => {
+            ensureSearchStyles();
+            const onlyTypos = Boolean(query) && results.every((result) => result.fuzzy);
+            const hint = onlyTypos
+                ? '<span class="tests-name-option lf-ts-hint">Exact naam nahi mila — milte-julte items:</span>'
+                : '';
+
+            refs.availableList.innerHTML = hint + results.map(({ item, via }) => {
                 const key = buildItemKey(item.itemType, item.itemId);
+                const nameHtml = `${highlightSearchText(item.itemName, query)}${item.shortName ? ` (${highlightSearchText(item.shortName, query)})` : ''}`;
+                const viaHtml = via ? `<small class="lf-ts-via">Also: ${highlightSearchText(via, query)}</small>` : '';
                 const sampleText = ensureArray(item.sampleTypes).join(', ') || '-';
                 const sourceLabel = item.rateSource === 'doctor-rate-card' ? 'Doctor Price' : 'Default Price';
                 const codeLabel = item.bookingCode ? ` | Code ${item.bookingCode}` : '';
@@ -2212,7 +2538,8 @@
                     return `
                     <span class="tests-name-option" data-action="select-item" data-item-key="${escapeHtml(key)}" style="justify-content:space-between;gap:10px;">
                         <span style="display:flex;flex-direction:column;">
-                            <strong>${escapeHtml(item.itemName)}${item.shortName ? ` (${escapeHtml(item.shortName)})` : ''}</strong>
+                            <strong>${nameHtml}</strong>
+                            ${viaHtml}
                             <small><span class="eb-tag is-restore">Was booked</span>Click to restore at booked price</small>
                         </span>
                         <span>Rs. ${formatCurrency(getItemEffectivePrice(removedBooked))}</span>
@@ -2222,7 +2549,8 @@
                 return `
                     <span class="tests-name-option" data-action="select-item" data-item-key="${escapeHtml(key)}" style="justify-content:space-between;gap:10px;">
                         <span style="display:flex;flex-direction:column;">
-                            <strong>${escapeHtml(item.itemName)}${item.shortName ? ` (${escapeHtml(item.shortName)})` : ''}</strong>
+                            <strong>${nameHtml}</strong>
+                            ${viaHtml}
                             <small>${escapeHtml(item.itemType)} | ${escapeHtml(sampleText)} | ${escapeHtml(sourceLabel)}${escapeHtml(codeLabel)}</small>
                         </span>
                         <span>Rs. ${formatCurrency(item.price)}</span>
@@ -2393,25 +2721,68 @@
             }
         }
 
-        async function loadCatalog({ preserveSelection = true } = {}) {
-            syncIdentityState();
-            state.selectedDoctorId = getSelectedDoctorId() || state.selfDoctorId;
-            // Edit: the "doctor on report" text is the booking's own until the
-            // user picks another doctor.
-            if (isEditMode) {
-                syncEditDoctorText();
-            } else {
-                updateDoctorField();
-            }
-            setCatalogLoadingState(true);
+        // ---- Catalog loading ----------------------------------------------
+        // Every load gets a sequence number and an AbortController: a newer
+        // load (doctor or franchisee changed) aborts the older one, and an
+        // answer that is no longer the latest is dropped, so an old doctor's
+        // prices can never land after the new doctor's.
+        let catalogSeq = 0;
+        let catalogController = null;
+        let restoreSearchPlaceholder = null;
 
-            if (getBookingCatalogApiMode() === 'legacy') {
-                const legacyData = await loadLegacyBookingCatalog();
-                state.supportsAdvancedBookingApi = false;
-                applyCatalogState(legacyData, preserveSelection);
-                return;
+        function beginCatalogLoad({ keepContent = false } = {}) {
+            state.catalogLoading = true;
+            state.catalogFresh = false;
+            state.catalogFailed = false;
+            refs.availableList?.setAttribute('aria-busy', 'true');
+            if (!keepContent) {
+                setCatalogLoadingState(true);
             }
+            if (!state.catalogItems.length && refs.availableSearch && !restoreSearchPlaceholder && window.LFRegion?.markInputPending) {
+                // the search box stays usable: typed text and Enter wait for the list
+                restoreSearchPlaceholder = window.LFRegion.markInputPending(refs.availableSearch, 'Loading tests… you can start typing');
+            }
+            refreshSubmitGate();
+        }
 
+        function endCatalogLoad() {
+            state.catalogLoading = false;
+            refs.availableList?.removeAttribute('aria-busy');
+            if (restoreSearchPlaceholder) {
+                restoreSearchPlaceholder();
+                restoreSearchPlaceholder = null;
+            }
+            refreshSubmitGate();
+        }
+
+        // The catalog on screen is the server's answer for the current doctor
+        // and franchisee from here on.
+        function finishCatalogLoad(apply, pricedDoctorId) {
+            state.catalogLoading = false;
+            apply();
+            state.catalogPricedDoctorId = toId(pricedDoctorId);
+            state.catalogLoaded = true;
+            state.catalogFresh = true;
+            state.catalogFailed = false;
+            perfMark('catalog');
+            perfMark('catalogFresh');
+            markRegionFilled();
+            flushQueuedSearch();
+            reconcileCatalogDoctor();
+        }
+
+        function applyCatalogPayload(data, preserveSelection) {
+            setBookingCatalogApiMode('advanced');
+            state.supportsAdvancedBookingApi = true;
+            applyCatalogState({
+                selfDoctorId: data.selfDoctorId,
+                catalog: data.catalog,
+                groups: data.groups,
+            }, preserveSelection);
+            state.catalogPricedDoctorId = toId(data.selectedDoctor?._id);
+        }
+
+        function buildCatalogSearchParams() {
             const searchParams = new URLSearchParams();
             if (isEditMode && state.booking?._id) {
                 // Priced in the booking's own context (a franchise wallet booking
@@ -2428,40 +2799,235 @@
                     searchParams.set('bookingUserId', state.bookingUserId);
                 }
             }
+            return searchParams;
+        }
 
-            const response = await fetch(`${BASE}/api/v1/user/booking-doctor-catalog?${searchParams.toString()}`);
-            const data = await getResponseJson(response);
+        // The answer is read as text: the cache stores it as is and compares
+        // a fingerprint of it.
+        async function requestCatalog(searchParams, signal) {
+            const response = await fetch(
+                `${BASE}/api/v1/user/booking-doctor-catalog?${searchParams.toString()}`,
+                signal ? { signal } : undefined
+            );
+            const text = await response.text().catch(() => '');
+            let data = {};
+            try {
+                data = text ? JSON.parse(text) : {};
+            } catch (error) {
+                data = {};
+            }
+            return { ok: response.ok, status: response.status, data: data || {}, text };
+        }
 
-            if (!response.ok) {
-                const isMissingAdvancedRoute = response.status === 404
-                    && (data.code === 'ROUTE_NOT_FOUND' || String(data.message || '').toLowerCase().includes('could not be found'));
+        // ---- Catalog cache (New Booking, default doctor only) ---------------
+        // Shown at once on the next visit in this tab, then replaced by the
+        // server's answer, which always loads too. Save stays disabled until
+        // that answer is here, so a cached price is never what gets saved
+        // (and the server prices every booking from the database anyway).
+        function catalogCacheOwner(bookingUserId = state.bookingUserId) {
+            const store = window.LFBookingCatalogCache;
+            const actor = resolveGlobalUser();
+            if (!store || !actor || isEditMode) return '';
+            const tenantId = toId(actor.tenantId);
+            const actorId = toId(actor._id);
+            if (!tenantId || !actorId || !bookingUserId) return '';
+            return ['booking-catalog', tenantId, actorId, String(actor.role || ''), bookingUserId].join('|');
+        }
 
-                if (!isMissingAdvancedRoute) {
-                    throw new Error(data.message || 'Doctor pricing catalog load nahi ho paya');
-                }
+        // Only what the next first load would ask for is kept: the default
+        // (self doctor) catalog of the account itself, never a franchisee's or
+        // another doctor's.
+        function writeCatalogCache(searchParams, payload) {
+            const store = window.LFBookingCatalogCache;
+            if (!store || isEditMode || !payload?.text) return;
+            if (!state.rootUserId || searchParams.get('bookingUserId') !== state.rootUserId) return;
+            if (!payload.data?.selectedDoctor?.isSystemDefault) return;
+            const owner = catalogCacheOwner(state.rootUserId);
+            if (owner) store.write(owner, payload.text);
+        }
 
-                setBookingCatalogApiMode('legacy');
-                const legacyData = await loadLegacyBookingCatalog();
-                state.supportsAdvancedBookingApi = false;
-                applyCatalogState(legacyData, preserveSelection);
+        function showCachedCatalog() {
+            const store = window.LFBookingCatalogCache;
+            if (!store || getBookingCatalogApiMode() === 'legacy') return null;
+            const owner = catalogCacheOwner();
+            if (!owner) return null;
+            const cache = { owner, applied: false, hash: '' };
+            const cached = store.read(owner);
+            if (!cached) return cache;
+            let data = null;
+            try {
+                data = JSON.parse(cached.text);
+            } catch (error) {
+                data = null;
+            }
+            if (!data || !data.catalog) return cache;
+            try {
+                applyCatalogPayload(data, false);
+            } catch (error) {
+                logNonBlockingApiWarning('Cached catalog could not be shown', error);
+                return cache;
+            }
+            state.catalogLoaded = true;
+            state.catalogFresh = false;
+            cache.applied = true;
+            cache.hash = cached.hash;
+            perfMark('catalog');
+            markRegionFilled();
+            flushQueuedSearch();
+            return cache;
+        }
 
-                if (!state.legacyCatalogWarningShown) {
-                    state.legacyCatalogWarningShown = true;
-                    showMessage(
-                        'Current running app build me new doctor pricing API available nahi hai. Booking page default catalog par fallback hua hai. Full doctor-wise pricing aur quick groups ke liye app ko restart ya rebuild karein.',
-                        'error'
-                    );
-                }
-                return;
+        // New Booking: the catalog was requested before the doctors list was
+        // in (priced for the default doctor). If the list then selects another
+        // doctor, load that doctor's prices once.
+        function reconcileCatalogDoctor() {
+            if (isEditMode || !state.doctorsSettled || state.catalogLoading || !state.catalogFresh) return;
+            const priced = state.catalogPricedDoctorId;
+            const selected = getSelectedDoctorId();
+            if (!priced || !selected || priced === selected) return;
+            if (state.reconciledDoctorId === selected) return;
+            state.reconciledDoctorId = selected;
+            loadCatalogSafely({ preserveSelection: true });
+        }
+
+        // options.cache: from showCachedCatalog() (New Booking first load).
+        // options.prefetched: { promise, isUsable(data, searchParams) }, a
+        //   request started before this call (New Booking: before the cached
+        //   copy is drawn; Edit Booking: together with the edit context).
+        async function loadCatalog({ preserveSelection = true, cache = null, prefetched = null } = {}) {
+            syncIdentityState();
+            state.selectedDoctorId = getSelectedDoctorId() || state.selfDoctorId;
+            // Edit: the "doctor on report" text is the booking's own until the
+            // user picks another doctor.
+            if (isEditMode) {
+                syncEditDoctorText();
+            } else {
+                updateDoctorField();
             }
 
-            setBookingCatalogApiMode('advanced');
-            state.supportsAdvancedBookingApi = true;
-            applyCatalogState({
-                selfDoctorId: data.selfDoctorId,
-                catalog: data.catalog,
-                groups: data.groups,
-            }, preserveSelection);
+            const seq = ++catalogSeq;
+            if (catalogController) {
+                try {
+                    catalogController.abort();
+                } catch (error) {
+                    // already settled
+                }
+            }
+            const controller = typeof AbortController === 'function' ? new AbortController() : null;
+            catalogController = controller;
+            const isLatest = () => seq === catalogSeq && !pageIsGone();
+            beginCatalogLoad({ keepContent: Boolean(cache?.applied) });
+
+            try {
+                if (getBookingCatalogApiMode() === 'legacy') {
+                    const legacyData = await loadLegacyBookingCatalog();
+                    if (!isLatest()) return;
+                    state.supportsAdvancedBookingApi = false;
+                    finishCatalogLoad(() => applyCatalogState(legacyData, preserveSelection), '');
+                    return;
+                }
+
+                const searchParams = buildCatalogSearchParams();
+                let payload = null;
+                if (prefetched?.promise) {
+                    const early = await prefetched.promise.catch(() => null);
+                    if (!isLatest()) return;
+                    if (early && early.ok && typeof prefetched.isUsable === 'function' && prefetched.isUsable(early.data, searchParams)) {
+                        payload = early;
+                    }
+                }
+                if (!payload) {
+                    payload = await requestCatalog(searchParams, controller?.signal);
+                }
+                if (!isLatest()) return;
+                const { data } = payload;
+
+                if (!payload.ok) {
+                    const isMissingAdvancedRoute = payload.status === 404
+                        && (data.code === 'ROUTE_NOT_FOUND' || String(data.message || '').toLowerCase().includes('could not be found'));
+
+                    if (!isMissingAdvancedRoute) {
+                        throw new Error(data.message || 'Doctor pricing catalog load nahi ho paya');
+                    }
+
+                    setBookingCatalogApiMode('legacy');
+                    const legacyData = await loadLegacyBookingCatalog();
+                    if (!isLatest()) return;
+                    state.supportsAdvancedBookingApi = false;
+                    finishCatalogLoad(() => applyCatalogState(legacyData, preserveSelection), '');
+
+                    if (!state.legacyCatalogWarningShown) {
+                        state.legacyCatalogWarningShown = true;
+                        showMessage(
+                            'Current running app build me new doctor pricing API available nahi hai. Booking page default catalog par fallback hua hai. Full doctor-wise pricing aur quick groups ke liye app ko restart ya rebuild karein.',
+                            'error'
+                        );
+                    }
+                    return;
+                }
+
+                writeCatalogCache(searchParams, payload);
+                const store = window.LFBookingCatalogCache;
+                // the fresh copy equals the cached one on screen: nothing to redraw
+                const unchanged = Boolean(cache?.applied && cache.hash && store && store.hash(payload.text) === cache.hash);
+                finishCatalogLoad(() => {
+                    if (!unchanged) {
+                        applyCatalogPayload(data, preserveSelection);
+                    }
+                }, data.selectedDoctor?._id);
+            } catch (error) {
+                // superseded by a newer load or the page is gone: not an error
+                if (!isLatest() || isAbortError(error)) return;
+                throw error;
+            } finally {
+                if (seq === catalogSeq) {
+                    catalogController = null;
+                    endCatalogLoad();
+                }
+            }
+        }
+
+        // Reload prices for the current doctor / franchisee and keep what the
+        // user selected. On failure the list on screen stays, Save waits, and
+        // the reason above Save offers Retry (as before, the banner too).
+        async function refreshCatalogForSelection({ failureMessage = '', cache = null, prefetched = null } = {}) {
+            try {
+                await loadCatalog({ preserveSelection: true, cache, prefetched });
+                return true;
+            } catch (error) {
+                if (pageIsGone()) return false;
+                state.catalogFailed = true;
+                state.catalogFresh = false;
+                refreshSubmitGate();
+                logNonBlockingApiWarning('Catalog refresh failed, previous list kept', error);
+                if (failureMessage) {
+                    showMessage(error.message || failureMessage, 'error');
+                }
+                return false;
+            }
+        }
+
+        function retryCatalog() {
+            hideMessage();
+            if (state.catalogItems.length > 0) {
+                return refreshCatalogForSelection();
+            }
+            return loadCatalogSafely({ preserveSelection: true });
+        }
+
+        function renderCatalogError(error) {
+            if (!refs.availableList) return false;
+            const message = error?.message || 'Tests list could not load.';
+            refs.availableList.innerHTML = `
+                <div class="lf-region-error" role="alert">
+                    <span class="lf-region-error__msg">${escapeHtml(message)}</span>
+                    <button type="button" class="lf-region-error__retry" data-action="retry-catalog">Retry</button>
+                </div>
+            `;
+            refs.availableList.querySelector('[data-action="retry-catalog"]')?.addEventListener('click', () => {
+                loadCatalogSafely({ preserveSelection: true });
+            });
+            return true;
         }
 
         async function loadCatalogSafely(options = {}) {
@@ -2469,13 +3035,53 @@
                 await loadCatalog(options);
                 return true;
             } catch (error) {
+                if (pageIsGone()) return false;
                 applyEmptyCatalogState(Boolean(options.preserveSelection));
+                state.catalogLoaded = false;
+                state.catalogFresh = false;
+                state.catalogFailed = true;
+                refreshSubmitGate();
                 logNonBlockingApiWarning('Catalog load failed, empty state applied', error);
-                showMessage(
-                    error.message || 'Catalog abhi load nahi ho paya. Page open rahega, lekin items API response aane ke baad hi dikhenge.',
-                    'error'
-                );
+                // inline in the tests list with Retry; the banner only if there is no list
+                if (!renderCatalogError(error)) {
+                    showMessage(
+                        error.message || 'Catalog abhi load nahi ho paya. Page open rahega, lekin items API response aane ke baad hi dikhenge.',
+                        'error'
+                    );
+                }
                 return false;
+            }
+        }
+
+        // ---- Search typed before the catalog arrived ------------------------
+        // Enter is remembered and run once the list is here, if the text is
+        // still the same; the typed text itself is never cleared.
+        function runAvailableSearchEnter() {
+            const rawQuery = refs.availableSearch?.value || '';
+            const hasQuickCodePattern = parseQuickCodeInput(rawQuery).length > 0;
+            const quickCodeMatches = selectItemsByQuickCodes(rawQuery);
+            if (quickCodeMatches > 0) {
+                return;
+            }
+            if (hasQuickCodePattern) {
+                showMessage('Entered quick codes se koi available item match nahi hua.', 'error');
+                resetSearchInput(refs.availableSearch);
+                return;
+            }
+
+            const firstItem = getFilteredAvailableItems(String(rawQuery).trim().toLowerCase())[0];
+            if (!firstItem) return;
+
+            addItemToSelection(firstItem, { searchInput: refs.availableSearch });
+        }
+
+        function flushQueuedSearch() {
+            if (queuedSearch.value === null) return;
+            const queued = queuedSearch.value;
+            queuedSearch.value = null;
+            if (!state.catalogItems.length || !refs.availableSearch) return;
+            if (refs.availableSearch.value === queued && String(queued).trim()) {
+                runAvailableSearchEnter();
             }
         }
 
@@ -2763,6 +3369,12 @@
         async function submitNewBooking(submitOpts = {}) {
             const shouldPrint = Boolean(submitOpts?.printAfterSave || state.autoPromptAfterBooking);
             hideMessage();
+
+            // Prices on screen must be the server's current ones before saving
+            // (see refreshSubmitGate); a save already running is not repeated.
+            if (submitBusy || reportSubmitBlocked()) {
+                return;
+            }
 
             if (reportRequiredFieldsError(state.newSelectedItems.size)) {
                 return;
@@ -3609,6 +4221,7 @@
         async function submitEditedBooking(submitOpts = {}) {
             hideMessage();
             if (!state.editContext) return;
+            if (submitBusy || reportSubmitBlocked()) return;
             const printAfterSave = Boolean(submitOpts?.printAfterSave);
 
             if (computeEditChangeCount() === 0) {
@@ -3905,13 +4518,15 @@
             }
         }
 
-        async function loadLastBooking() {
+        async function loadLastBooking(ctx = null) {
             const response = await fetch(`${BASE}/api/v1/user/last-booking`, {
                 method: 'POST',
                 credentials: 'include',
+                ...(ctx?.signal ? { signal: ctx.signal } : {}),
             });
             const data = await getResponseJson(response);
 
+            if (ctx && !ctx.isCurrent()) return;
             if (!response.ok || data?.status === 'empty') {
                 return;
             }
@@ -4388,22 +5003,12 @@
                 if (event.key !== 'Enter') return;
 
                 event.preventDefault();
-                const rawQuery = refs.availableSearch?.value || '';
-                const hasQuickCodePattern = parseQuickCodeInput(rawQuery).length > 0;
-                const quickCodeMatches = selectItemsByQuickCodes(rawQuery);
-                if (quickCodeMatches > 0) {
+                if (state.catalogLoading && state.catalogItems.length === 0) {
+                    // list not here yet: run this Enter when it arrives
+                    queuedSearch.value = refs.availableSearch?.value || '';
                     return;
                 }
-                if (hasQuickCodePattern) {
-                    showMessage('Entered quick codes se koi available item match nahi hua.', 'error');
-                    resetSearchInput(refs.availableSearch);
-                    return;
-                }
-
-                const firstItem = getFilteredAvailableItems(String(rawQuery).trim().toLowerCase())[0];
-                if (!firstItem) return;
-
-                addItemToSelection(firstItem, { searchInput: refs.availableSearch });
+                runAvailableSearchEnter();
             });
             refs.selectedSearch?.addEventListener('keydown', (event) => {
                 if (event.key !== 'Enter') return;
@@ -4425,23 +5030,15 @@
                 applyGroup(firstGroup._id);
             });
 
-            refs.doctorSelect?.addEventListener('change', async () => {
-                try {
-                    await loadCatalog({ preserveSelection: true });
-                } catch (error) {
-                    showMessage(error.message || 'Doctor pricing refresh nahi ho paya.', 'error');
-                }
+            refs.doctorSelect?.addEventListener('change', () => {
+                refreshCatalogForSelection({ failureMessage: 'Doctor pricing refresh nahi ho paya.' });
             });
 
             refs.labSelect?.addEventListener('change', updateLabField);
 
-            refs.franchiseeSelect?.addEventListener('change', async () => {
+            refs.franchiseeSelect?.addEventListener('change', () => {
                 state.bookingUserId = getSelectedFranchiseeId() || state.rootUserId || state.bookingUserId;
-                try {
-                    await loadCatalog({ preserveSelection: true });
-                } catch (error) {
-                    showMessage(error.message || 'Franchisee change ke baad pricing refresh nahi hua.', 'error');
-                }
+                refreshCatalogForSelection({ failureMessage: 'Franchisee change ke baad pricing refresh nahi hua.' });
             });
 
             refs.openDoctorBtn?.addEventListener('click', () => {
@@ -4870,6 +5467,9 @@
             refs.submitBtn?.addEventListener('click', submitNewBooking);
         }
 
+        // New Booking: everything loads at once, each block in its own region.
+        // Order of importance: the patient form is usable immediately, the
+        // catalog request goes out first, the rest fills in as it arrives.
         async function initializeNewBookingPage() {
             if (refs.bookingId) {
                 refs.bookingId.value = generateBookingId();
@@ -4888,15 +5488,130 @@
             }
             syncDiscountDisplay();
 
-            await settleInitializationTasks([
-                { label: 'Doctors list', run: () => fetchDoctors() },
-                { label: 'Labs list', run: () => fetchLabs() },
-                { label: 'Franchisee list', run: () => fetchSubFranchisees() },
-                { label: 'Last booking summary', run: () => loadLastBooking() },
-            ]);
+            state.doctorsSettled = false;
+            const releaseDoctorName = holdInputForData(refs.doctorName, 'Loading doctors…');
+            const releaseLabName = holdInputForData(refs.labName, 'Loading labs…');
+            const onDoctorsSettled = () => {
+                state.doctorsSettled = true;
+                releaseDoctorName(updateDoctorField);
+                refreshSubmitGate();
+                reconcileCatalogDoctor();
+            };
 
+            // The doctor select shows "Loading…" (no value) before the catalog
+            // request is built, so that request carries no doctor and the
+            // server prices it for the default (self) doctor, which is the one
+            // the list selects once it arrives (reconcileCatalogDoctor covers
+            // the rest).
+            if (refs.doctorSelect && !regions) {
+                refs.doctorSelect.innerHTML = '<option value="">Loading doctors…</option>';
+                refs.doctorSelect.disabled = true;
+            }
+            const doctorsTask = loadRegion(refs.doctorSelect, async (ctx) => {
+                try {
+                    return await fetchDoctors('', ctx);
+                } finally {
+                    if (!ctx || ctx.isCurrent()) onDoctorsSettled();
+                }
+            }, { label: 'Loading doctors…' });
+            const franchiseesTask = loadRegion(refs.franchiseeSelect, (ctx) => fetchSubFranchisees('', '', ctx), {
+                label: 'Loading franchisees…',
+            });
+
+            // No franchisee is selected yet: the booking is for the account itself.
             state.bookingUserId = getSelectedFranchiseeId() || state.rootUserId || state.bookingUserId;
-            await loadCatalogSafely({ preserveSelection: false });
+            const catalogTask = loadInitialCatalog();
+            refreshSubmitGate();
+
+            const labsTask = loadRegion(refs.labSelect, async (ctx) => {
+                try {
+                    return await fetchLabs('', ctx);
+                } finally {
+                    if (!ctx || ctx.isCurrent()) releaseLabName(updateLabField);
+                }
+            }, { label: 'Loading labs…', restoreDisabled: true });
+            const lastBookingHost = refs.lastBookingId?.closest('.nb-last') || null;
+            const lastBookingTask = loadRegion(lastBookingHost, (ctx) => loadLastBooking(ctx).catch((error) => {
+                if (!isAbortError(error)) {
+                    logNonBlockingApiWarning('Last booking summary failed, page will continue', error);
+                }
+            }), { skeleton: 'none', label: 'Last booking' });
+
+            await Promise.allSettled([catalogTask, doctorsTask, franchiseesTask, labsTask, lastBookingTask]);
+        }
+
+        // First catalog of New Booking: the cached copy at once (if this tab
+        // has one for this account), then the server's copy.
+        async function loadInitialCatalog() {
+            // the request goes out before the cached copy is drawn
+            const prefetched = startNewCatalogPrefetch();
+            const cache = showCachedCatalog();
+            if (cache?.applied) {
+                // anything picked from the cached list is kept and repriced
+                return refreshCatalogForSelection({ cache, prefetched });
+            }
+            return loadCatalogSafely({ preserveSelection: false, cache, prefetched });
+        }
+
+        // The first New Booking request: no doctor (the server prices it for
+        // the default doctor) and the account's own booking user. Used by
+        // loadCatalog only if it would ask for exactly that.
+        function startNewCatalogPrefetch() {
+            if (getBookingCatalogApiMode() === 'legacy') return null;
+            syncIdentityState();
+            const bookingUserId = state.bookingUserId || '';
+            const params = new URLSearchParams();
+            if (bookingUserId) params.set('bookingUserId', bookingUserId);
+            const promise = requestCatalog(params);
+            promise.catch(() => {});
+            return {
+                promise,
+                isUsable(data, searchParams) {
+                    if ((searchParams?.get('bookingUserId') || '') !== bookingUserId) return false;
+                    const doctorId = searchParams?.get('doctorId') || '';
+                    return !doctorId || doctorId === toId(data?.selectedDoctor?._id);
+                },
+            };
+        }
+
+        // Edit Booking: the catalog request goes out together with the edit
+        // context, priced as loadCatalog would price it (the booking's doctor
+        // and owner, chosen by the server). It is used only if the booking and
+        // doctor turn out to be the ones loadCatalog would ask for.
+        function startEditCatalogPrefetch(target) {
+            if (getBookingCatalogApiMode() === 'legacy') return null;
+            const key = target.bookingId || target.docId;
+            if (!key) return null;
+            const promise = requestCatalog(new URLSearchParams({ editBookingId: key }));
+            promise.catch(() => {});
+            return {
+                promise,
+                isUsable(data) {
+                    const sameBooking = target.bookingId
+                        ? String(state.booking?.bookingId || '') === target.bookingId
+                        : toId(state.booking?._id) === target.docId;
+                    if (!sameBooking) return false;
+                    if (!editPerm('canChangeDoctor') || !state.selectedDoctorId) return true;
+                    return toId(data?.selectedDoctor?._id) === state.selectedDoctorId;
+                },
+            };
+        }
+
+        // The edit layout shows at once: field skeletons until the booking is
+        // applied, inert (nothing can be typed and then overwritten) until
+        // the catalog is in and the starting snapshot is taken.
+        function setEditHydrating(stage) {
+            const layout = refs.editLayout;
+            if (!layout) return;
+            const busy = stage === 'fields' || stage === 'data';
+            layout.classList.toggle('lf-region-hydrating', stage === 'fields');
+            if (busy) {
+                layout.setAttribute('aria-busy', 'true');
+                layout.setAttribute('inert', '');
+            } else {
+                layout.removeAttribute('aria-busy');
+                layout.removeAttribute('inert');
+            }
         }
 
         async function initializeEditBookingPage() {
@@ -4904,38 +5619,68 @@
             const target = readEditTarget();
             if (refs.editCode && target.bookingId) refs.editCode.textContent = target.bookingId;
 
-            setLoading(true, 'Booking load ho rahi hai…');
+            // Every read starts now; they are applied in the original order:
+            // booking -> doctors/labs -> the booking's doctor and lab -> catalog.
+            const contextTask = fetchEditContext(target).then(
+                (value) => ({ ok: true, value }),
+                (error) => ({ ok: false, error })
+            );
+            const labsRequest = requestJson(`${BASE}/api/v1/user/all-Lab`);
+            labsRequest.catch(() => {});
+            const catalogPrefetch = startEditCatalogPrefetch(target);
+
+            if (refs.editLayout) refs.editLayout.hidden = false;
+            setEditHydrating('fields');
+            setSubmitBlock('edit-init', { text: 'Loading booking…' });
             try {
-                let context;
-                try {
-                    context = await fetchEditContext(target);
-                } catch (error) {
-                    showEditBlocked(error, target);
+                const contextResult = await contextTask;
+                if (pageIsGone()) return;
+                if (!contextResult.ok) {
+                    showEditBlocked(contextResult.error, target);
                     return;
                 }
 
                 if (refs.editBlocked) refs.editBlocked.hidden = true;
                 if (refs.editLayout) refs.editLayout.hidden = false;
-                applyEditContext(context);
+                applyEditContext(contextResult.value);
+                setEditHydrating('data');
+                markRegionFilled();
 
                 await settleInitializationTasks([
                     {
                         label: 'Doctors list',
                         run: () => (editPerm('canChangeDoctor') ? fetchDoctors(toId(state.booking?.savedDoctorId)) : Promise.resolve([])),
                     },
-                    { label: 'Labs list', run: () => fetchLabs(toId(state.booking?.savedLabId)) },
+                    { label: 'Labs list', run: () => fetchLabs(toId(state.booking?.savedLabId), { prefetched: labsRequest }) },
                 ]);
+                if (pageIsGone()) return;
 
                 setDoctorFromBooking();
                 setLabFromBooking();
                 restoreEditReportTexts();
-                await loadCatalogSafely({ preserveSelection: false });
+                await loadCatalogSafely({ preserveSelection: false, prefetched: catalogPrefetch });
+                if (pageIsGone()) return;
                 restoreEditReportTexts();
                 renderEverything();
                 captureEditSnapshot();
             } finally {
+                setEditHydrating(false);
+                setSubmitBlock('edit-init', null);
                 setLoading(false);
                 syncEditDirtyState();
+            }
+        }
+
+        // The shell may show the page once every read has started (see the
+        // page scripts: window.subpageReady); data fills in afterwards.
+        let shellReadySent = false;
+        function signalShellReady() {
+            if (shellReadySent) return;
+            shellReadySent = true;
+            try {
+                options.onShellReady?.();
+            } catch (error) {
+                // the shell's promise must never break the page
             }
         }
 
@@ -4946,16 +5691,17 @@
             bindNewModeEvents();
             bindEditModeEvents();
 
-            if (isEditMode) {
-                await initializeEditBookingPage();
-            } else {
-                await initializeNewBookingPage();
-            }
+            const loading = isEditMode ? initializeEditBookingPage() : initializeNewBookingPage();
+            signalShellReady();
+            await loading;
         } catch (error) {
             console.error('Booking page initialization failed:', error);
             showMessage(error.message || 'Booking page initialize nahi ho paayi.', 'error');
         } finally {
-            setLoading(false);
+            // a save started meanwhile keeps its own busy state
+            if (!submitBusy) setLoading(false);
+            signalShellReady();
+            perfMark('settled');
         }
     };
 })();

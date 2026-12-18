@@ -22,6 +22,7 @@ import { JOBS, startJob } from "../utils/dataRetention/jobs.js";
 import { RunBusyError, currentLock, ensureSettings, markStaleRuns, requestCancel } from "../utils/dataRetention/runner.js";
 import { autoModeDisabledHere, indiaClock, insideWindow } from "../utils/dataRetention/scheduler.js";
 import { getDb } from "../utils/dataRetention/db.js";
+import { getExternalReportRetentionOverview } from "../utils/externalReports/retention.js";
 
 const HEX = /^[0-9a-f]{24}$/i;
 const PREVIEW_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -193,12 +194,13 @@ async function cachedOverview(fresh) {
 export const getOverview = handle(async (req, res) => {
     await markStaleRuns();
     const settings = await ensureSettings();
-    const [stats, lock, activeRun, recentRuns, latestAnalysis] = await Promise.all([
+    const [stats, lock, activeRun, recentRuns, latestAnalysis, externalReportsOverview] = await Promise.all([
         cachedOverview(req.query.fresh === "1"),
         currentLock(),
         DataRetentionRun.findOne({ status: "running", parentRunId: null }).sort({ createdAt: -1 }).select(runListProjection).lean(),
         DataRetentionRun.find({ parentRunId: null }).sort({ createdAt: -1 }).limit(8).select(runListProjection).lean(),
         DataRetentionRun.findOne({ kind: "analyze", status: "completed" }).sort({ createdAt: -1 }).select("perTenant summary finishedAt").lean(),
+        getExternalReportRetentionOverview().catch(() => null),
     ]);
     send(res, 200, {
         success: true,
@@ -216,6 +218,7 @@ export const getOverview = handle(async (req, res) => {
             activeRun,
             recentRuns,
             latestAnalysis,
+            externalReports: externalReportsOverview,
         },
     });
 });

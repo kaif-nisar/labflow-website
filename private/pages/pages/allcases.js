@@ -13,9 +13,50 @@ async function allcases() {
         "lab-name",
         "status",
         "payment-filter",
+        "external-reports-filter",
         "start-date",
         "end-date"
     ];
+    const canModifyExternalReports =
+        user?.role !== "staff" ||
+        (Boolean(user?.permissions?.canViewReports) &&
+            Boolean(user?.permissions?.canManageBookings || user?.permissions?.canManageTest));
+
+    function updateRowExternalBadge(bookingId, counts) {
+        if (!bookingId || !counts) return;
+        if (Array.isArray(currentLoadedBookings)) {
+            const match = currentLoadedBookings.find((b) => String(b.bookingId) === String(bookingId));
+            if (match) {
+                match.externalReportCount = Number(counts.count || 0);
+                match.externalReportsExpiringSoonCount = Number(counts.expiringSoonCount || 0);
+                match.externalReportsCriticalCount = Number(counts.criticalExpiringCount || 0);
+                match.externalDefaultCount = Number(counts.defaultCount || 0);
+            }
+        }
+        const row = document.querySelector(`#tbody tr[data-booking-id="${CSS.escape(String(bookingId))}"]`);
+        if (!row) return;
+        try {
+            const bData = JSON.parse(row.getAttribute("data-booking") || "{}");
+            bData.externalReportCount = Number(counts.count || 0);
+            bData.externalReportsExpiringSoonCount = Number(counts.expiringSoonCount || 0);
+            bData.externalReportsCriticalCount = Number(counts.criticalExpiringCount || 0);
+            bData.externalDefaultCount = Number(counts.defaultCount || 0);
+            row.setAttribute("data-booking", JSON.stringify(bData));
+        } catch (e) { /* ignore */ }
+        const btn = row.querySelector(".ext-attach-pill");
+        if (!btn) return;
+        const cnt = Number(counts.count || 0);
+        const soon = Number(counts.expiringSoonCount || 0) > 0;
+        const crit = Number(counts.criticalExpiringCount || 0) > 0;
+        btn.classList.toggle("has-files", cnt > 0);
+        btn.classList.toggle("has-warning", soon && !crit);
+        btn.classList.toggle("has-critical", crit);
+        btn.setAttribute("aria-label", `External reports (${cnt})`);
+        btn.title = cnt > 0
+            ? `External Reports (${cnt})${crit ? " — Expiring within 2 days" : soon ? " — Expiring within 7 days" : ""} — Click to view or drop files on row`
+            : "Click to attach External Reports or drag & drop PDF/JPG/PNG onto this row";
+        btn.innerHTML = `<i class="fa-solid fa-paperclip" style="pointer-events:none;"></i>${cnt > 0 ? `<span class="ext-pill-count" style="pointer-events:none;">${cnt}</span>` : ""}${crit || soon ? '<span class="ext-pill-dot" aria-hidden="true" style="pointer-events:none;"></span>' : ""}`;
+    }
     const currencyFormatter = new Intl.NumberFormat("en-IN", {
         style: "currency",
         currency: "INR",
@@ -441,6 +482,61 @@ async function allcases() {
         });
     }
 
+    let extReportsCtrlInstance = null;
+    let extReportsLoadPromise = null;
+    const EXTERNAL_REPORTS_SCRIPT_URL = "/js/externalReportsModal.js?v=4";
+
+    function loadExternalReportsScriptOnce(src) {
+        return new Promise((resolve, reject) => {
+            if (window.LabFlowExternalReports && typeof window.LabFlowExternalReports.createController === "function") {
+                resolve(true);
+                return;
+            }
+            const script = document.createElement("script");
+            script.src = src;
+            script.async = true;
+            script.dataset.extReportsScript = "true";
+            script.onload = () => {
+                if (window.LabFlowExternalReports && typeof window.LabFlowExternalReports.createController === "function") {
+                    resolve(true);
+                } else {
+                    script.remove();
+                    reject(new Error("External Reports module failed to initialize."));
+                }
+            };
+            script.onerror = () => {
+                script.remove();
+                reject(new Error(`Could not load External Reports script (${src}).`));
+            };
+            document.head.appendChild(script);
+        });
+    }
+
+    async function ensureExternalReportsController() {
+        if (extReportsCtrlInstance) return extReportsCtrlInstance;
+        if (!window.LabFlowExternalReports?.createController) {
+            if (!extReportsLoadPromise) {
+                extReportsLoadPromise = loadExternalReportsScriptOnce(EXTERNAL_REPORTS_SCRIPT_URL).catch((err) => {
+                    extReportsLoadPromise = null;
+                    throw err;
+                });
+            }
+            await extReportsLoadPromise;
+        }
+        extReportsCtrlInstance = window.LabFlowExternalReports.createController({
+            baseUrl: BASE_URL,
+            showToast: (msg, type) => showAppToast(msg, type),
+            getLetterheadPreference: () => getLetterheadPreference(),
+            ReportDownloadBuffer,
+            canWrite: canModifyExternalReports,
+            onCountsChanged: updateRowExternalBadge,
+        });
+        return extReportsCtrlInstance;
+    }
+
+    // Pre-warm module asynchronously so clicks & row drag-drops react instantaneously
+    ensureExternalReportsController().catch(() => {});
+
     function getReportFilename(patientName, bookingId) {
         let cleanName = String(patientName || '')
             .normalize('NFKC')
@@ -542,6 +638,16 @@ async function allcases() {
         }
 
         const patientName = badgeElement.getAttribute('data-patient-name') || (row ? row.getAttribute('data-patient-name') : '');
+        const cachedBooking = Array.isArray(currentLoadedBookings)
+            ? currentLoadedBookings.find((b) => String(b.bookingId) === String(bookingId))
+            : null;
+        if (Number(cachedBooking?.externalDefaultCount || 0) > 0) {
+            const extCtrl = await ensureExternalReportsController().catch(() => null);
+            if (extCtrl) {
+                await extCtrl.quickDownloadCombined(bookingId, patientName);
+                return;
+            }
+        }
         const originalHTML = badgeElement.innerHTML;
         badgeElement.classList.add('is-loading');
         badgeElement.innerHTML = `<i class="fas fa-spinner fa-spin"></i> <span>Generating...</span>`;
@@ -818,13 +924,16 @@ async function allcases() {
             });
 
             const letterPadOption = getLetterheadPreference();
+            const includeExternalToggle = document.getElementById('mergeIncludeExternalToggle');
+            const includeExternal = includeExternalToggle ? Boolean(includeExternalToggle.checked) : false;
             const response = await fetch(`${BASE_URL}/api/v1/user/merge-pdfs`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 credentials: 'include',
                 body: JSON.stringify({
                     reportIds: reportIds,
-                    checkBox: letterPadOption === 'with' ? false : true
+                    checkBox: letterPadOption === 'with' ? false : true,
+                    includeExternal
                 })
             });
 
@@ -921,12 +1030,15 @@ async function allcases() {
         // Update Merge button visibility (visible when 2 or more selected)
         const mergeBtn = document.getElementById('mergeSelectedCases');
         const mergeLabel = document.getElementById('mergeSelectedCasesLabel');
+        const mergeExtWrap = document.getElementById('mergeIncludeExternalWrap');
         if (mergeBtn) {
             if (selectedCount >= 2) {
                 mergeBtn.style.display = 'inline-flex';
+                if (mergeExtWrap) mergeExtWrap.style.display = 'inline-flex';
                 if (mergeLabel) mergeLabel.textContent = `Merge Reports (${selectedCount})`;
             } else {
                 mergeBtn.style.display = 'none';
+                if (mergeExtWrap) mergeExtWrap.style.display = 'none';
             }
         }
 
@@ -1030,6 +1142,7 @@ async function allcases() {
             labName: document.getElementById("lab-name"),
             status: document.getElementById("status"),
             paymentStatus: document.getElementById("payment-filter"),
+            externalReports: document.getElementById("external-reports-filter"),
             franchisee: document.getElementById("franchisee"),
             barcode: document.getElementById("barcode"),
             startDate: document.getElementById("start-date"),
@@ -1093,6 +1206,7 @@ async function allcases() {
             labName: elements.labName?.value.trim() || "",
             status: elements.status?.value.trim() || "",
             paymentStatus: elements.paymentStatus?.value || "",
+            hasExternalReports: elements.externalReports?.value === "with" ? "1" : "",
             franchisee: islayerone ? "" : doctorOrFranchiseeValue,
             doctorName: islayerone ? doctorOrFranchiseeValue : "",
             barcode: elements.barcode?.value.trim() || "",
@@ -1735,13 +1849,33 @@ async function allcases() {
             <button type="button" class="action-btn cancel-btn" data-action="cancel" title="${isReportReady ? "Report is ready — you can still cancel; it stays restorable until auto-delete" : "Cancel this booking (restorable)"}"><i class="fa-solid fa-ban"></i><span>Cancel Booking</span></button>
             <button type="button" class="action-btn cancel-btn delete-booking-btn" data-action="delete-permanently" title="Delete this booking and all its data now"><i class="fa-solid fa-trash-can"></i><span>Delete Permanently</span></button>`;
 
+        const extCount = Number(booking?.externalReportCount || 0);
+        const downloadWithoutExtAction = (isEligibleForDownload && extCount > 0)
+            ? `<button type="button" class="action-btn is-pdf-action" data-action="download-without-external">
+                <i class="fa-solid fa-file-pdf"></i>
+                <span>Download Without Attachments</span>
+            </button>`
+            : "";
+        const downloadExtOnlyAction = extCount > 0
+            ? `<button type="button" class="action-btn is-pdf-action" data-action="download-external-only">
+                <i class="fa-solid fa-paperclip" style="color:#2563eb;"></i>
+                <span>Download Attachments Only (${extCount})</span>
+            </button>`
+            : "";
+
         const downloadAction = isEligibleForDownload
             ? `<button type="button" class="action-btn download-report-btn is-pdf-action" data-action="download-report">
                 <i class="fa-solid fa-file-arrow-down"></i>
-                <span>Download Report</span>
+                <span>${extCount > 0 ? "Download (Default Combination)" : "Download Report"}</span>
                 <span class="pdf-badge">PDF</span>
-            </button>`
+            </button>${downloadWithoutExtAction}`
             : "";
+
+        const externalReportsAction = `
+            <button type="button" class="action-btn" data-action="external-reports">
+                <i class="fa-solid fa-paperclip" style="color:#2563eb;"></i>
+                <span>External Reports (${extCount})</span>
+            </button>${downloadExtOnlyAction}`;
 
         const popover = document.createElement("div");
         popover.id = "allcases-dropdown-popover";
@@ -1765,6 +1899,7 @@ async function allcases() {
                 <i class="fa-solid fa-barcode" style="color:#4f46e5;"></i>
                 <span>Print Barcodes</span>
             </button>
+            ${externalReportsAction}
             ${downloadAction}
             <button type="button" class="action-btn payment-btn" data-action="payment">
                 <i class="fa-solid fa-indian-rupee-sign" style="color:#16a34a;"></i>
@@ -1803,6 +1938,26 @@ async function allcases() {
                 const badge = row.querySelector(".booking-id-badge");
                 if (badge) {
                     await downloadSingleReport(badge);
+                }
+            } else if (action === "external-reports") {
+                try {
+                    const extCtrl = await ensureExternalReportsController();
+                    extCtrl.open({
+                        bookingId,
+                        patientName: booking?.patientName || "",
+                        status: booking?.status || "",
+                    });
+                } catch (err) {
+                    showAppToast(err?.message || "Could not open External Reports.", "error");
+                }
+            } else if (action === "download-without-external") {
+                await downloadReportForBooking(bookingId, booking?.patientName || "", false);
+            } else if (action === "download-external-only") {
+                try {
+                    const extCtrl = await ensureExternalReportsController();
+                    await extCtrl.quickDownloadAttachmentsOnly(bookingId, booking?.patientName || "");
+                } catch (err) {
+                    showAppToast(err?.message || "Could not download external attachments.", "error");
                 }
             } else if (action === "payment") {
                 openPaymentModal(bookingId);
@@ -1852,11 +2007,16 @@ async function allcases() {
         const secondaryAction = booking.isreportready
             ? `<a data-page="reportFormat" class="case-icon-btn is-report edit-report" role="button" tabindex="0" title="View Report" aria-label="View report"><i class="fa-solid fa-file-lines"></i></a>`
             : `<span class="case-icon-btn is-placeholder" title="Report not generated yet" aria-hidden="true"><i class="fa-solid fa-file-lines"></i></span>`;
+        const extCount = Number(booking.externalReportCount || 0);
+        const extSoon = Number(booking.externalReportsExpiringSoonCount || 0) > 0;
+        const extCrit = Number(booking.externalReportsCriticalCount || 0) > 0;
+        const extButton = `<button type="button" class="case-icon-btn ext-attach-pill${extCount > 0 ? " has-files" : ""}${extCrit ? " has-critical" : extSoon ? " has-warning" : ""}" data-action="open-external-reports" title="${extCount > 0 ? `External Reports (${extCount})${extCrit ? " — Expiring within 2 days" : extSoon ? " — Expiring within 7 days" : ""} — Click to view or drop files on row` : "Click to attach External Reports or drag & drop PDF/JPG/PNG onto this row"}" aria-label="External reports (${extCount})"><i class="fa-solid fa-paperclip" style="pointer-events:none;"></i>${extCount > 0 ? `<span class="ext-pill-count" style="pointer-events:none;">${extCount}</span>` : ""}${extCrit || extSoon ? '<span class="ext-pill-dot" aria-hidden="true" style="pointer-events:none;"></span>' : ""}</button>`;
 
         return `
             <div class="case-action-group">
                 ${primaryAction}
                 ${secondaryAction}
+                ${extButton}
                 <button type="button" class="more-options case-icon-btn" title="More Actions" aria-label="More actions" aria-haspopup="true" aria-expanded="false">
                     <i class="fas fa-ellipsis-v"></i>
                 </button>
@@ -2081,6 +2241,28 @@ async function allcases() {
     if (tableBody && !tableBody.dataset.actionsBound) {
         tableBody.dataset.actionsBound = "true";
         tableBody.addEventListener("click", async function (e) {
+            // Direct paperclip pill click: open External Reports modal (preview + upload + delete)
+            const extPill = e.target.closest(".ext-attach-pill");
+            if (extPill) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                const extRow = extPill.closest("tr");
+                if (!extRow) return;
+                let bObj = {};
+                try { bObj = JSON.parse(extRow.getAttribute("data-booking") || "{}"); } catch (_) {}
+                try {
+                    const extCtrl = await ensureExternalReportsController();
+                    extCtrl.open({
+                        bookingId: extRow.getAttribute("data-booking-id") || bObj.bookingId || "",
+                        patientName: bObj.patientName || extRow.getAttribute("data-patient-name") || "",
+                        status: bObj.status || extRow.getAttribute("data-status") || "",
+                    });
+                } catch (err) {
+                    showAppToast(err?.message || "Could not open External Reports.", "error");
+                }
+                return;
+            }
+
             // Radiology chip: open the X-Ray / USG report editor
             const radChip = e.target.closest(".lf-rad-chip");
             if (radChip) {
@@ -2302,6 +2484,125 @@ async function allcases() {
             closeDropdown();
             const modalOnBody = document.querySelector("body > #invoiceCustomizerModal");
             if (modalOnBody) modalOnBody.remove();
+            extReportsCtrlInstance?.destroy();
+        };
+    }
+
+    // Direct drag-and-drop file attachment onto any booking row in All Cases
+    if (tableBody && !tableBody.dataset.extDropBound) {
+        tableBody.dataset.extDropBound = "true";
+        let activeDropRow = null;
+        let dropHintEl = null;
+
+        const isFileDrag = (ev) => {
+            const types = ev?.dataTransfer?.types;
+            if (!types) return false;
+            return Array.from(types).includes("Files");
+        };
+
+        const ensureDropHint = () => {
+            if (dropHintEl && dropHintEl.isConnected) return dropHintEl;
+            dropHintEl = document.createElement("div");
+            dropHintEl.id = "extRowDropHint";
+            dropHintEl.className = "ext-row-drop-hint";
+            dropHintEl.hidden = true;
+            document.body.appendChild(dropHintEl);
+            return dropHintEl;
+        };
+
+        const clearRowDropHighlight = () => {
+            if (activeDropRow) {
+                activeDropRow.classList.remove("ext-row-drop-active");
+                activeDropRow = null;
+            }
+            if (dropHintEl) {
+                dropHintEl.hidden = true;
+            }
+        };
+
+        tableBody.addEventListener("dragover", (e) => {
+            if (!isFileDrag(e)) return;
+            ensureExternalReportsController().catch(() => {});
+            const row = e.target.closest("tr[data-booking-id]");
+            if (!row) {
+                clearRowDropHighlight();
+                return;
+            }
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.dataTransfer) {
+                e.dataTransfer.dropEffect = canModifyExternalReports ? "copy" : "none";
+            }
+            if (activeDropRow !== row) {
+                if (activeDropRow) activeDropRow.classList.remove("ext-row-drop-active");
+                activeDropRow = row;
+                activeDropRow.classList.add("ext-row-drop-active");
+            }
+            const hint = ensureDropHint();
+            const bId = row.getAttribute("data-booking-id") || "";
+            const pName = row.getAttribute("data-patient-name") || "";
+            hint.innerHTML = canModifyExternalReports
+                ? `<i class="fa-solid fa-cloud-arrow-up"></i><span>Drop file(s) to attach to #${escapeHtml(bId)}${pName ? ` — ${escapeHtml(pName)}` : ""}</span>`
+                : `<i class="fa-solid fa-lock"></i><span>View-only permission: cannot attach files</span>`;
+            hint.hidden = false;
+            hint.style.left = `${Math.min(window.innerWidth - 320, Math.max(12, e.clientX + 14))}px`;
+            hint.style.top = `${Math.min(window.innerHeight - 48, Math.max(12, e.clientY + 14))}px`;
+        });
+
+        tableBody.addEventListener("dragleave", (e) => {
+            if (!activeDropRow) return;
+            const related = e.relatedTarget;
+            if (!related || !tableBody.contains(related)) {
+                clearRowDropHighlight();
+            }
+        });
+
+        tableBody.addEventListener("drop", async (e) => {
+            if (!isFileDrag(e)) return;
+            const row = e.target.closest("tr[data-booking-id]") || activeDropRow;
+            e.preventDefault();
+            e.stopPropagation();
+            clearRowDropHighlight();
+            if (!row) return;
+
+            const files = Array.from(e.dataTransfer?.files || []);
+            if (files.length === 0) return;
+
+            if (!canModifyExternalReports) {
+                showAppToast("Permission denied: booking or test permission required to upload files.", "error");
+                return;
+            }
+
+            let bObj = {};
+            try { bObj = JSON.parse(row.getAttribute("data-booking") || "{}"); } catch (_) {}
+            const bookingId = row.getAttribute("data-booking-id") || bObj.bookingId || "";
+            const patientName = bObj.patientName || row.getAttribute("data-patient-name") || "";
+            const status = bObj.status || row.getAttribute("data-status") || "";
+
+            try {
+                const extCtrl = await ensureExternalReportsController();
+                extCtrl.uploadFilesDirectly({ bookingId, patientName, status, files });
+            } catch (err) {
+                showAppToast(err?.message || "Failed to upload dropped file(s).", "error");
+            }
+        });
+
+        document.addEventListener("dragend", clearRowDropHighlight);
+        const origCleanup = window._labflowCleanupDropdown;
+        window._labflowCleanupDropdown = () => {
+            if (typeof origCleanup === "function") origCleanup();
+            document.removeEventListener("dragend", clearRowDropHighlight);
+            clearRowDropHighlight();
+            document.querySelector("body > #extRowDropHint")?.remove();
+            if (extReportsCtrlInstance && typeof extReportsCtrlInstance.destroy === "function") {
+                try { extReportsCtrlInstance.destroy(); } catch (_) {}
+            }
+            extReportsCtrlInstance = null;
+        };
+        window.cleanupCurrentPage = () => {
+            if (typeof window._labflowCleanupDropdown === "function") {
+                window._labflowCleanupDropdown();
+            }
         };
     }
 
@@ -4181,6 +4482,12 @@ async function allcases() {
             });
         }
 
+        const extFilterSelect = document.getElementById("external-reports-filter");
+        if (extFilterSelect && !extFilterSelect.dataset.changeBound) {
+            extFilterSelect.dataset.changeBound = "true";
+            extFilterSelect.addEventListener("change", () => triggerSearch(1));
+        }
+
         filterIds.forEach((id) => {
             const element = document.getElementById(id);
             if (!element || element.dataset.enterBound) return;
@@ -4415,6 +4722,7 @@ function clearFields() {
     const labNameEl = document.getElementById("lab-name");
     const statusEl = document.getElementById("status");
     const paymentFilterEl = document.getElementById("payment-filter");
+    const extFilterEl = document.getElementById("external-reports-filter");
     const startDateEl = document.getElementById("start-date");
     const endDateEl = document.getElementById("end-date");
 
@@ -4427,6 +4735,7 @@ function clearFields() {
     if (labNameEl) labNameEl.value = "";
     if (statusEl) statusEl.value = "";
     if (paymentFilterEl) paymentFilterEl.value = "";
+    if (extFilterEl) extFilterEl.value = "";
     if (startDateEl) startDateEl.value = "";
     if (endDateEl) endDateEl.value = "";
 

@@ -28,6 +28,7 @@ import { ensureRequiredIndexes } from "./indexes.js";
 import { CANCELLED_STATUSES, CATEGORY, DAY_MS, candidateCutoff, classifyBooking, isCancelledStatus } from "./policy.js";
 import { RunCancelledError } from "./runner.js";
 import { resolveScopeTenants } from "./tenants.js";
+import { purgeExternalAttachmentsForBookings } from "../externalReports/retention.js";
 
 const PREVIEW_BATCH = 200;
 const EXECUTE_BATCH = 30;
@@ -464,6 +465,16 @@ async function executeChunk(ctx, db, catalog, tenant, ids, env) {
         });
     };
     apply(result.counts, result.bytes);
+    if (result.deleted.length > 0 && isFullScope(env.scope)) {
+        await purgeExternalAttachmentsForBookings({
+            tenantId: tenant.id,
+            bookingIds: result.deleted.map((x) => x.booking.bookingId).filter(Boolean),
+            bookingObjectIds: result.deleted.map((x) => x.booking._id),
+            reason: "booking_retention_purged",
+        }).catch((err) =>
+            ctx.issue(`${tenant.name}: external report storage purge warning - ${err?.message || err}`, tenant.key)
+        );
+    }
     env.stats.processed += result.deleted.length;
     result.deleted.forEach((x) => {
         env.stats.deleted[x.decision.category] = (env.stats.deleted[x.decision.category] || 0) + 1;

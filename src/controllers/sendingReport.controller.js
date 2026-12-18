@@ -8,6 +8,15 @@ import {
     recordReportAction,
 } from "../utils/reportActions.js";
 import { WALLET_HOLD_CODE, findReportWalletHolds } from "../utils/reportWalletHold.js";
+import { loadReportForSignOff } from "../utils/reportSignOff.js";
+import { buildPaymentDuePayload, checkReportAccess } from "../utils/reportPaymentGate.js";
+import {
+    listActiveAttachmentsForBooking,
+    renderExternalAttachmentPdf,
+} from "../utils/externalReports/service.js";
+import { mergePdfBuffers } from "../utils/externalReports/pdfComposer.js";
+import { loadTenantSafeAreaMm } from "../utils/externalReports/safeArea.js";
+import { resolveUsableBackgroundImageUrl } from "./pdfgenerator.controller.js";
 
 const isOfflineMode = String(process.env.OFFLINE_MODE || "").toLowerCase() === "true";
 const SIMPLE_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/i;
@@ -304,6 +313,60 @@ async function sendEmail(req, res) {
         });
         const fromAddress = resolveFromAddress();
 
+        // Include default external attachments unless caller explicitly disabled them
+        const shouldIncludeExternal =
+            req.body?.includeExternal === undefined ? true : toBoolean(req.body.includeExternal);
+        let mailPdfContent = null;
+
+        if (shouldIncludeExternal && (bookingId || reportId)) {
+            const reportRow = await loadReportForSignOff(reportId || bookingId, null).catch(() => null);
+            const targetTenantId = reportRow?.tenantId || null;
+            const targetBookingId = reportRow?.bookingId || String(bookingId || "").trim();
+
+            if (targetTenantId && targetBookingId) {
+                const access = await checkReportAccess({
+                    tenantId: targetTenantId,
+                    bookingId: targetBookingId,
+                    report: reportRow,
+                }).catch(() => ({ locked: false }));
+                if (access?.locked) {
+                    const duePayload = buildPaymentDuePayload(access);
+                    return res.status(402).json({
+                        success: false,
+                        ...duePayload,
+                        error: duePayload.message,
+                    });
+                }
+
+                const activeExts = await listActiveAttachmentsForBooking(targetTenantId, targetBookingId);
+                const defaultExts = activeExts.filter((att) => att.includeByDefault !== false);
+                if (defaultExts.length > 0) {
+                    const rawMailPdf = await fs.readFile(file.path);
+                    const forceWithoutLh = req.body?.withLetterhead === "false" || req.body?.withLetterhead === false;
+                    const [cachedLhUrl, cachedSafe] = await Promise.all([
+                        !forceWithoutLh ? resolveUsableBackgroundImageUrl(targetTenantId, "") : Promise.resolve(""),
+                        defaultExts.some((a) => a.letterhead?.fitMode === "fit-inside-safe-area")
+                            ? loadTenantSafeAreaMm(targetTenantId)
+                            : Promise.resolve(undefined),
+                    ]);
+
+                    const parts = [rawMailPdf];
+                    for (const extDoc of defaultExts) {
+                        const extBuf = await renderExternalAttachmentPdf({
+                            attachmentDoc: extDoc,
+                            overrideSettings: forceWithoutLh ? { applyLetterhead: false } : {},
+                            firstPageOnly: false,
+                            resolveLetterheadUrlFn: resolveUsableBackgroundImageUrl,
+                            cachedLetterheadUrl: forceWithoutLh ? "" : cachedLhUrl,
+                            cachedSafeArea: cachedSafe,
+                        });
+                        parts.push(extBuf);
+                    }
+                    mailPdfContent = await mergePdfBuffers(parts);
+                }
+            }
+        }
+
         await transporter.sendMail({
             from: fromAddress ? `"LabFlow" <${fromAddress}>` : undefined,
             replyTo: fromAddress || undefined,
@@ -316,11 +379,17 @@ async function sendEmail(req, res) {
                 bookingId,
             }),
             attachments: [
-                {
-                    filename: attachmentFileName,
-                    path: file.path,
-                    contentType: "application/pdf",
-                },
+                mailPdfContent
+                    ? {
+                          filename: attachmentFileName,
+                          content: mailPdfContent,
+                          contentType: "application/pdf",
+                      }
+                    : {
+                          filename: attachmentFileName,
+                          path: file.path,
+                          contentType: "application/pdf",
+                      },
             ],
         });
 

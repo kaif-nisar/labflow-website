@@ -488,6 +488,15 @@
             const forceLogin = urlParams.get('forceLogin') === '1';
             const sessionExpired = urlParams.get('sessionExpired') === '1';
 
+            // Screens and data kept by a previous sign-in of this tab (the portal
+            // boot snapshots and the booking catalog cache) are dropped before
+            // anyone signs in, so the next user never sees them.
+            try {
+                Object.keys(sessionStorage)
+                    .filter((key) => key.indexOf('lf.bookingCatalog.') === 0 || key.indexOf('lf_spa_snapshot_') === 0)
+                    .forEach((key) => sessionStorage.removeItem(key));
+            } catch (e) { /* storage unavailable */ }
+
             const showError = (message, { info = false } = {}) => {
                 errorMessage.textContent = message;
                 errorMessage.classList.toggle('is-info', info);

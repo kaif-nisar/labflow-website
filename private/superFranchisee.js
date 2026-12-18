@@ -805,6 +805,7 @@ else {
 }
 
 async function loadPage(page, Name, _id, BASE_URL, name) {
+  window.LFPerf?.routeStart(page); // dev-only timings (lf_perf_debug)
   const routeToken = window.AppTopLoader?.start(`route:${page}`);
   fetchNotifications();
 
@@ -844,7 +845,9 @@ async function loadPage(page, Name, _id, BASE_URL, name) {
       return response.text();
     })
     .then(html => {
+      window.LFPerf?.mark(page, "template");
       container.innerHTML = html;
+      window.LFPerf?.mark(page, "shell");
       // Preserve existing query parameters
       const urlParams = new URLSearchParams(window.location.search);
 

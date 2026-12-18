@@ -571,16 +571,59 @@
         const hideError  = ()    => { errorMessage.textContent = ''; errorMessage.style.display = 'none'; };
         const setLoading = (v)   => { submitButton.disabled = v; submitButton.textContent = v ? 'Signing in…' : 'Sign In to Portal'; };
 
+        // Screens and data kept by a previous sign-in of this tab (the portal
+        // boot snapshots and the booking catalog cache) are dropped before
+        // anyone signs in, so the next user never sees them.
+        try {
+            Object.keys(sessionStorage)
+                .filter((key) => key.indexOf('lf.bookingCatalog.') === 0 || key.indexOf('lf_spa_snapshot_') === 0)
+                .forEach((key) => sessionStorage.removeItem(key));
+        } catch (e) { /* storage unavailable */ }
+
+        // Every login lands on New Booking (patient registration), where the
+        // day's work starts, instead of the dashboard. Each portal shell opens
+        // the page named in ?page= directly and fetches it while it verifies
+        // the session, so the dashboard is never loaded on the way.
+        // Keyed by the portal home the server sends (session.redirectTo); a home
+        // not listed here is opened as it is.
+        const NEW_BOOKING_PAGE_BY_HOME = {
+            '/admin/admin.html':                     'new_booking',
+            '/superFranchisee/superFranchisee.html': 'new_booking',
+            '/franchisee/franchisee.html':           'new_booking',
+            '/subFranchisee/subFranchisee.html':     'new_booking_copy'
+        };
+
+        const resolveLandingPath = (session) => {
+            const home = session?.redirectTo || '/admin/admin.html';
+            const user = session?.user;
+            // Staff without booking permission (the admin shell hides New
+            // Booking from them) keep landing on their portal home.
+            if (user?.role === 'staff' && !user?.permissions?.canManageBookings) return home;
+
+            let url;
+            try { url = new URL(home, window.location.origin); } catch (e) { return home; }
+            const bookingPage = url.origin === window.location.origin
+                ? NEW_BOOKING_PAGE_BY_HOME[url.pathname]
+                : null;
+            if (!bookingPage) return home;
+
+            url.searchParams.set('page', bookingPage);
+            return `${url.pathname}${url.search}${url.hash}`;
+        };
+
         // Industry-standard role isolation: strict:true ensures ONLY a user
         // (admin/franchisee) session can auto-login here. A superAdmin session
         // will NOT satisfy this and will NOT redirect to the superAdmin portal.
         guard.autoLoginFromSession({
             type: 'user', strict: true,
-            onSuccess: (s) => window.location.replace(s.redirectTo || '/admin/admin.html')
+            onSuccess: (s) => window.location.replace(resolveLandingPath(s))
         });
 
         loginForm.addEventListener('submit', async (e) => {
-            e.preventDefault(); hideError(); setLoading(true);
+            e.preventDefault();
+            if (submitButton.disabled) return;
+            hideError(); setLoading(true);
+            let redirecting = false;
             const username = document.getElementById('username').value.trim();
             const password = document.getElementById('password').value.trim();
             if (!username || !password) { showError('Please enter both username and password.'); setLoading(false); return; }
@@ -602,10 +645,15 @@
                     session = await guard.restoreSession({ type: 'user', strict: true });
                 }
                 if (!session?.authenticated) { showError('Session restore failed. Please try again.'); return; }
-                window.location.replace(session.redirectTo || '/admin/admin.html');
+                // Keep the button locked while the portal opens, so a second
+                // click cannot send another login request.
+                const landingPath = resolveLandingPath(session);
+                redirecting = true;
+                submitButton.textContent = /[?&]page=new_booking/.test(landingPath) ? 'Opening New Booking…' : 'Opening portal…';
+                window.location.replace(landingPath);
             } catch (err) {
                 console.error(err); showError('Something went wrong. Please try again later.');
-            } finally { setLoading(false); }
+            } finally { if (!redirecting) setLoading(false); }
         });
 
         forgotPasswordLink.addEventListener('click', (e) => {

@@ -28,6 +28,8 @@ import { Conversation } from "../models/message.model.js";
 import { OfflineReport } from "../models/offlineReport.model.js";
 import { customization } from "../models/printsetting.model.js";
 import { QrReportLink } from "../models/qrReportLink.model.js";
+import { ExternalReportAttachment } from "../models/externalReportAttachment.model.js";
+import { purgeExternalAttachmentsForBookings } from "./externalReports/retention.js";
 import { PrePrintedBarcode } from "../models/prePrintedBarcode.model.js";
 import { CANCELLED_STATUS_VALUES, isCancelledStatus } from "./bookingStatus.js";
 import {
@@ -626,6 +628,23 @@ function relatedDataTargets(booking, reportIds = []) {
         { key: "conversations", label: "Message threads", count: () => Conversation.countDocuments(scoped), remove: () => Conversation.deleteMany(scoped) },
         { key: "offlineReports", label: "Offline report links", count: () => OfflineReport.countDocuments(pdfScoped), remove: () => OfflineReport.deleteMany(pdfScoped) },
         { key: "qrLinks", label: "QR report links", count: () => QrReportLink.countDocuments(scoped), remove: () => QrReportLink.deleteMany(scoped) },
+        {
+            key: "externalReports",
+            label: "External report attachments",
+            count: () => ExternalReportAttachment.countDocuments({
+                ...scoped,
+                status: { $in: ["active", "deleting", "delete_failed"] },
+            }),
+            remove: async () => {
+                const res = await purgeExternalAttachmentsForBookings({
+                    tenantId: booking.tenantId,
+                    bookingIds: [booking.bookingId],
+                    bookingObjectIds: [booking._id],
+                    reason: "cancelled_booking_purged",
+                });
+                return { deletedCount: res.purged };
+            },
+        },
         { key: "reportSettings", label: "Report print settings", count: () => customization.countDocuments(pdfScoped), remove: () => customization.deleteMany(pdfScoped) },
         {
             key: "notifications",

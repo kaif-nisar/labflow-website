@@ -127,11 +127,23 @@ async function resolveStudy(tenantId, booking, testId, index = null) {
 
 /* ------------------------------------------------------ building a report */
 
+// The starter-catalogue template used when a study has no template of its own.
+const GENERIC_TEMPLATE_BY_MODALITY = Object.freeze({
+    XRAY: "xr-generic",
+    USG: "usg-generic",
+    CT: "ct-generic",
+    MRI: "mri-generic",
+    MAMMO: "mammo",
+    DEXA: "dexa",
+    OTHER: "nm-generic",
+});
+
 async function templateForStudy(tenantId, study, templateId = null) {
     const wanted = toObjectId(templateId || study.templateId);
     let tpl = wanted ? await RadiologyTemplate.findOne({ _id: wanted, tenantId }).lean() : null;
     if (!tpl) {
-        tpl = await RadiologyTemplate.findOne({ tenantId, modality: study.modality, isActive: { $ne: false }, catalogKey: study.modality === "XRAY" ? "xr-generic" : "usg-generic" }).lean()
+        const genericKey = GENERIC_TEMPLATE_BY_MODALITY[study.modality];
+        tpl = (genericKey && await RadiologyTemplate.findOne({ tenantId, modality: study.modality, isActive: { $ne: false }, catalogKey: genericKey }).lean())
             || await RadiologyTemplate.findOne({ tenantId, modality: study.modality, isActive: { $ne: false } }).sort({ order: 1 }).lean();
     }
     if (!tpl) {

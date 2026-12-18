@@ -22,7 +22,8 @@
     "test:session": "node tests/session-cookie-helpers.test.mjs && node tests/session-rotation.test.mjs",
     "test:retention": "node tests/data-retention-policy.test.mjs && node tests/data-retention-integration.test.mjs",
     "test:useradmin": "node tests/user-admin-integration.test.mjs",
-    "test:machines": "node tests/machine-connector-integration.test.mjs"
+    "test:machines": "node tests/machine-connector-integration.test.mjs",
+    "test:external-reports": "node tests/external-report-pdf.test.mjs && node tests/external-report-integration.test.mjs"
   },
   "dependencies": {
     "bcrypt": "^5.1.1",

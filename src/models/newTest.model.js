@@ -73,6 +73,12 @@ const TestSchema = new Schema(
     Short_name: {
       type: String,
     },
+    // Other names the test is asked for ("Hemogram", "Sonography KUB" ...).
+    // Only used by search (booking page); see src/utils/testAliases.js.
+    aliases: {
+      type: [String],
+      default: undefined,
+    },
     category: {
       type: Object,
     },

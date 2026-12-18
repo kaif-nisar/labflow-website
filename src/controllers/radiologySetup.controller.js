@@ -23,6 +23,7 @@ import { getNextBookingCodeForScope } from "../utils/bookingCode.js";
 import { resolveCategoryForScope } from "../utils/categorySnapshot.js";
 import { storeLocalFile } from "../utils/localStorage.js";
 import { cleanText } from "../utils/radiology/sanitize.js";
+import { cleanAliases } from "../utils/testAliases.js";
 import { bool, normalizePhrase, normalizeTemplatePayload, numOrNull } from "../utils/radiology/normalize.js";
 import { canSignReports, fail, handler, hasSetupRights, loadRadiologySettings, tenantOf, toObjectId } from "../utils/radiology/access.js";
 
@@ -65,7 +66,7 @@ const priceOf = (value, fallback) => {
 };
 
 /** Creates one bookable radiology test (same fields as Test Database > Add test). */
-async function createStudyTest({ tenantId, ownerId, name, shortName, modality, price, mrp, radiology, categories }) {
+async function createStudyTest({ tenantId, ownerId, name, shortName, modality, price, mrp, radiology, categories, aliases = [] }) {
     const categoryName = CATEGORY_BY_MODALITY[modality] || "Radiology";
     if (!categories.has(categoryName)) categories.set(categoryName, await ensureCategory(tenantId, categoryName, ownerId));
     const sampleType = SAMPLE_TYPE_BY_MODALITY[modality] || "Radiology";
@@ -74,6 +75,7 @@ async function createStudyTest({ tenantId, ownerId, name, shortName, modality, p
     return testSchema.create({
         Name: name,
         Short_name: shortName || "",
+        ...(aliases?.length ? { aliases } : {}),
         category: categories.get(categoryName) || categoryName,
         Price: price,
         final_price: mrp ?? price,
@@ -130,6 +132,7 @@ export const getCatalog = handler(async (req, res) => {
                 modalityLabel: MODALITY_LABELS[s.modality],
                 views: s.views,
                 bodyPart: s.bodyPart,
+                aliases: s.aliases || [],
                 price: s.price,
                 pcpndt: s.pcpndt,
                 template: templateNames.get(s.template) || "",
@@ -150,7 +153,7 @@ export const getCatalog = handler(async (req, res) => {
 export const installCatalog = handler(async (req, res) => {
     const tenantId = tenantOf(req);
     const ownerId = ownerIdOf(req.user);
-    const chosen = (Array.isArray(req.body?.studies) ? req.body.studies : []).slice(0, 200);
+    const chosen = (Array.isArray(req.body?.studies) ? req.body.studies : []).slice(0, 500);
     const allTemplates = bool(req.body?.allTemplates, false);
     const withPhrases = bool(req.body?.phrases, true);
     const summary = { studies: 0, templates: 0, phrases: 0, skipped: [] };
@@ -201,6 +204,7 @@ export const installCatalog = handler(async (req, res) => {
                 ownerId,
                 name: study.name,
                 shortName: study.short,
+                aliases: cleanAliases(study.aliases || [], { name: study.name, shortName: study.short }),
                 modality: study.modality,
                 price: p,
                 mrp: priceOf(mrp, p),
@@ -250,6 +254,7 @@ const studyView = (t, templateNames = new Map()) => ({
     _id: t._id,
     name: t.Name,
     shortName: t.Short_name || "",
+    aliases: Array.isArray(t.aliases) ? t.aliases : [],
     price: t.Price,
     mrp: t.final_price,
     bookingCode: t.bookingCode ?? null,
@@ -266,7 +271,7 @@ const studyView = (t, templateNames = new Map()) => ({
 export const listStudies = handler(async (req, res) => {
     const tenantId = tenantOf(req);
     const [tests, templates] = await Promise.all([
-        testSchema.find({ tenantId, radiology: { $exists: true, $ne: null } }).select("Name Short_name Price final_price bookingCode isActive radiology").sort({ Name: 1 }).lean(),
+        testSchema.find({ tenantId, radiology: { $exists: true, $ne: null } }).select("Name Short_name aliases Price final_price bookingCode isActive radiology").sort({ Name: 1 }).lean(),
         RadiologyTemplate.find({ tenantId }).select("_id name").lean(),
     ]);
     const names = new Map(templates.map((t) => [String(t._id), t.name]));
@@ -318,6 +323,7 @@ export const createStudy = handler(async (req, res) => {
             ownerId: ownerIdOf(req.user),
             name,
             shortName: cleanText(req.body?.shortName, 40),
+            aliases: cleanAliases(req.body?.aliases, { name, shortName: req.body?.shortName }) || [],
             modality: radiology.modality,
             price,
             mrp: priceOf(req.body?.mrp, price),
@@ -344,6 +350,7 @@ export const updateStudy = handler(async (req, res) => {
         test.Name = name;
     }
     if (body.shortName !== undefined) test.Short_name = cleanText(body.shortName, 40);
+    if (body.aliases !== undefined) test.aliases = cleanAliases(body.aliases, { name: test.Name, shortName: test.Short_name });
     if (body.price !== undefined) {
         const price = priceOf(body.price, null);
         if (price === null) throw fail(400, "Enter a valid price.");
@@ -369,6 +376,7 @@ export const linkStudy = handler(async (req, res) => {
     if (!test) throw fail(404, "Test not found.");
     if (test.radiology?.modality) throw fail(409, "This test is already a radiology study.");
     test.radiology = await radiologyFromBody(tenantId, req.body);
+    if (req.body?.aliases !== undefined) test.aliases = cleanAliases(req.body.aliases, { name: test.Name, shortName: test.Short_name });
     if (test.isActive === undefined || test.isActive === null) test.isActive = true;
     await test.save();
     res.json({ success: true, data: studyView(test.toObject()) });
@@ -642,12 +650,20 @@ export const updateSettings = handler(async (req, res) => {
 
 export const getOverview = handler(async (req, res) => {
     const tenantId = tenantOf(req);
-    const [studies, templates, phrases, radiologists, drafts] = await Promise.all([
+    const [studies, templates, phrases, radiologists, drafts, settings, installedKeys] = await Promise.all([
         testSchema.countDocuments({ tenantId, radiology: { $exists: true, $ne: null } }),
         RadiologyTemplate.countDocuments({ tenantId }),
         RadiologyPhrase.countDocuments({ tenantId }),
         Radiologist.countDocuments({ tenantId, isActive: { $ne: false } }),
         RadiologyReport.countDocuments({ tenantId, status: "draft" }),
+        RadiologySettings.findOne({ tenantId }).select("catalogVersion").lean(),
+        testSchema.distinct("radiology.catalogKey", { tenantId, "radiology.catalogKey": { $nin: [null, ""] } }),
     ]);
-    res.json({ success: true, data: { studies, templates, phrases, radiologists, drafts, canSign: await canSignReports(req.user, tenantId), canManage: hasSetupRights(req.user) } });
+    // A lab that set up an older starter catalogue is told once that more
+    // ready-made studies (CT, MRI, Mammography, DEXA...) can be added.
+    const keys = new Set(installedKeys);
+    const catalogUpdate = studies > 0 && Number(settings?.catalogVersion || 0) < CATALOG_VERSION
+        ? { version: CATALOG_VERSION, newStudies: STARTER_STUDIES.filter((s) => !keys.has(s.key)).length }
+        : null;
+    res.json({ success: true, data: { studies, templates, phrases, radiologists, drafts, catalogUpdate, canSign: await canSignReports(req.user, tenantId), canManage: hasSetupRights(req.user) } });
 });

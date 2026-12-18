@@ -662,6 +662,7 @@ function clearOldPage() {
 
 // Load page with proper cleanup
 async function loadPage(page, Name, _id, name) {
+    window.LFPerf?.routeStart(page); // dev-only timings (lf_perf_debug)
     const routeToken = window.AppTopLoader?.start(`route:${page}`);
     try {
         console.log('🔄 Loading page:', page);
@@ -704,7 +705,9 @@ async function loadPage(page, Name, _id, name) {
         }
         
         const html = await response.text();
+        window.LFPerf?.mark(page, "template");
         container.innerHTML = html;
+        window.LFPerf?.mark(page, "shell");
         console.log('✅ Page HTML loaded');
 
         AppState.currentPage = page;

@@ -43,6 +43,9 @@ import {
     resolveActor,
 } from "../utils/bookingCancellation.js";
 import { addLedgerRow, changeWallet, runMoneyWork } from "../utils/moneyWork.js";
+import { ExternalReportAttachment } from "../models/externalReportAttachment.model.js";
+import { getBookingExternalAttachmentCounts } from "../utils/externalReports/service.js";
+import { purgeExternalAttachmentsForBookings } from "../utils/externalReports/retention.js";
 import { bookingOwnEntries, planLabRecordAdjustment } from "../utils/bookingLedger.js";
 import {
     BOOKING_STATUS,
@@ -2506,7 +2509,8 @@ const getAllBookingsController = asyncHandler(async (req, res) => {
         barcode,
         startDate,
         endDate,
-        paymentStatus
+        paymentStatus,
+        hasExternalReports
     } = req.body;
 
     const pageNum = Math.max(1, parseInt(page, 10) || 1);
@@ -2517,6 +2521,18 @@ const getAllBookingsController = asyncHandler(async (req, res) => {
         tenantId: new mongoose.Types.ObjectId(req.user.tenantId._id),
         status: { $nin: ["cancelled", "canceled"] }
     };
+
+    const listPrincipal = resolvePrincipal(req.user);
+    if (!listPrincipal.isLabSide && listPrincipal.id) {
+        const allowedOwnerIds = await getDownlineIds(listPrincipal.id, query.tenantId, { includeRoot: true });
+        query.createdBy = { $in: allowedOwnerIds };
+    }
+
+    const wantOnlyExternal =
+        hasExternalReports === true ||
+        hasExternalReports === "true" ||
+        hasExternalReports === "1" ||
+        String(req.query?.hasExternalReports || "") === "1";
 
     // Payment filter: "due" (partial + unpaid), "paid", "partial", "unpaid"
     const paymentFilter = String(paymentStatus || "").trim().toLowerCase();
@@ -2603,6 +2619,24 @@ const getAllBookingsController = asyncHandler(async (req, res) => {
                 limit: limitNum,
             });
         }
+    }
+
+    if (wantOnlyExternal) {
+        const extBookingIds = await ExternalReportAttachment.distinct("bookingId", {
+            tenantId: query.tenantId,
+            status: "active",
+            expiresAt: { $gt: new Date() },
+        });
+        if (extBookingIds.length === 0) {
+            return res.status(200).json({
+                bookings: [],
+                total: 0,
+                paymentSummary: { billed: 0, collected: 0, due: 0, dueCount: 0, trackedCount: 0 },
+                page: pageNum,
+                limit: limitNum,
+            });
+        }
+        andConditions.push({ bookingId: { $in: extBookingIds } });
     }
 
     if (andConditions.length > 0) {
@@ -2751,10 +2785,31 @@ const getAllBookingsController = asyncHandler(async (req, res) => {
 
     const total = aggregationResults[0]?.metadata[0]?.total || 0;
     const rawBookings = aggregationResults[0]?.bookings || [];
-    const bookings = await enrichBookingsWithHeaderMeta(rawBookings, {
-        UserModel: User,
-        TenantModel: Tenant,
-        tenantId: query.tenantId,
+    const [enrichedBookings, externalCountsMap] = await Promise.all([
+        enrichBookingsWithHeaderMeta(rawBookings, {
+            UserModel: User,
+            TenantModel: Tenant,
+            tenantId: query.tenantId,
+        }),
+        getBookingExternalAttachmentCounts(
+            query.tenantId,
+            rawBookings.map((b) => b.bookingId)
+        ).catch(() => new Map()),
+    ]);
+    const bookings = enrichedBookings.map((booking) => {
+        const counts = externalCountsMap.get(String(booking.bookingId || "")) || {
+            count: 0,
+            expiringSoonCount: 0,
+            criticalExpiringCount: 0,
+            defaultCount: 0,
+        };
+        return {
+            ...booking,
+            externalReportCount: counts.count,
+            externalReportsExpiringSoonCount: counts.expiringSoonCount,
+            externalReportsCriticalCount: counts.criticalExpiringCount,
+            externalDefaultCount: counts.defaultCount,
+        };
     });
     const summaryRow = aggregationResults[0]?.paymentSummary?.[0] || {};
     const paymentSummary = {
@@ -4730,6 +4785,15 @@ const DeleteBookingByParamsController = asyncHandler(async (req, res) => {
             bookingDoc: deletedBooking,
             bookingId: deletedBooking.bookingId,
             cleanupAcceptedBarcodes: true,
+        });
+
+        await purgeExternalAttachmentsForBookings({
+            tenantId: tenantId._id,
+            bookingIds: [deletedBooking.bookingId],
+            bookingObjectIds: [deletedBooking._id],
+            reason: "booking_deleted",
+        }).catch((extErr) => {
+            console.error("[external-report] Failed cascade cleanup on booking delete:", extErr?.message || extErr);
         });
 
         // अगर staff का parentUser है तो उसे भी notify करें

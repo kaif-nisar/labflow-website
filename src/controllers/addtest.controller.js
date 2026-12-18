@@ -15,6 +15,7 @@ import { SuperAdmin } from "../models/superAdmin.model.js";
 import { getNextBookingCodeForScope } from "../utils/bookingCode.js";
 import { Formula } from "../models/formula.model.js";
 import { resolveCategoryForScope } from "../utils/categorySnapshot.js";
+import { cleanAliases } from "../utils/testAliases.js";
 import { TestReferenceValue } from "../models/testReferenceValue.model.js";
 import {
     ensureDefaultTextValues,
@@ -584,9 +585,11 @@ const addingTest = asyncHandler(async (req, res) => {
         createdBy: userId
     });
 
+    const aliases = cleanAliases(req.body.aliases, { name: Name, shortName: Short_name });
     const testCreated = await testSchema.create({
         Name,
         Short_name,
+        ...(aliases?.length ? { aliases } : {}),
         category: resolvedCategory || category || "",
         Price,
         parameters: normalizedParameters || null,
@@ -711,9 +714,11 @@ const addingTesttenant = asyncHandler(async (req, res) => {
         createdBy: userId
     });
 
+    const aliases = cleanAliases(req.body.aliases, { name: Name, shortName: Short_name });
     const testCreated = await testSchema.create({
         Name,
         Short_name,
+        ...(aliases?.length ? { aliases } : {}),
         category: resolvedCategory || category || "",
         Price,
         parameters: normalizedParameters || null,
@@ -1677,6 +1682,10 @@ const editTest = asyncHandler(async (req, res) => {
         {
             Name: trimmedName || currentTest.Name,
             Short_name: Short_name !== undefined ? String(Short_name).trim() : (currentTest.Short_name || ""),
+            // sent by the test form; other callers leave the saved names alone
+            ...(req.body.aliases !== undefined
+                ? { aliases: cleanAliases(req.body.aliases, { name: Name || currentTest.Name, shortName: Short_name ?? currentTest.Short_name }) }
+                : {}),
             category: resolvedCategory || category || "",
             Price,
             parameters: Array.isArray(normalizedParameters) ? normalizedParameters : [],
@@ -1787,6 +1796,10 @@ const editTesttenant = asyncHandler(async (req, res) => {
         {
             ...(trimmedName ? { Name: trimmedName } : {}),
             Short_name: Short_name !== undefined ? String(Short_name).trim() : (currentTest.Short_name || ""),
+            // sent by the test form; other callers leave the saved names alone
+            ...(req.body.aliases !== undefined
+                ? { aliases: cleanAliases(req.body.aliases, { name: Name || currentTest.Name, shortName: Short_name ?? currentTest.Short_name }) }
+                : {}),
             category: resolvedCategory || category || "",
             Price,
             parameters: Array.isArray(normalizedParameters) ? normalizedParameters : [],

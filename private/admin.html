@@ -1051,9 +1051,13 @@
                     try { snapshot = JSON.parse(raw); } catch (e) { snapshot = null; }
                 }
 
+                // Only a reload of the same route restores the previous screen; a
+                // different route (e.g. landing on New Booking after login) shows
+                // the skeleton instead of another page's old data.
                 var isValidSnapshot = Boolean(
                     snapshot &&
                     snapshot.pathname === window.location.pathname &&
+                    snapshot.search === window.location.search &&
                     typeof snapshot.contentHtml === "string" &&
                     snapshot.contentHtml.trim().length > 0 &&
                     (!snapshot.ts || (Date.now() - Number(snapshot.ts)) < 15 * 60 * 1000)
@@ -1112,12 +1116,15 @@
                     });
 
                     // Inject locked pre-reload visual snapshot directly into live content-box before first paint
+                    // Marked as old (dimmed, "Refreshing…" chip) so it never passes
+                    // for live data; the live page replaces it as soon as its
+                    // layout is ready.
                     var stage = document.createElement("div");
-                    stage.className = "lf-snapshot-stage";
+                    stage.className = "lf-snapshot-stage lf-snapshot-stage--stale";
                     stage.setAttribute("data-lf-snapshot", "true");
                     stage.setAttribute("aria-hidden", "true");
                     try { stage.inert = true; } catch (e) {}
-                    stage.innerHTML = snapshot.contentHtml;
+                    stage.innerHTML = '<div class="lf-snapshot-chip">Refreshing…</div>' + snapshot.contentHtml;
                     contentBox.innerHTML = "";
                     contentBox.appendChild(stage);
                     window.__lfHasBootSnapshot = true;
@@ -1170,6 +1177,11 @@
     <script src="/js/catalogStudioEngine.js"></script>
     <script src="/js/catalogStudioPages.js"></script>
     <script src="/js/featureHighlights.js?v=1"></script>
+    <!-- Progressive loading: per-region loaders, the booking catalog cache
+         (cleared on logout and on catalog/price changes) and dev-only timings -->
+    <script src="/js/lfBookingCatalogCache.js"></script>
+    <script src="/js/lfPerf.js"></script>
+    <script src="/js/lfRegionLoader.js"></script>
     <script src="admin.js"></script>
 </body>
 

@@ -154,9 +154,12 @@
         ].map(([k, label]) => `<div class="rlh-kpi"><b>${esc(o[k] ?? "-")}</b><span>${label}</span></div>`).join("");
         const banner = [];
         if (state.canManage && o.studies === 0) {
-            banner.push(`<div class="rlh-banner"><i class="fa-solid fa-wand-magic-sparkles fa-lg"></i><div><b>Set up radiology in one step.</b><br>Add ready-made X-Ray and ultrasound studies with report templates and a phrase library. You choose the studies and prices; they become normal bookable tests.</div><button type="button" class="rlh-btn is-primary" data-act="catalog">Choose starter studies</button></div>`);
+            banner.push(`<div class="rlh-banner"><i class="fa-solid fa-wand-magic-sparkles fa-lg"></i><div><b>Set up radiology in one step.</b><br>Add ready-made X-Ray, ultrasound, CT, MRI, mammography and DEXA studies with report templates and a phrase library. You choose the studies and prices; they become normal bookable tests.</div><button type="button" class="rlh-btn is-primary" data-act="catalog">Choose starter studies</button></div>`);
         } else if (state.canManage && o.studies > 0 && o.radiologists === 0) {
             banner.push(`<div class="rlh-banner is-warn"><i class="fa-solid fa-user-doctor fa-lg"></i><div><b>Add a radiologist</b> (name, qualification, registration number, signature). Reports cannot be signed without one.</div><button type="button" class="rlh-btn" data-act="add-radiologist">Add radiologist</button></div>`);
+        }
+        if (state.canManage && o.catalogUpdate && o.catalogUpdate.newStudies > 0) {
+            banner.push(`<div class="rlh-banner"><i class="fa-solid fa-gift fa-lg"></i><div><b>${esc(o.catalogUpdate.newStudies)} more ready-made studies are available</b><br>CT, MRI, mammography, DEXA and many more X-Ray and ultrasound studies, each with its report template. Tick the ones your centre does and set your prices.</div><button type="button" class="rlh-btn is-primary" data-act="catalog">See starter studies</button></div>`);
         }
         $("banner").innerHTML = banner.join("");
         root.querySelectorAll("[data-manage]").forEach((el) => { el.hidden = !state.canManage; });
@@ -203,7 +206,7 @@
                     <button type="button" class="rlh-btn is-sm" data-range="29">30 days</button>
                 </div>
                 <label class="rlh-field"><span>Modality</span><select data-wl="modality">
-                    <option value="">All</option>${Object.entries(MODALITIES).filter(([k]) => ["XRAY", "USG"].includes(k) || k === w.modality).map(([k, v]) => `<option value="${k}" ${w.modality === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+                    <option value="">All</option>${Object.entries(MODALITIES).map(([k, v]) => `<option value="${k}" ${w.modality === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>
                 <label class="rlh-field rlh-grow"><span>Search</span><input type="search" data-wl="q" value="${esc(w.q)}" placeholder="Patient, booking ID or mobile"></label>
                 <button type="button" class="rlh-btn" data-act="wl-refresh" title="Refresh"><i class="fa-solid fa-rotate"></i></button>
             </div>
@@ -236,7 +239,7 @@
                 return;
             }
             if (!d.rows.length) {
-                body.innerHTML = `<div class="rlh-empty">No X-Ray or ultrasound studies booked in this period${w.status !== "all" ? " with this status" : ""}.</div>`;
+                body.innerHTML = `<div class="rlh-empty">No radiology studies booked in this period${w.status !== "all" ? " with this status" : ""}.</div>`;
                 return;
             }
             body.innerHTML = `<div class="rlh-table-wrap"><table class="rlh-table">
@@ -274,11 +277,11 @@
     function drawStudies() {
         const f = state.studyFilter;
         const needle = f.q.trim().toLowerCase();
-        const rows = (state.studies || []).filter((s) => (!f.modality || s.modality === f.modality) && (!needle || `${s.name} ${s.shortName} ${s.bodyPart}`.toLowerCase().includes(needle)));
+        const rows = (state.studies || []).filter((s) => (!f.modality || s.modality === f.modality) && matchesWords(`${s.name} ${s.shortName} ${s.bodyPart} ${(s.aliases || []).join(" ")}`, needle));
         $("panel").innerHTML = `
             <div class="rlh-bar">
                 <label class="rlh-field"><span>Modality</span><select data-sf="modality"><option value="">All</option>${Object.entries(MODALITIES).map(([k, v]) => `<option value="${k}" ${f.modality === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>
-                <label class="rlh-field rlh-grow"><span>Search</span><input type="search" data-sf="q" value="${esc(f.q)}" placeholder="Study name"></label>
+                <label class="rlh-field rlh-grow"><span>Search</span><input type="search" data-sf="q" value="${esc(f.q)}" placeholder="Study name or other name"></label>
                 <button type="button" class="rlh-btn" data-act="catalog"><i class="fa-solid fa-wand-magic-sparkles"></i> Starter studies</button>
                 <button type="button" class="rlh-btn" data-act="link-study"><i class="fa-solid fa-link"></i> Link existing test</button>
                 <button type="button" class="rlh-btn is-primary" data-act="add-study"><i class="fa-solid fa-plus"></i> New study</button>
@@ -299,13 +302,26 @@
             : `<div class="rlh-empty">${state.studies?.length ? "No study matches." : "No radiology studies yet. Add the starter studies or create your own."}</div>`}`;
     }
 
+    // "xray" matches "X-Ray", "usg kub" matches "USG KUB (Kidney...)": every
+    // typed word must appear, spaces and dashes ignored.
+    function squash(text) {
+        return String(text || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+    }
+
+    function matchesWords(haystack, query) {
+        const words = String(query || "").toLowerCase().split(/\s+/).map(squash).filter(Boolean);
+        if (!words.length) return true;
+        const hay = squash(haystack);
+        return words.every((w) => hay.includes(w));
+    }
+
     function templateOptions(modality, selected) {
         const list = (state.templates || []).filter((t) => t.modality === modality);
         return `<option value="">Default for ${esc(MODALITIES[modality] || modality)}</option>${list.map((t) => `<option value="${esc(t._id)}" ${String(selected || "") === String(t._id) ? "selected" : ""}>${esc(t.name)}${t.isActive ? "" : " (off)"}</option>`).join("")}`;
     }
 
     function studyDialog(study = null) {
-        const s = study || { name: "", shortName: "", modality: "XRAY", templateId: "", views: [], bodyPart: "", pcpndt: false, price: "", mrp: "", isActive: true };
+        const s = study || { name: "", shortName: "", aliases: [], modality: "XRAY", templateId: "", views: [], bodyPart: "", pcpndt: false, price: "", mrp: "", isActive: true };
         const dlg = openModal(`<h2>${study ? "Edit study" : "New study"}</h2>
             <form data-form="study" class="rlh-grid" novalidate>
                 <label class="rlh-field" style="grid-column:1/-1"><span>Name</span><input type="text" name="name" value="${esc(s.name)}" maxlength="120" required autofocus></label>
@@ -314,6 +330,7 @@
                 <label class="rlh-field"><span>Report template</span><select name="templateId">${templateOptions(s.modality, s.templateId)}</select></label>
                 <label class="rlh-field"><span>Body part</span><input type="text" name="bodyPart" value="${esc(s.bodyPart)}" maxlength="60"></label>
                 <label class="rlh-field" style="grid-column:1/-1"><span>Views (comma separated)</span><input type="text" name="views" value="${esc((s.views || []).join(", "))}" placeholder="e.g. AP, Lateral"></label>
+                <label class="rlh-field" style="grid-column:1/-1"><span>Other names (comma separated)</span><input type="text" name="aliases" value="${esc((s.aliases || []).join(", "))}" maxlength="1200" placeholder="e.g. Chest X-Ray, CXR, Chest PA"><small>Booking search finds the study by any of these names.</small></label>
                 <label class="rlh-field"><span>Price (₹)</span><input type="number" name="price" min="0" step="0.01" value="${esc(s.price)}" required></label>
                 <label class="rlh-field"><span>MRP (₹)</span><input type="number" name="mrp" min="0" step="0.01" value="${esc(s.mrp)}"><small>Leave empty to use the price.</small></label>
                 <label class="rlh-check"><input type="checkbox" name="pcpndt" ${s.pcpndt ? "checked" : ""}> PC&amp;PNDT applies (pregnancy / pelvic USG)</label>
@@ -334,6 +351,7 @@
                 templateId: form.templateId.value || "",
                 bodyPart: form.bodyPart.value.trim(),
                 views: form.views.value.split(",").map((v) => v.trim()).filter(Boolean),
+                aliases: form.aliases.value.split(",").map((v) => v.trim()).filter(Boolean),
                 price: Number(price),
                 pcpndt: form.pcpndt.checked,
             };
@@ -357,7 +375,7 @@
     async function linkDialog() {
         await ensureTemplates();
         const dlg = openModal(`<h2>Link an existing test</h2>
-            <p class="rlh-note" style="margin:0 0 10px">Use this for an X-Ray or ultrasound test already in your Test Database: it keeps its name, price and bookings and gets a report template.</p>
+            <p class="rlh-note" style="margin:0 0 10px">Use this for an X-Ray, ultrasound, CT, MRI or other imaging test already in your Test Database: it keeps its name, price and bookings and gets a report template.</p>
             <div class="rlh-grid">
                 <label class="rlh-field" style="grid-column:1/-1"><span>Find test</span><input type="search" data-link-q placeholder="Type at least 2 letters" autofocus></label>
                 <label class="rlh-field" style="grid-column:1/-1"><span>Test</span><select data-link-test size="6"></select></label>
@@ -405,14 +423,18 @@
         const groups = {};
         for (const s of cat.studies) (groups[s.modality] = groups[s.modality] || []).push(s);
         dlg.innerHTML = `<h2>Starter studies <small style="font-weight:500;color:var(--rlh-muted)">${cat.studies.length} studies, ${cat.templates.length} templates, ${cat.phrases.total} phrases</small></h2>
-            <p class="rlh-note" style="margin:0 0 10px">Tick the studies your centre does and set your prices. Each becomes a bookable test in the "${esc(MODALITIES.XRAY)}" or "${esc(MODALITIES.USG)}" category with its report template. Nothing that already exists is changed. Prices shown are only suggestions.</p>
+            <p class="rlh-note" style="margin:0 0 10px">Tick the studies your centre does and set your prices. Each becomes a bookable test in its own category (${esc(Object.keys(groups).map((m) => MODALITIES[m] || m).join(", "))}) with its report template, and booking search finds it by its name or any other name shown in grey. Nothing that already exists is changed. Prices shown are only suggestions.</p>
+            <div class="rlh-bar" style="margin:0 0 8px">
+                <label class="rlh-field rlh-grow"><span>Find a study</span><input type="search" data-cat-q placeholder="e.g. xray knee, usg, ct brain, mri spine, mammo" autocomplete="off"></label>
+                <label class="rlh-check" style="align-self:end"><input type="checkbox" data-cat-new> Only not added</label>
+            </div>
             <div class="rlh-cat"><table class="rlh-table">
                 <thead><tr><th style="width:34px"></th><th>Study</th><th>Template</th><th>Views</th><th class="num">Price (₹)</th></tr></thead>
-                ${Object.entries(groups).map(([m, list]) => `<tbody>
-                    <tr><td colspan="5" style="background:var(--rlh-subtle)"><label class="rlh-check"><input type="checkbox" data-cat-all="${m}"> <b>${esc(MODALITIES[m] || m)}</b> (${list.length})</label></td></tr>
-                    ${list.map((s) => `<tr class="${s.installed || s.nameTaken ? "is-off" : ""}">
+                ${Object.entries(groups).map(([m, list]) => `<tbody data-cat-group="${m}">
+                    <tr><td colspan="5" style="background:var(--rlh-subtle)"><label class="rlh-check"><input type="checkbox" data-cat-all="${m}"> <b>${esc(MODALITIES[m] || m)}</b> (${list.length}${list.some((s) => s.installed) ? `, ${list.filter((s) => s.installed).length} added` : ""})</label></td></tr>
+                    ${list.map((s) => `<tr class="${s.installed || s.nameTaken ? "is-off" : ""}" data-cat-row="${esc(s.key)}" data-cat-text="${esc([s.name, s.shortName, s.bodyPart, MODALITIES[m] || m, ...(s.aliases || [])].join(" "))}" data-cat-done="${s.installed || s.nameTaken ? "1" : ""}">
                         <td><input type="checkbox" data-cat="${esc(s.key)}" data-mod="${m}" ${s.installed || s.nameTaken ? "disabled" : ""} aria-label="${esc(s.name)}"></td>
-                        <td><b>${esc(s.name)}</b>${s.installed ? "<small>Already added</small>" : s.nameTaken ? "<small>A test with this name exists: use Link existing test</small>" : ""}${s.pcpndt ? ` <span class="rlh-pill is-bad">PC&amp;PNDT</span>` : ""}</td>
+                        <td><b>${esc(s.name)}</b>${s.installed ? "<small>Already added</small>" : s.nameTaken ? "<small>A test with this name exists: use Link existing test</small>" : ""}${s.pcpndt ? ` <span class="rlh-pill is-bad">PC&amp;PNDT</span>` : ""}${(s.aliases || []).length ? `<small style="color:var(--rlh-muted)">Also: ${esc(s.aliases.join(", "))}</small>` : ""}</td>
                         <td>${esc(s.template)}</td>
                         <td>${esc((s.views || []).join(", "))}</td>
                         <td class="num"><input type="number" min="0" step="1" data-cat-price="${esc(s.key)}" value="${esc(s.price)}" ${s.installed || s.nameTaken ? "disabled" : ""}></td>
@@ -428,12 +450,34 @@
             const n = dlg.querySelectorAll("[data-cat]:checked").length;
             dlg.querySelector("[data-cat-count]").textContent = `${n} selected`;
         };
+        const catQuery = dlg.querySelector("[data-cat-q]");
+        const onlyNew = dlg.querySelector("[data-cat-new]");
+        const applyCatFilter = () => {
+            const q = catQuery.value.trim();
+            const newOnly = onlyNew.checked;
+            dlg.querySelectorAll("[data-cat-group]").forEach((group) => {
+                let shown = 0;
+                group.querySelectorAll("[data-cat-row]").forEach((row) => {
+                    const visible = matchesWords(row.dataset.catText, q) && !(newOnly && row.dataset.catDone);
+                    row.hidden = !visible;
+                    if (visible) shown += 1;
+                });
+                group.hidden = shown === 0;
+            });
+        };
+        catQuery.addEventListener("input", applyCatFilter);
         dlg.addEventListener("change", (e) => {
+            if (e.target === onlyNew) {
+                applyCatFilter();
+                return;
+            }
             const all = e.target.dataset.catAll;
-            if (all) dlg.querySelectorAll(`[data-cat][data-mod="${all}"]:not(:disabled)`).forEach((cb) => { cb.checked = e.target.checked; });
+            // ticks only the studies the search shows
+            if (all) dlg.querySelectorAll(`[data-cat][data-mod="${all}"]:not(:disabled)`).forEach((cb) => { if (!cb.closest("tr").hidden) cb.checked = e.target.checked; });
             count();
         });
         count();
+        catQuery.focus();
         dlg.querySelector('[data-modal="save"]').addEventListener("click", async (e) => {
             const studies = [...dlg.querySelectorAll("[data-cat]:checked")].map((cb) => ({ key: cb.dataset.cat, price: Number(dlg.querySelector(`[data-cat-price="${CSS.escape(cb.dataset.cat)}"]`).value) }));
             const phrases = dlg.querySelector("[data-cat-phrases]").checked;

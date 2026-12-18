@@ -446,6 +446,53 @@
             max-width: 100%;
         }
 
+        /* The restored snapshot is old data: dimmed, with a "Refreshing…" chip on top */
+        .lf-snapshot-stage--stale > :not(.lf-snapshot-chip) {
+            opacity: 0.55;
+            filter: saturate(0.6);
+        }
+
+        .lf-snapshot-chip {
+            position: sticky;
+            top: 10px;
+            z-index: 5;
+            width: fit-content;
+            margin: 0 auto 10px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 5px 12px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 600;
+            color: #334155;
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+        }
+
+        .lf-snapshot-chip::before {
+            content: "";
+            width: 11px;
+            height: 11px;
+            border-radius: 50%;
+            border: 2px solid rgba(148, 163, 184, 0.35);
+            border-top-color: #3b82f6;
+            animation: lfSaSpin 0.7s linear infinite;
+        }
+
+        html[data-theme="dark"] .lf-snapshot-chip {
+            color: #cbd5e1;
+            background: #111827;
+            border-color: #1f2937;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .lf-snapshot-chip::before {
+                animation: none;
+            }
+        }
+
         .lf-workspace-skeleton {
             display: grid;
             gap: 16px;
@@ -745,6 +792,8 @@
                 var isValidSnapshot = Boolean(
                     snapshot &&
                     snapshot.pathname === window.location.pathname &&
+                    // only the page being opened, never another page's old view
+                    (snapshot.search || "") === window.location.search &&
                     typeof snapshot.contentHtml === "string" &&
                     snapshot.contentHtml.trim().length > 0 &&
                     (!snapshot.ts || (Date.now() - Number(snapshot.ts)) < 15 * 60 * 1000)
@@ -760,11 +809,12 @@
                     });
 
                     var stage = document.createElement("div");
-                    stage.className = "lf-snapshot-stage";
+                    // old data: dimmed with a "Refreshing…" chip until the live page commits
+                    stage.className = "lf-snapshot-stage lf-snapshot-stage--stale";
                     stage.setAttribute("data-lf-snapshot", "true");
                     stage.setAttribute("aria-hidden", "true");
                     try { stage.inert = true; } catch (e) {}
-                    stage.innerHTML = snapshot.contentHtml;
+                    stage.innerHTML = '<div class="lf-snapshot-chip">Refreshing…</div>' + snapshot.contentHtml;
                     mainContent.innerHTML = "";
                     mainContent.appendChild(stage);
                     window.__lfHasBootSnapshot = true;
@@ -818,6 +868,9 @@
     <script src="/js/top-progress.js"></script>
     <script src="/js/catalogStudioEngine.js"></script>
     <script src="/js/catalogStudioPages.js"></script>
+    <!-- Progressive loading: per-region loaders and dev-only timings -->
+    <script src="/js/lfPerf.js"></script>
+    <script src="/js/lfRegionLoader.js"></script>
     <script src="main.js"></script>
 </body>
 

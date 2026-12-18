@@ -487,7 +487,15 @@ function showRouteNavigationErrorToast(page, errorMessage, onRetry) {
   }, 8000);
 }
 
+// The snapshot is cleared only when the session ends (logout, 401, failed
+// session check). From then on this document must not save another one: the
+// pagehide/beforeunload capture would otherwise store this user's screen
+// again on the way to the login page, and the next person to sign in on the
+// tab would see it (with this user's name in the shell) until their page loads.
+let isSnapshotPersistenceBlocked = false;
+
 function clearScreenSnapshot() {
+  isSnapshotPersistenceBlocked = true;
   try {
     sessionStorage.removeItem(ADMIN_SNAPSHOT_STORAGE_KEY);
   } catch (e) {}
@@ -569,6 +577,7 @@ function serializeLiveContentForSnapshot(liveContainer) {
 
 function captureScreenSnapshot() {
   try {
+    if (isSnapshotPersistenceBlocked) return;
     if (!currentActivePage || !committedPageState) return;
     const liveContainer = getLiveContentBox();
     const contentHtml = serializeLiveContentForSnapshot(liveContainer);
@@ -1694,6 +1703,56 @@ function swapBuiltPageIntoLiveContainer(staging, liveContainer) {
 
 function waitForAnimationFrame() {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+}
+
+// ---------------------------------------------------------------------------
+// Progressive pages
+// ---------------------------------------------------------------------------
+// A page opts in by setting `window.__lfProgressivePage = true` in the first,
+// synchronous run of its own script. The shell then shows it as soon as its
+// template is mounted and its script has done its setup (window.subpageReady,
+// if set, means "layout is interactive", not "data has arrived"); each data
+// region loads on its own afterwards (see /js/lfRegionLoader.js).
+// Every other page keeps the old contract: the swap waits for subpageReady,
+// for its API calls and for a quiet DOM, so unmigrated pages behave exactly as
+// before.
+const PROGRESSIVE_READY_CAP_MS = 2500;
+// subpageReady used to be awaited without a limit: a promise that never
+// settled froze navigation. 20 s matches the stability wait's own timeout.
+const BLOCKING_READY_CAP_MS = 20000;
+
+function consumeProgressivePageFlag() {
+  const isProgressive = window.__lfProgressivePage === true;
+  window.__lfProgressivePage = false;
+  return isProgressive;
+}
+
+async function awaitSubpageReady(capMs, { swallowErrors = false } = {}) {
+  const ready = window.subpageReady;
+  if (!ready || typeof ready.then !== "function") {
+    window.subpageReady = null;
+    return;
+  }
+
+  let capTimer = null;
+  const cap = new Promise((resolve) => {
+    capTimer = window.setTimeout(() => {
+      console.warn(`subpageReady did not settle within ${capMs} ms; showing the page anyway.`);
+      resolve();
+    }, capMs);
+  });
+  const settled = swallowErrors
+    ? Promise.resolve(ready).catch((error) => {
+      console.warn("Page setup reported an error (the page handles it in place):", error);
+    })
+    : Promise.resolve(ready);
+
+  try {
+    await Promise.race([settled, cap]);
+  } finally {
+    window.clearTimeout(capTimer);
+    window.subpageReady = null;
+  }
 }
 
 async function waitForPageStability(container, session, options = {}) {
@@ -4536,6 +4595,8 @@ async function loadPage(page, Name, _id, customBaseUrl, name, options = {}) {
     !liveContainer.querySelector("[data-lf-snapshot='true'], [data-lf-boot-skeleton='true']")
   );
 
+  window.LFPerf?.routeStart(page);
+
   const transitionId = ++pageTransitionSequence;
   const pendingPageState = createPageStateRecord(page);
   const transitionSession = {
@@ -4607,6 +4668,7 @@ async function loadPage(page, Name, _id, customBaseUrl, name, options = {}) {
     if (activePageTransitionSession?.id !== transitionId) {
       return;
     }
+    window.LFPerf?.mark(page, "template");
 
     RouteBufferHud.setStage(44, "Staging layout & styles...");
     stagingContainer = createHiddenPageBuildContainer(liveContainer);
@@ -4646,6 +4708,7 @@ async function loadPage(page, Name, _id, customBaseUrl, name, options = {}) {
     RouteBufferHud.setStage(58, "Initializing page logic...");
     window.cleanupCurrentPage = null;
     window.subpageReady = null;
+    window.__lfProgressivePage = false;
     isCapturingSubpageListeners = true;
     activeSubpageCaptureTarget = pendingPageState.globalListeners;
     activeDomReadyCaptureQueue = [];
@@ -4671,21 +4734,22 @@ async function loadPage(page, Name, _id, customBaseUrl, name, options = {}) {
       window.cleanupCurrentPage = prevWindowCleanup;
     }
 
+    const isProgressivePage = consumeProgressivePageFlag();
+    window.LFPerf?.mark(page, "script");
+
     if (activePageTransitionSession?.id !== transitionId) {
       return;
     }
 
-    RouteBufferHud.setStage(70, "Waiting for live API data...");
-
-    // Subpages with an asynchronous first render can expose a readiness promise.
-    if (window.subpageReady && typeof window.subpageReady.then === "function") {
-      try {
-        await window.subpageReady;
-      } finally {
-        window.subpageReady = null;
-      }
+    if (isProgressivePage) {
+      // Shell first: wait only for the page's own setup, never for its data.
+      RouteBufferHud.setStage(82, "Rendering layout...");
+      await awaitSubpageReady(PROGRESSIVE_READY_CAP_MS, { swallowErrors: true });
+      window.LFPerf?.mark(page, "layout");
     } else {
-      window.subpageReady = null;
+      RouteBufferHud.setStage(70, "Waiting for live API data...");
+      // Subpages with an asynchronous first render can expose a readiness promise.
+      await awaitSubpageReady(BLOCKING_READY_CAP_MS);
     }
 
     if (activePageTransitionSession?.id !== transitionId) {
@@ -4696,7 +4760,12 @@ async function loadPage(page, Name, _id, customBaseUrl, name, options = {}) {
       checkAndHidePrintSettingButton(user);
     }
 
-    await waitForPageStability(stagingContainer, transitionSession);
+    if (isProgressivePage) {
+      // One frame so the staged layout is computed before it is shown.
+      await waitForAnimationFrame();
+    } else {
+      await waitForPageStability(stagingContainer, transitionSession);
+    }
     currentTimerCaptureOwner = null;
 
     if (activePageTransitionSession?.id !== transitionId) {
@@ -4752,6 +4821,12 @@ async function loadPage(page, Name, _id, customBaseUrl, name, options = {}) {
 
     highlightActiveMenuItem(page);
     RouteBufferHud.finish();
+    window.LFPerf?.mark(page, "shell");
+    if (!isProgressivePage) {
+      // A blocking page is complete when it is shown; a progressive page
+      // reports its own regions and its "settled" moment.
+      window.LFPerf?.mark(page, "settled");
+    }
 
     // Capture fresh snapshot once layout & charts settle for instant next reload
     window.requestAnimationFrame(() => {

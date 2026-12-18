@@ -36,6 +36,7 @@ import {
     getReportActionSnapshot,
     recordReportAction,
 } from "../utils/reportActions.js";
+import { getBookingExternalAttachmentCounts } from "../utils/externalReports/service.js";
 
 const normalizeOptionalEmail = (value) => String(value || "").trim().toLowerCase();
 
@@ -628,12 +629,21 @@ const getReportController = asyncHandler(async (req, res) => {
         return res.status(402).json(walletHold);
     }
 
-    const hydratedReport = await hydrateReportForResponse(reportDoc, { tenantId });
+    const [hydratedReport, extCounts] = await Promise.all([
+        hydrateReportForResponse(reportDoc, { tenantId }),
+        getBookingExternalAttachmentCounts(tenantId, [reportDoc.bookingId]).catch(() => new Map()),
+    ]);
+    const externalAttachmentSummary = extCounts.get(String(reportDoc.bookingId || "")) || {
+        count: 0,
+        defaultCount: 0,
+        expiringSoonCount: 0,
+        criticalExpiringCount: 0,
+    };
     if (walletHold) {
         res.set("Cache-Control", "private, no-store");
-        return res.status(200).json({ ...hydratedReport, walletHold });
+        return res.status(200).json({ ...hydratedReport, walletHold, externalAttachmentSummary });
     }
-    return res.status(200).json(hydratedReport);
+    return res.status(200).json({ ...hydratedReport, externalAttachmentSummary });
 });
 
 /**
@@ -693,16 +703,23 @@ const getReportControlleruser = asyncHandler(async (req, res) => {
 
     const user = await User.findOne({ tenantId }).select("pdfFormat").lean();
     const usertenant = await Tenant.findById(tenantId).select("modelType").lean();
-    const [hydratedReport, labContact] = await Promise.all([
+    const [hydratedReport, labContact, extCounts] = await Promise.all([
         hydrateReportForResponse(reportDoc, {
-            tenantId,
+            tenantId: reportDoc.tenantId || tenantId,
             pdfFormat: user?.pdfFormat,
             layerOne: usertenant?.modelType,
         }),
         resolveDueContact({ tenantId, booking: access.booking, report: reportDoc }).catch(() => null),
+        getBookingExternalAttachmentCounts(reportDoc.tenantId || tenantId, [reportDoc.bookingId]).catch(() => new Map()),
     ]);
+    const externalAttachmentSummary = extCounts.get(String(reportDoc.bookingId || "")) || {
+        count: 0,
+        defaultCount: 0,
+        expiringSoonCount: 0,
+        criticalExpiringCount: 0,
+    };
 
-    return res.status(200).json({ ...hydratedReport, labContact });
+    return res.status(200).json({ ...hydratedReport, labContact, externalAttachmentSummary });
 });
 
 const trackReportActionController = asyncHandler(async (req, res) => {

@@ -37,7 +37,8 @@ const setup = await import("../src/controllers/radiologySetup.controller.js");
 const rad = await import("../src/controllers/radiologyReport.controller.js");
 const access = await import("../src/utils/radiology/access.js");
 const { buildReportBodyHtml } = await import("../src/utils/radiology/pdf.js");
-const { fetchCatalogDocuments } = await import("../src/utils/doctorPricing.js").catch(() => ({}));
+const { fetchCatalogDocuments, buildBaseBookingCatalog } = await import("../src/utils/doctorPricing.js").catch(() => ({}));
+const { STARTER_STUDIES } = await import("../src/utils/radiology/catalog.js");
 const calc = await import("../public/js/radiologyCalc.mjs");
 
 await mongoose.connect(URI);
@@ -597,6 +598,70 @@ await check("Disable a study: hidden from the booking catalogue; old bookings an
   }
   const reopen = await call(rad.getReport, { user: actors.admin(), params: { id: String(xr._id) } });
   assert.equal(reopen.status, 200);
+});
+
+/* ============================================ the full starter catalogue */
+await check("full catalogue: every modality installs, other names are saved and sent to the booking search", async () => {
+  const cat = dataOf(await call(setup.getCatalog, { user: actors.admin() }));
+  const modalities = new Set(cat.studies.map((s) => s.modality));
+  for (const m of ["XRAY", "USG", "CT", "MRI", "MAMMO", "DEXA", "OTHER"]) assert.ok(modalities.has(m), `catalogue has ${m}`);
+  assert.ok(cat.studies.length >= 200, `catalogue size ${cat.studies.length}`);
+  assert.ok(cat.studies.find((s) => s.key === "xr-chest-pa").aliases.length > 0, "aliases listed");
+
+  const before = await testSchema.countDocuments({ tenantId: T });
+  const overview = dataOf(await call(setup.getOverview, { user: actors.admin() }));
+  assert.equal(overview.catalogUpdate, null, "installed the current catalogue: no update banner");
+
+  const keys = cat.studies.filter((s) => !s.installed && !s.nameTaken).map((s) => ({ key: s.key }));
+  const r = await call(setup.installCatalog, { user: actors.admin(), body: { studies: keys, phrases: false } });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(dataOf(r).studies, keys.length, JSON.stringify(dataOf(r).skipped));
+  assert.equal(await testSchema.countDocuments({ tenantId: T }), before + keys.length);
+
+  const ct = await testSchema.findOne({ tenantId: T, "radiology.catalogKey": "ct-brain-plain" }).lean();
+  assert.ok(ct, "CT Brain installed");
+  assert.equal(ct.sampleType, "CT Scan");
+  assert.ok(ct.radiology.templateId, "CT template linked");
+  assert.ok(Array.isArray(ct.aliases) && ct.aliases.some((a) => /ncct/i.test(a)), `CT aliases ${JSON.stringify(ct.aliases)}`);
+  const mri = await testSchema.findOne({ tenantId: T, "radiology.modality": "MRI" }).lean();
+  assert.equal(mri.sampleType, "MRI");
+  for (const s of STARTER_STUDIES) {
+    const tpl = await testSchema.findOne({ tenantId: T, "radiology.catalogKey": s.key }).select("radiology.templateId").lean();
+    if (tpl) assert.ok(tpl.radiology.templateId, `${s.key} has a template`);
+  }
+
+  if (typeof buildBaseBookingCatalog === "function") {
+    const catalog = await buildBaseBookingCatalog({ req: { user: actors.admin(), query: {}, body: {} } });
+    const chest = catalog.tests.find((t) => t.itemName === study["xr-chest-pa"].name);
+    assert.ok(chest, "chest X-Ray offered for booking");
+    assert.ok((chest.aliases || []).length > 0, "installed before aliases existed: still gets the starter aliases");
+    assert.ok((chest.searchTags || []).includes("X-Ray"), `tags ${JSON.stringify(chest.searchTags)}`);
+    const ctItem = catalog.tests.find((t) => t.itemName === ct.Name);
+    assert.ok((ctItem.searchTags || []).some((t) => /CT/.test(t)), `CT tags ${JSON.stringify(ctItem.searchTags)}`);
+    const cbc = catalog.tests.find((t) => t.itemName === "CBC");
+    if (cbc) assert.equal(cbc.aliases, undefined, "pathology test without other names sends none");
+  }
+});
+
+await check("study other names: create / edit / clear through the Radiology page", async () => {
+  const created = await call(setup.createStudy, {
+    user: actors.admin(),
+    body: { name: "CT Scan Wrist Custom", modality: "CT", price: 2500, aliases: "Wrist CT, CT Hand; Wrist CT, <b>bad</b>" },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const id = dataOf(created)._id;
+  const saved = dataOf(created).aliases;
+  assert.deepEqual(saved.slice(0, 2), ["Wrist CT", "CT Hand"], "split on , and ; with duplicates dropped");
+  assert.equal(saved.length, 3);
+  assert.ok(!saved.some((a) => /[<>]/.test(a)), "no markup kept");
+  const edited = await call(setup.updateStudy, { user: actors.admin(), params: { testId: String(id) }, body: { aliases: ["Hand CT", "ct scan wrist custom"] } });
+  assert.deepEqual(dataOf(edited).aliases, ["Hand CT"], "own name is dropped");
+  const untouched = await call(setup.updateStudy, { user: actors.admin(), params: { testId: String(id) }, body: { price: 2600 } });
+  assert.deepEqual(dataOf(untouched).aliases, ["Hand CT"], "not sent: kept");
+  const cleared = await call(setup.updateStudy, { user: actors.admin(), params: { testId: String(id) }, body: { aliases: "" } });
+  assert.deepEqual(dataOf(cleared).aliases, []);
+  const tpl = await RadiologyTemplate.findOne({ tenantId: T, catalogKey: "ct-generic" }).lean();
+  assert.ok(tpl, "generic CT template installed");
 });
 
 await mongoose.connection.db.dropDatabase();

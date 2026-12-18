@@ -10,6 +10,8 @@ import {
   extractTestSampleTypes,
   hydrateLiveCatalogSampleTypes,
 } from "./bookingPackageResolver.js";
+import { extractCategoryName } from "./categorySnapshot.js";
+import { searchAliasesForTest } from "./testAliases.js";
 
 const SELF_DOCTOR_DOB = new Date("2000-01-01T00:00:00.000Z");
 
@@ -147,6 +149,37 @@ const getMrpPriceByType = (doc, itemType) => {
   return toNumber(doc.final_price);
 };
 
+const MODALITY_SEARCH_LABEL = {
+  XRAY: "X-Ray",
+  USG: "Ultrasound",
+  CT: "CT Scan",
+  MRI: "MRI",
+  MAMMO: "Mammography",
+  DEXA: "DEXA",
+  OTHER: "Radiology",
+};
+
+// What the booking search box may match besides the name and short name:
+// other names, and tags (category, imaging modality, body part), plus the
+// item's place in the lab's own list (searchRank: breaks near-ties, so common
+// studies come first). Search only; a booking stores none of it.
+const getSearchFieldsByType = (doc, itemType) => {
+  const order = Number(doc?.order);
+  const rank = Number.isFinite(order) && order > 0 ? { searchRank: order } : {};
+  if (itemType !== "test") return rank;
+  const aliases = searchAliasesForTest(doc);
+  const tags = [
+    extractCategoryName(doc.category),
+    MODALITY_SEARCH_LABEL[doc.radiology?.modality] || "",
+    doc.radiology?.bodyPart || "",
+  ].map((tag) => String(tag || "").trim()).filter(Boolean);
+  return {
+    ...rank,
+    ...(aliases.length ? { aliases } : {}),
+    ...(tags.length ? { searchTags: [...new Set(tags)] } : {}),
+  };
+};
+
 const serializeCatalogDocument = ({ doc, itemType, bookingUserId, req }) => {
   const isAdminContext = isAdminCatalogContext(req);
   const assignedPrice = !isAdminContext
@@ -172,6 +205,7 @@ const serializeCatalogDocument = ({ doc, itemType, bookingUserId, req }) => {
     basePrice,
     mrpPrice: getMrpPriceByType(doc, itemType),
     catalogPrice: getBasePriceByType(doc, itemType),
+    ...getSearchFieldsByType(doc, itemType),
   };
 };
 
@@ -349,29 +383,60 @@ const fetchCatalogDocuments = async ({ req, bookingUserId, itemIdsByType = null 
     return query;
   };
 
+  // serializeCatalogDocument reads assignedPrices only outside the admin
+  // context, and then only the booking user's first entry. Ship just those
+  // entries (in their stored order, so the same one wins) instead of every
+  // assignee's price: the admin catalog was spending most of its time here.
+  const bookingUserKey = normalizedBookingUserId ? String(normalizedBookingUserId) : "";
+  const assignedPricesProjection = isAdminContext
+    ? null
+    : bookingUserKey
+      ? {
+          $filter: {
+            input: { $ifNull: ["$assignedPrices", []] },
+            as: "entry",
+            cond: {
+              $or: [
+                { $eq: ["$$entry.userId", normalizedBookingUserId] },
+                { $eq: ["$$entry.userId", bookingUserKey] },
+              ],
+            },
+          },
+        }
+      : 1;
+  const withAssignedPrices = (projection) => (
+    assignedPricesProjection === null
+      ? projection
+      : { ...projection, assignedPrices: assignedPricesProjection }
+  );
+
   const [tests, panels, packages] = await Promise.all([
     testSchema.aggregate([
       { $match: buildQuery("test") },
       { $sort: { Name: 1 } },
       {
-        $project: {
+        $project: withAssignedPrices({
           _id: 1,
           Name: 1,
           Short_name: 1,
+          aliases: 1,
+          category: 1,
+          "radiology.modality": 1,
+          "radiology.bodyPart": 1,
+          "radiology.catalogKey": 1,
           bookingCode: 1,
           order: 1,
           sampleType: 1,
           Price: 1,
           final_price: 1,
-          assignedPrices: 1,
-        },
+        }),
       },
     ]),
     addPannel.aggregate([
       { $match: buildQuery("panel") },
       { $sort: { name: 1 } },
       {
-        $project: {
+        $project: withAssignedPrices({
           _id: 1,
           name: 1,
           Short_name: 1,
@@ -381,15 +446,14 @@ const fetchCatalogDocuments = async ({ req, bookingUserId, itemIdsByType = null 
           sample_types: 1,
           price: 1,
           final_price: 1,
-          assignedPrices: 1,
-        },
+        }),
       },
     ]),
     Package.aggregate([
       { $match: buildQuery("package") },
       { $sort: { packageName: 1 } },
       {
-        $project: {
+        $project: withAssignedPrices({
           _id: 1,
           packageName: 1,
           bookingCode: 1,
@@ -400,8 +464,7 @@ const fetchCatalogDocuments = async ({ req, bookingUserId, itemIdsByType = null 
           pannelSample: 1,
           packageFee: 1,
           final_price: 1,
-          assignedPrices: 1,
-        },
+        }),
       },
     ]),
   ]);

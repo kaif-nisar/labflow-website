@@ -13,6 +13,7 @@ import xss from "xss-clean";
 import mongoSanitize from "express-mongo-sanitize";
 import Connect_DB from "./src/db/index.js";
 import userRouter from "./src/routes/user.routes.js";
+import externalReportRouter from "./src/routes/externalReport.routes.js";
 import qrReportRouter from "./src/routes/qrReport.routes.js";
 import radiologyRouter from "./src/routes/radiology.routes.js";
 import offlineReportRouter from "./src/routes/offlineReport.routes.js";
@@ -591,6 +592,7 @@ app.post("/api/ai/parse-lab-details", express.json(), (req, res) => {
 });
 
 app.use("/api/v1/copilot", copilotRouter);
+app.use("/api/v1/user", externalReportRouter);
 app.use("/api/v1/user", userRouter);
 app.use("/api/v1/qr-reports", qrReportRouter);
 app.use("/api/v1/offline-reports", offlineReportRouter);
@@ -616,6 +618,11 @@ app.use("/", marketingRouter);
 // When Cloudinary is enabled, stored URLs already point to Cloudinary CDN.
 // When Cloudinary is disabled (no credentials), files are saved under
 // uploads/ locally — this route makes them reachable over HTTP.
+// Never expose patient external reports directly via unauthenticated /uploads static mount
+app.use("/uploads/external-reports", (_req, res) => {
+    return res.status(403).json({ message: "Direct access to external reports is forbidden." });
+});
+
 app.use("/uploads", express.static(UPLOAD_ROOT, {
     index: false,
     maxAge: process.env.NODE_ENV === "production" ? "7d" : 0,

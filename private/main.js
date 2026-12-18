@@ -38,7 +38,12 @@ function loaderfunction() {
 
 loaderfunction();
 
+// Cleared only when the session ends; from then on nothing is saved again by
+// the pagehide/beforeunload capture (see admin.js clearScreenSnapshot).
+let isSaSnapshotPersistenceBlocked = false;
+
 function clearSuperAdminSnapshot() {
+    isSaSnapshotPersistenceBlocked = true;
     try {
         sessionStorage.removeItem(SUPERADMIN_SNAPSHOT_STORAGE_KEY);
     } catch (e) {}
@@ -540,6 +545,7 @@ function serializeSaSnapshotHtml(container) {
 
 function captureSuperAdminSnapshot() {
     try {
+        if (isSaSnapshotPersistenceBlocked) return;
         if (!currentSaActivePage || !committedSaPageState) return;
         const container = window.router?.container || document.querySelector(".content") || document.getElementById("main-content");
         const contentHtml = serializeSaSnapshotHtml(container);
@@ -598,6 +604,52 @@ async function flushSaCapturedDomReadyCallbacks(queue) {
 
 function waitForSaAnimationFrame() {
     return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+}
+
+// ---------------------------------------------------------------------------
+// Progressive pages (same contract as the admin shell)
+// A page script may set window.__lfProgressivePage = true synchronously. Its
+// window.subpageReady then means "layout ready" and the page is shown without
+// waiting for its API calls: each block loads with its own loader. Other
+// pages keep the full wait. subpageReady never blocks for ever: it is capped.
+// ---------------------------------------------------------------------------
+const SA_PROGRESSIVE_READY_CAP_MS = 2500;
+const SA_BLOCKING_READY_CAP_MS = 20000;
+
+function consumeSaProgressivePageFlag() {
+    const isProgressive = window.__lfProgressivePage === true;
+    window.__lfProgressivePage = false;
+    return isProgressive;
+}
+
+async function awaitSaSubpageReady(capMs, { swallowErrors = false } = {}) {
+    const ready = window.subpageReady;
+    if (!ready || typeof ready.then !== "function") {
+        window.subpageReady = null;
+        return;
+    }
+    let capTimer = null;
+    const cap = new Promise((resolve) => {
+        capTimer = setTimeout(() => resolve("cap"), capMs);
+    });
+    try {
+        const outcome = await Promise.race([
+            Promise.resolve(ready).then(() => "ready", (error) => {
+                if (swallowErrors) {
+                    console.warn("subpageReady rejected:", error?.message || error);
+                    return "ready";
+                }
+                throw error;
+            }),
+            cap,
+        ]);
+        if (outcome === "cap") {
+            console.warn("subpageReady did not settle within " + capMs + " ms; showing the page anyway.");
+        }
+    } finally {
+        clearTimeout(capTimer);
+        window.subpageReady = null;
+    }
 }
 
 async function waitForSaPageStability(container, session, options = {}) {
@@ -902,6 +954,7 @@ class SPARouter {
             !this.container.querySelector("[data-lf-snapshot='true'], [data-lf-boot-skeleton='true']")
         );
 
+        window.LFPerf?.routeStart(page); // dev-only timings (lf_perf_debug)
         const transitionId = ++saTransitionSequence;
         const pendingPageState = createSaPageStateRecord(page);
         const transitionSession = {
@@ -934,6 +987,7 @@ class SPARouter {
             const html = await this.fetchPageHTML(page, cacheBust, options.preFetchedHtmlPromise);
 
             if (activeSaTransitionSession?.id !== transitionId) return;
+            window.LFPerf?.mark(page, "template");
 
             SaBufferHud.setStage(44, "Staging layout & styles...");
             stagingContainer = this.createHiddenBuildContainer();
@@ -963,6 +1017,7 @@ class SPARouter {
             SaBufferHud.setStage(58, "Initializing page logic...");
             window.cleanupCurrentPage = null;
             window.subpageReady = null;
+            window.__lfProgressivePage = false;
             isSaCapturingListeners = true;
             activeSaListenerTarget = pendingPageState.globalListeners;
             activeSaDomReadyQueue = [];
@@ -988,23 +1043,27 @@ class SPARouter {
                 window.cleanupCurrentPage = prevWindowCleanup;
             }
 
+            const isProgressivePage = consumeSaProgressivePageFlag();
+
             if (activeSaTransitionSession?.id !== transitionId) return;
 
-            SaBufferHud.setStage(70, "Waiting for live API data...");
-
-            if (window.subpageReady && typeof window.subpageReady.then === "function") {
-                try {
-                    await window.subpageReady;
-                } finally {
-                    window.subpageReady = null;
-                }
+            if (isProgressivePage) {
+                // Shell first: wait only for the page's own setup, never for its data.
+                SaBufferHud.setStage(82, "Rendering layout...");
+                await awaitSaSubpageReady(SA_PROGRESSIVE_READY_CAP_MS, { swallowErrors: true });
             } else {
-                window.subpageReady = null;
+                SaBufferHud.setStage(70, "Waiting for live API data...");
+                // capped, so a page whose promise never settles cannot hang the shell
+                await awaitSaSubpageReady(SA_BLOCKING_READY_CAP_MS);
             }
 
             if (activeSaTransitionSession?.id !== transitionId) return;
 
-            await waitForSaPageStability(stagingContainer, transitionSession);
+            if (isProgressivePage) {
+                await waitForSaAnimationFrame();
+            } else {
+                await waitForSaPageStability(stagingContainer, transitionSession);
+            }
             currentSaTimerOwner = null;
 
             if (activeSaTransitionSession?.id !== transitionId) return;
@@ -1060,6 +1119,8 @@ class SPARouter {
 
             this.highlightActiveMenu(page);
             SaBufferHud.finish();
+            window.LFPerf?.mark(page, "shell");
+            if (!isProgressivePage) window.LFPerf?.mark(page, "settled");
 
             window.requestAnimationFrame(() => {
                 window.setTimeout(captureSuperAdminSnapshot, 120);

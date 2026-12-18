@@ -149,6 +149,7 @@
     deletePayloadKey = "ids",
     colCount = 8,
     searchPlaceholderMatch,
+    searchFields,
     buildMetrics,
     getPrimaryFilterOptions,
     matchesFilters,
@@ -196,12 +197,34 @@
     let flashId = "";
     let isDisposed = false;
 
+    // Smart search (public/js/lfTestSearch.js): "xray" finds "X-Ray ...",
+    // "usg" finds ultrasound, other names and small typos. The table keeps
+    // its own order; without the script the plain match below is used.
+    let searchIndex = null;
+    let searchIndexFor = null;
+    const smartSearchHits = (q) => {
+      const engine = window.LFTestSearch;
+      if (!q || typeof searchFields !== "function" || !engine || typeof engine.createIndex !== "function") return null;
+      try {
+        if (searchIndexFor !== allItems || !searchIndex || searchIndex.size !== allItems.length) {
+          searchIndexFor = allItems;
+          searchIndex = engine.createIndex(allItems, searchFields);
+        }
+        return new Set(searchIndex.search(q).map((r) => r.item));
+      } catch (error) {
+        console.error("[CatalogStudioPages] Smart search failed:", error);
+        return null;
+      }
+    };
+
     const getVisibleItems = () => {
       const q = String(searchInput?.value || "").trim().toLowerCase();
       const f1 = primaryFilterEl ? primaryFilterEl.value : "all";
       const f2 = secondaryFilterEl ? secondaryFilterEl.value : "all";
+      const hits = smartSearchHits(q);
       return allItems.filter((item) => {
-        if (q && searchPlaceholderMatch && !searchPlaceholderMatch(item, q)) return false;
+        if (q && hits && !hits.has(item)) return false;
+        if (q && !hits && searchPlaceholderMatch && !searchPlaceholderMatch(item, q)) return false;
         if (matchesFilters && !matchesFilters(item, f1, f2)) return false;
         return true;
       });
@@ -689,9 +712,17 @@
           String(t.Short_name || "").toLowerCase().includes(q) ||
           String(t.bookingCode || "").toLowerCase().includes(q) ||
           String(t.sampleType || "").toLowerCase().includes(q) ||
+          (Array.isArray(t.aliases) ? t.aliases.join(" ") : "").toLowerCase().includes(q) ||
           cat.toLowerCase().includes(q)
         );
       },
+      searchFields: (t) => ({
+        name: t.Name,
+        shortName: t.Short_name,
+        code: t.bookingCode,
+        aliases: t.aliases,
+        tags: [getCategoryName(t.category), t.sampleType, t.radiology?.bodyPart].filter(Boolean),
+      }),
       getPrimaryFilterOptions: (items) => uniqueStrings(items.map((t) => getCategoryName(t.category))).sort(),
       matchesFilters: (t, catFilter, typeFilter) => {
         if (catFilter !== "all" && getCategoryName(t.category) !== catFilter) return false;
@@ -1354,6 +1385,7 @@
     const formEl = root.querySelector("[data-cs-test-form]");
     const nameInput = root.querySelector("#cs-test-name");
     const shortInput = root.querySelector("#cs-test-short");
+    const aliasesInput = root.querySelector("#cs-test-aliases");
     const catSelect = root.querySelector("#cs-test-category");
     const sampleSelect = root.querySelector("#cs-test-sample");
     const mrpInput = root.querySelector("#cs-test-mrp");
@@ -2071,6 +2103,8 @@
         ...(isEdit ? { _id: testId } : {}),
         Name: testName,
         Short_name: String(shortInput?.value || "").trim(),
+        // other names the booking search finds the test by (comma separated)
+        ...(aliasesInput ? { aliases: String(aliasesInput.value || "").trim() } : {}),
         category,
         Price: Number.isFinite(numericMrp) ? numericMrp : numericFee,
         final_price: numericFee,
@@ -2298,6 +2332,7 @@
           } else {
             if (nameInput) nameInput.value = test.Name || "";
             if (shortInput) shortInput.value = test.Short_name || "";
+            if (aliasesInput) aliasesInput.value = Array.isArray(test.aliases) ? test.aliases.join(", ") : "";
             selectStoredValue(catSelect, resolveCategoryLabel(test.category, cats), { ignoreCase: true });
             selectStoredValue(sampleSelect, String(test.sampleType || "").trim());
             if (mrpInput) mrpInput.value = test.Price ?? "";

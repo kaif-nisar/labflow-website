@@ -285,6 +285,18 @@
                 <div class="drx-kpi-value">${esc(num(b.total))}</div>
                 <div class="drx-kpi-note">${esc(num(b.twoToTwelveMonths + b.olderThanTwelveMonths))} older than 2 months · ${esc(num(b.cancelled))} cancelled · oldest ${esc(dateOnly(b.oldest))}</div>
             </div>
+            ${(() => {
+                const ext = o.externalReports?.summary;
+                if (!ext) return "";
+                const failBadge = ext.failedDeleteCount > 0
+                    ? ` · <span class="drx-status is-critical">${esc(num(ext.failedDeleteCount))} delete retries pending</span>`
+                    : "";
+                return `<div class="drx-kpi">
+                    <div class="drx-kpi-label">External Reports (60d TTL)</div>
+                    <div class="drx-kpi-value">${esc(bytes(ext.activeBytes))}</div>
+                    <div class="drx-kpi-note">${esc(num(ext.activeCount))} active · ${esc(num(ext.expiringSoonCount))} expiring ≤7d · ${esc(num(ext.deletedAuditCount))} auto-deleted${failBadge}</div>
+                </div>`;
+            })()}
             <div class="drx-kpi">
                 <div class="drx-kpi-label">Database server</div>
                 <div class="drx-kpi-value" style="font-size:18px">MongoDB ${esc(server.version || "?")}</div>

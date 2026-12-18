@@ -1016,7 +1016,7 @@
         return syncResults;
     }
 
-    async function sendPdfByEmail({ email, pdfUrl, pdfBlob, report, clientActionId }) {
+    async function sendPdfByEmail({ email, pdfUrl, pdfBlob, report, clientActionId, includeExternal }) {
         const normalizedEmail = String(email || "").trim().toLowerCase();
         if (!SIMPLE_EMAIL_REGEX.test(normalizedEmail)) {
             throw new Error("Please enter a valid email address.");
@@ -1048,6 +1048,13 @@
         formData.append("bookingId", report?.bookingId || "");
         formData.append("patientName", report?.patientName || "");
         formData.append("clientActionId", resolvedClientActionId);
+        const resolvedIncludeExternal =
+            includeExternal !== undefined
+                ? Boolean(includeExternal)
+                : window.__labflowShareIncludeExternal !== undefined
+                ? Boolean(window.__labflowShareIncludeExternal)
+                : true;
+        formData.append("includeExternal", resolvedIncludeExternal ? "true" : "false");
 
         const response = await fetch("/api/v1/user/send-email", {
             method: "POST",

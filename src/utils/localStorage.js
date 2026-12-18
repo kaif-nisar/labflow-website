@@ -11,6 +11,12 @@ import {
 
 export const UPLOAD_ROOT = resolveRuntimePath("uploads");
 export const UPLOAD_SUBDIRECTORIES = [...DEFAULT_UPLOAD_SUBDIRECTORIES];
+export const EXTERNAL_REPORTS_SUBDIR = "external-reports";
+
+const isExternalReportPath = (value = "") => {
+    const normalized = String(value || "").trim().replace(/\\/g, "/");
+    return /(?:^|\/)external-reports\//i.test(normalized);
+};
 
 const isWithinDirectory = (targetPath, directoryPath) => {
     const relativePath = path.relative(directoryPath, targetPath);
@@ -34,6 +40,12 @@ export const getCloudinaryConfig = () => ({
 });
 
 export const isCloudinaryEnabled = () => {
+    if (
+        String(process.env.OFFLINE_MODE || "").trim().toLowerCase() === "true" ||
+        String(process.env.DISABLE_CLOUDINARY || "").trim().toLowerCase() === "true"
+    ) {
+        return false;
+    }
     const config = getCloudinaryConfig();
     return Boolean(config.cloud_name && config.api_key && config.api_secret);
 };
@@ -407,23 +419,40 @@ export const storeLocalFile = async (localFilePath, options = {}) => {
     return buildStoredFileMetadata(category, finalFileName);
 };
 
-export const deleteLocalFile = async (identifier) => {
+export const deleteLocalFile = async (identifier, options = {}) => {
     const normalizedPublicId = normalizeStoredUploadPublicId(identifier);
 
     if (ensureCloudinaryConfigured() && isCloudinaryPublicId(normalizedPublicId)) {
-        const preferredResourceType = inferCloudinaryResourceType(identifier || normalizedPublicId);
+        const preferredResourceType = options?.resourceType || inferCloudinaryResourceType(identifier || normalizedPublicId);
         const resourceTypes = [preferredResourceType, "image", "raw", "video"]
             .filter((value, index, array) => value && array.indexOf(value) === index);
 
-        for (const resourceType of resourceTypes) {
-            const result = await cloudinary.uploader.destroy(normalizedPublicId, {
-                resource_type: resourceType,
-                invalidate: true,
-            });
+        const explicitDeliveryType = options?.deliveryType || options?.type;
+        const deliveryTypes = explicitDeliveryType
+            ? [explicitDeliveryType]
+            : isExternalReportPath(normalizedPublicId)
+            ? ["authenticated", "private", "upload"]
+            : ["upload"];
 
-            if (result?.result === "ok" || result?.result === "not found") {
-                return result;
+        let sawNotFound = false;
+        for (const deliveryType of deliveryTypes) {
+            for (const resourceType of resourceTypes) {
+                const result = await cloudinary.uploader.destroy(normalizedPublicId, {
+                    resource_type: resourceType,
+                    type: deliveryType,
+                    invalidate: true,
+                });
+
+                if (result?.result === "ok") {
+                    return result;
+                }
+                if (result?.result === "not found") {
+                    sawNotFound = true;
+                }
             }
+        }
+        if (sawNotFound) {
+            return { result: "not found" };
         }
     }
 
@@ -443,6 +472,227 @@ export const deleteLocalFile = async (identifier) => {
 
         throw error;
     }
+};
+
+export const formatExternalExpiryTag = (expiresAt) => {
+    const d = expiresAt instanceof Date ? expiresAt : new Date(expiresAt || Date.now());
+    const valid = Number.isNaN(d.getTime()) ? new Date() : d;
+    return `exp-${valid.toISOString().slice(0, 10)}`;
+};
+
+export const buildExternalReportFolderParts = (tenantId, bookingId) => {
+    const safeTenant = sanitizeSegment(String(tenantId || "tenant"), "tenant");
+    const safeBooking = sanitizeSegment(String(bookingId || "booking"), "booking");
+    const relativeFolder = `${EXTERNAL_REPORTS_SUBDIR}/${safeTenant}/${safeBooking}`;
+    const cloudinaryFolder = `${getCloudinaryRootFolder()}/${relativeFolder}`;
+    return { safeTenant, safeBooking, relativeFolder, cloudinaryFolder };
+};
+
+export const resolveExternalReportLocalPath = (publicId) => {
+    if (!publicId || typeof publicId !== "string") {
+        return null;
+    }
+    const normalized = String(publicId).trim().replace(/\\/g, "/").replace(/^\/+/, "");
+    if (!normalized.startsWith(`${EXTERNAL_REPORTS_SUBDIR}/`)) {
+        return null;
+    }
+    const externalRoot = path.join(UPLOAD_ROOT, EXTERNAL_REPORTS_SUBDIR);
+    const resolved = path.normalize(path.join(UPLOAD_ROOT, normalized));
+    return isWithinDirectory(resolved, externalRoot) ? resolved : null;
+};
+
+/**
+ * Store a validated external-report PDF privately on Cloudinary (resource_type: "raw",
+ * type: "authenticated", tagged for 60d expiry) or under UPLOAD_ROOT/external-reports locally.
+ * Always deletes the temporary file at localFilePath.
+ */
+export const storeExternalReportFile = async (localFilePath, options = {}) => {
+    if (!localFilePath) {
+        throw new Error("Local file path is required for external report storage.");
+    }
+
+    const sourcePath = path.resolve(localFilePath);
+    const { tenantId, bookingId, fileName, expiresAt, bytes } = options;
+    const { relativeFolder, cloudinaryFolder } = buildExternalReportFolderParts(tenantId, bookingId);
+    const parsedName = path.parse(fileName || path.basename(sourcePath));
+    const safeBaseName = sanitizeSegment(parsedName.name, "external-report").slice(0, 64);
+    const finalFileName = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}-${safeBaseName}.pdf`;
+
+    if (ensureCloudinaryConfigured()) {
+        try {
+            const stat = bytes ? { size: bytes } : await fsPromises.stat(sourcePath);
+            const uploadResult = await cloudinary.uploader.upload(sourcePath, {
+                folder: cloudinaryFolder,
+                public_id: finalFileName,
+                resource_type: "raw",
+                type: "authenticated",
+                tags: ["external-report", formatExternalExpiryTag(expiresAt)],
+                use_filename: false,
+                unique_filename: false,
+                overwrite: false,
+                invalidate: true,
+            });
+
+            return {
+                provider: "cloudinary",
+                publicId: uploadResult.public_id,
+                resourceType: uploadResult.resource_type || "raw",
+                deliveryType: "authenticated",
+                bytes: Number(uploadResult.bytes || stat.size || 0),
+            };
+        } finally {
+            await unlinkIfExists(sourcePath);
+        }
+    }
+
+    const destDir = path.join(UPLOAD_ROOT, relativeFolder);
+    await fsPromises.mkdir(destDir, { recursive: true });
+    const destinationPath = path.join(destDir, finalFileName);
+    const stat = bytes ? { size: bytes } : await fsPromises.stat(sourcePath);
+    await moveFile(sourcePath, destinationPath);
+
+    return {
+        provider: "local",
+        publicId: `${relativeFolder}/${finalFileName}`,
+        resourceType: "raw",
+        deliveryType: "local",
+        bytes: Number(stat.size || 0),
+    };
+};
+
+export const getExternalReportSignedUrl = (storage = {}, ttlSeconds = 300) => {
+    if (!storage?.publicId) {
+        throw new Error("External report storage publicId is required");
+    }
+    if (storage.provider !== "cloudinary" || !ensureCloudinaryConfigured()) {
+        return "";
+    }
+    const clampedTtl = Math.max(30, Math.min(300, Math.floor(Number(ttlSeconds) || 300)));
+    const expiresAtSec = Math.floor(Date.now() / 1000) + clampedTtl;
+    return cloudinary.utils.private_download_url(storage.publicId, "", {
+        resource_type: storage.resourceType || "raw",
+        type: storage.deliveryType || "authenticated",
+        expires_at: expiresAtSec,
+    });
+};
+
+export const readExternalReportBuffer = async (storage = {}) => {
+    if (!storage?.publicId) {
+        const err = new Error("External report file path is missing");
+        err.code = "ENOENT";
+        throw err;
+    }
+
+    if (storage.provider === "local") {
+        const localPath = resolveExternalReportLocalPath(storage.publicId);
+        if (!localPath) {
+            const err = new Error("Invalid external report local path");
+            err.code = "ENOENT";
+            throw err;
+        }
+        return fsPromises.readFile(localPath);
+    }
+
+    if (storage.provider === "cloudinary") {
+        if (!ensureCloudinaryConfigured()) {
+            throw new Error("Cloudinary storage is not configured to read cloud-backed attachment");
+        }
+        const signedUrl = getExternalReportSignedUrl(storage, 120);
+        const response = await fetch(signedUrl, {
+            method: "GET",
+            signal: AbortSignal.timeout(30000),
+        });
+        if (!response.ok) {
+            const err = new Error(`Failed to fetch external report from Cloudinary (HTTP ${response.status})`);
+            if (response.status === 404) {
+                err.code = "ENOENT";
+            }
+            throw err;
+        }
+        const arrayBuf = await response.arrayBuffer();
+        return Buffer.from(arrayBuf);
+    }
+
+    const err = new Error(`Unsupported storage provider: ${storage.provider}`);
+    err.code = "UNSUPPORTED_PROVIDER";
+    throw err;
+};
+
+async function walkExternalLocalFiles(rootDir, baseDir, results = []) {
+    let entries;
+    try {
+        entries = await fsPromises.readdir(rootDir, { withFileTypes: true });
+    } catch (error) {
+        if (error?.code === "ENOENT") {
+            return results;
+        }
+        throw error;
+    }
+
+    for (const entry of entries) {
+        const fullPath = path.join(rootDir, entry.name);
+        if (entry.isDirectory()) {
+            await walkExternalLocalFiles(fullPath, baseDir, results);
+        } else if (entry.isFile()) {
+            const stat = await fsPromises.stat(fullPath).catch(() => null);
+            const rel = path.relative(baseDir, fullPath).replace(/\\/g, "/");
+            results.push({
+                provider: "local",
+                publicId: rel,
+                resourceType: "raw",
+                deliveryType: "local",
+                bytes: Number(stat?.size || 0),
+                createdAt: stat?.birthtime || stat?.mtime || new Date(),
+                mtime: stat?.mtime || new Date(),
+            });
+        }
+    }
+    return results;
+}
+
+/**
+ * List all stored external-report files across Cloudinary (paginated via next_cursor)
+ * and the local UPLOAD_ROOT/external-reports directory for orphan / TTL sweeping.
+ */
+export const listExternalReportStorageEntries = async ({ includeLocal = true } = {}) => {
+    const entries = [];
+
+    if (ensureCloudinaryConfigured()) {
+        const prefix = `${getCloudinaryRootFolder()}/${EXTERNAL_REPORTS_SUBDIR}/`;
+        for (const deliveryType of ["authenticated", "private"]) {
+            let nextCursor;
+            do {
+                const page = await cloudinary.api.resources({
+                    type: deliveryType,
+                    resource_type: "raw",
+                    prefix,
+                    max_results: 500,
+                    tags: true,
+                    ...(nextCursor ? { next_cursor: nextCursor } : {}),
+                });
+                const resources = Array.isArray(page?.resources) ? page.resources : [];
+                for (const resItem of resources) {
+                    entries.push({
+                        provider: "cloudinary",
+                        publicId: resItem.public_id,
+                        resourceType: resItem.resource_type || "raw",
+                        deliveryType,
+                        bytes: Number(resItem.bytes || 0),
+                        createdAt: resItem.created_at ? new Date(resItem.created_at) : new Date(),
+                        tags: Array.isArray(resItem.tags) ? resItem.tags : [],
+                    });
+                }
+                nextCursor = page?.next_cursor || undefined;
+            } while (nextCursor);
+        }
+    }
+
+    if (includeLocal) {
+        const localExternalRoot = path.join(UPLOAD_ROOT, EXTERNAL_REPORTS_SUBDIR);
+        await walkExternalLocalFiles(localExternalRoot, UPLOAD_ROOT, entries);
+    }
+
+    return entries;
 };
 
 ensureUploadDirectoriesSync();

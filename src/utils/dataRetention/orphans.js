@@ -19,6 +19,7 @@ import { averageSizes, getDb, measure, sleep } from "./db.js";
 import { DOCUMENTED_RESULT_IDS, REPORT_DOCUMENTED_ROWS } from "./evidence.js";
 import { CATEGORY, DAY_MS, classifyBooking, toValidDate } from "./policy.js";
 import { tenantNameMap } from "./tenants.js";
+import { runExternalReportOrphanSweep } from "../externalReports/retention.js";
 
 const PAGE = 500;
 const SAMPLE_LIMIT = 20;
@@ -380,6 +381,11 @@ export async function runOrphanCleanup(ctx) {
         await save(stoppedReason);
     }
     const done = results.reduce((a, r) => a + (execute ? r.deleted : r.eligible), 0);
+    if (execute) {
+        await runExternalReportOrphanSweep().catch((err) =>
+            ctx.issue(`external report orphan storage sweep: ${err?.message || err}`)
+        );
+    }
     await ctx.progress({
         phase: "done",
         message: execute ? `Done: ${done} orphan record(s) deleted` : `Preview ready: ${done} orphan record(s) can be deleted`,

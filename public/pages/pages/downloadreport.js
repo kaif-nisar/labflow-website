@@ -106,6 +106,24 @@
         const meta = [data.studyName, data.year, titleCase(data.gender), formatDate(data.date || data.createdAt)].filter(Boolean);
         setText('patient-meta', meta.join(' · '));
         setReference(data.bookingId);
+        const extSummary = data?.externalAttachmentSummary;
+        const extWrap = document.getElementById('dlrExtAttachWrap');
+        const extChk = document.getElementById('dlrIncludeExternal');
+        const extLbl = $('ext-label');
+        if (!isRadiology && extWrap && extChk && Number(extSummary?.count || 0) > 0) {
+            const urlPref = params.get('includeExternal');
+            const defCount = Number(extSummary?.defaultCount || 0);
+            const totalCount = Number(extSummary?.count || 0);
+            extWrap.hidden = false;
+            extWrap.style.display = 'flex';
+            extChk.checked = urlPref !== null ? urlPref !== '0' : defCount > 0;
+            if (extLbl) {
+                extLbl.textContent = `Include attached external reports (${defCount || totalCount})`;
+            }
+        } else if (extWrap) {
+            extWrap.hidden = true;
+            extWrap.style.display = 'none';
+        }
         setStatus('download-status', '');
         showState('ready');
     }
@@ -301,6 +319,13 @@
                     DownloadPdf: false,
                     pdfFormat: report.pdfFormat,
                     layerOne: report.layerOne,
+                    includeExternal: (() => {
+                        const wrap = document.getElementById('dlrExtAttachWrap');
+                        const chk = document.getElementById('dlrIncludeExternal');
+                        if (wrap && !wrap.hidden && chk) return Boolean(chk.checked);
+                        const urlPref = params.get('includeExternal');
+                        return urlPref !== null ? urlPref !== '0' : true;
+                    })(),
                 }),
             });
 

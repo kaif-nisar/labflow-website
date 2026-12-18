@@ -91,6 +91,37 @@
     reportedit: ["ckeditor"]
   };
 
+  /*
+   * Shared code a page script pulls in with a <script> tag once it runs.
+   * ensureForPage() starts that download with <link rel="preload">, next to
+   * the template and the session check, so the page does not wait for it after
+   * its own script has loaded. It is only fetched here; the page still runs it
+   * itself. Relative URLs resolve against the shell page, like the page's
+   * <script> tags. An entry whose ready() is true is already loaded and is not
+   * fetched again.
+   * Never list a page's own script: the sub franchisee shell fetches that as
+   * text, which a preload does not serve, so it would be downloaded twice.
+   * (bookingPatientHelpers.js needs no entry: every shell loads it up front.)
+   */
+  var BOOKING_SHARED_SCRIPT = {
+    src: "pages/pages/bookingPage.shared.js",
+    ready: function () {
+      return typeof window.initLabflowBookingPage === "function";
+    }
+  };
+
+  var TEST_SEARCH_SCRIPT = {
+    src: "/js/lfTestSearch.js",
+    ready: function () {
+      return Boolean(window.LFTestSearch);
+    }
+  };
+
+  var PAGE_SCRIPTS = {
+    new_booking: [BOOKING_SHARED_SCRIPT, TEST_SEARCH_SCRIPT],
+    editbooking: [BOOKING_SHARED_SCRIPT, TEST_SEARCH_SCRIPT]
+  };
+
   var WARM_UP_LIBS = ["xlsx", "pdf", "chart"];
 
   var scriptPromises = {};
@@ -271,7 +302,37 @@
     return libs;
   }
 
+  // Once per script and document: a preload nobody uses only earns a console
+  // warning, and the browser cache serves later visits anyway.
+  var hintedScripts = {};
+
+  function preloadPageScripts(page) {
+    var key = String(page || "").split("?")[0];
+    var entries = Object.prototype.hasOwnProperty.call(PAGE_SCRIPTS, key) ? PAGE_SCRIPTS[key] : [];
+    entries.forEach(function (entry) {
+      try {
+        if (entry.ready && entry.ready()) {
+          return;
+        }
+        var link = document.createElement("link");
+        link.href = entry.src;
+        var url = link.href; // absolute, resolved against the shell page
+        if (hintedScripts[url] || findBySrc("script[src]", "src", entry.src)) {
+          return;
+        }
+        hintedScripts[url] = true;
+        link.rel = "preload";
+        link.as = "script";
+        link.setAttribute("data-lf-page-preload", key);
+        (document.head || document.documentElement).appendChild(link);
+      } catch (error) {
+        // Only a speed-up: the page loads the script itself either way.
+      }
+    });
+  }
+
   function ensureForPage(page, allowed) {
+    preloadPageScripts(page);
     return ensure(libsForPage(page, allowed));
   }
 
