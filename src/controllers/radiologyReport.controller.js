@@ -479,7 +479,8 @@ export const getBookingsRadiologyStatus = handler(async (req, res) => {
             if (st === "final" || st === "amended") summary.signed += 1;
             else if (st === "draft" || st === "amending") summary.draft += 1;
             else summary.pending += 1;
-            summary.studies.push({ testId: s.testId, name: s.name, modality: s.modality, status: st, reportId: r?._id || null });
+            // version: the last signed version (what an "amending" report prints as)
+            summary.studies.push({ testId: s.testId, name: s.name, modality: s.modality, status: st, reportId: r?._id || null, version: r?.version || 0 });
         }
         out[b.bookingId] = summary;
     }

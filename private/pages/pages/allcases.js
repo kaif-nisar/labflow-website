@@ -623,6 +623,284 @@ async function allcases() {
         }
     }
 
+    function findBookingRow(bookingId) {
+        const tbody = document.getElementById('tbody');
+        if (!tbody || !bookingId) return null;
+        return tbody.querySelector(`tr[data-booking-id="${CSS.escape(String(bookingId))}"]`);
+    }
+
+    function getDefaultExternalCount(bookingId, row) {
+        const cachedBooking = Array.isArray(currentLoadedBookings)
+            ? currentLoadedBookings.find((b) => String(b.bookingId) === String(bookingId))
+            : null;
+        if (cachedBooking) return Number(cachedBooking.externalDefaultCount || 0);
+        if (row) {
+            try {
+                return Number(JSON.parse(row.getAttribute('data-booking') || '{}')?.externalDefaultCount || 0);
+            } catch (_) { /* ignore */ }
+        }
+        return 0;
+    }
+
+    /* ---- X-Ray / USG report PDFs ----
+       Radiology studies are reported in the Radiology module (radiologyreports),
+       not in the pathology report (/user/ReportData + /user/get-pdf). A
+       radiology-only booking has no pathology report at all, so its download
+       is the signed radiology report; a mixed booking gets both. */
+    const RADIOLOGY_DOWNLOADABLE = new Set(['final', 'amended', 'amending']);
+
+    // Signed studies only. One being amended serves its last signed version
+    // (?version=N), never the unsigned draft.
+    function signedRadiologyStudies(studies) {
+        return (Array.isArray(studies) ? studies : []).filter((s) => s && s.reportId
+            && RADIOLOGY_DOWNLOADABLE.has(s.status)
+            && (s.status !== 'amending' || Number(s.version) > 0));
+    }
+
+    // { studies, radiologyOnly } from the row's status chip data, or from the
+    // server when the row was not decorated yet. null = unknown (call failed).
+    async function getRadiologyStudies(bookingId, row = null) {
+        const tr = row || findBookingRow(bookingId);
+        if (tr && tr.getAttribute('data-radiology-checked') === '1') {
+            let studies = [];
+            try { studies = JSON.parse(tr.getAttribute('data-radiology') || '[]'); } catch (_) { studies = []; }
+            return { studies: Array.isArray(studies) ? studies : [], radiologyOnly: tr.getAttribute('data-radiology-only') === '1' };
+        }
+        try {
+            const res = await fetch(`${BASE_URL}/api/v1/radiology/bookings/status`, {
+                method: 'POST',
+                credentials: 'include',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ bookingIds: [String(bookingId)] }),
+            });
+            if (!res.ok) return null;
+            const summary = ((await res.json())?.data || {})[String(bookingId)];
+            return {
+                studies: Array.isArray(summary?.studies) ? summary.studies : [],
+                radiologyOnly: Boolean(summary?.radiologyOnly),
+            };
+        } catch (_) {
+            return null;
+        }
+    }
+
+    function getRadiologyFilename(patientName, bookingId, studyName) {
+        const base = getReportFilename(patientName, bookingId).replace(/\.pdf$/i, '');
+        const study = String(studyName || '')
+            .normalize('NFKC')
+            .replace(/[<>:"/\\|?*\u0000-\u001F]/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .replace(/[. ]+$/g, '');
+        return `${base} - ${study || 'Radiology'}.pdf`;
+    }
+
+    async function downloadRadiologyStudyPdf(study, { bookingId, patientName, letterhead }) {
+        try {
+            const params = new URLSearchParams({ letterhead: letterhead === 'with' ? '1' : '0', download: '1' });
+            if (study.status === 'amending') params.set('version', String(study.version));
+            const reportUrl = `${BASE_URL}/api/v1/radiology/reports/${encodeURIComponent(study.reportId)}`;
+            const res = await fetch(`${reportUrl}/pdf?${params.toString()}`, { credentials: 'include', cache: 'no-store' });
+            const type = res.headers.get('content-type') || '';
+            if (!res.ok || !type.includes('application/pdf')) {
+                const failure = await res.json().catch(() => null);
+                return {
+                    ok: false,
+                    walletHold: failure?.code === 'WALLET_NEGATIVE' ? failure : null,
+                    message: failure?.message || '',
+                };
+            }
+            const pdfUrl = URL.createObjectURL(await res.blob());
+            const link = document.createElement('a');
+            link.href = pdfUrl;
+            link.download = getRadiologyFilename(patientName, bookingId, study.name);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            setTimeout(() => URL.revokeObjectURL(pdfUrl), 500);
+            fetch(`${reportUrl}/track`, {
+                method: 'POST',
+                credentials: 'include',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: 'downloadPdf' }),
+            }).catch(() => {});
+            return { ok: true };
+        } catch (error) {
+            console.error(`Error downloading radiology report ${study?.reportId}:`, error);
+            return { ok: false, message: '' };
+        }
+    }
+
+    // Each signed study as its own PDF, with the page's letterhead choice.
+    async function downloadRadiologyReports(bookingId, patientName, studies, onStatus = null) {
+        const list = signedRadiologyStudies(studies);
+        if (!list.length) {
+            return { ok: false, count: 0, failed: 0, message: `No signed X-Ray / USG report yet for booking ${bookingId}.` };
+        }
+        const letterhead = getLetterheadPreference();
+        let count = 0;
+        let message = '';
+        for (let i = 0; i < list.length; i++) {
+            onStatus?.({
+                status: `Generating ${list[i].name || 'X-Ray / USG report'}${list.length > 1 ? ` (${i + 1}/${list.length})` : ''}...`,
+                percent: Math.round(40 + (i / list.length) * 55),
+            });
+            const result = await downloadRadiologyStudyPdf(list[i], { bookingId, patientName, letterhead });
+            if (result.walletHold) {
+                return { ok: false, count, failed: list.length - count, walletHold: result.walletHold };
+            }
+            if (result.ok) count += 1;
+            else message = result.message || message;
+        }
+        return {
+            ok: count > 0,
+            count,
+            failed: list.length - count,
+            message: count ? '' : (message || `X-Ray / USG report download failed for booking ${bookingId}.`),
+        };
+    }
+
+    // The pathology report PDF alone (no external attachments).
+    async function downloadPathologyReport(bookingId, patientName, onStatus = null) {
+        try {
+            const patientDetails = await fetchReportData(bookingId);
+            if (patientDetails?.walletHold) {
+                return { ok: false, walletHold: patientDetails.walletHold };
+            }
+            if (!patientDetails || !patientDetails._id) {
+                return { ok: false, message: `Report data not found for booking ${bookingId}.` };
+            }
+
+            const resolvedPatientName = patientDetails.patientName || patientDetails.PatientName || patientName || ('Report_' + bookingId);
+            onStatus?.({
+                patientName: resolvedPatientName,
+                status: 'Applying letterhead, digital signatures & generating PDF...',
+                percent: 70,
+            });
+
+            const result = await autogeneratingpdf({
+                value1: patientDetails._id,
+                bookingId: bookingId,
+                startDate: getLetterheadPreference(),
+                patientname: resolvedPatientName,
+                skipLoader: true
+            });
+            return { ...result, patientName: resolvedPatientName };
+        } catch (error) {
+            console.error(`Error downloading report for booking ${bookingId}:`, error);
+            return { ok: false, message: '' };
+        }
+    }
+
+    /**
+     * Everything "Download" gives for one booking: the pathology report (merged
+     * with its default external attachments when it has any) and every signed
+     * X-Ray / USG report as its own PDF.
+     * -> { ok, walletHold, message, radiologyOnly, pathologyOk, radiologyCount, radiologyFailed, patientName }
+     */
+    async function downloadBookingReports(bookingId, patientName, { row = null, includeExternal = true, onStatus = null } = {}) {
+        const radiology = await getRadiologyStudies(bookingId, row);
+        const studies = signedRadiologyStudies(radiology?.studies);
+        const radiologyOnly = Boolean(radiology?.radiologyOnly);
+        const extCtrl = includeExternal && getDefaultExternalCount(bookingId, row) > 0
+            ? await ensureExternalReportsController().catch(() => null)
+            : null;
+        const quietExt = { skipOverlay: true, quietToast: true, skipWalletModal: true };
+
+        if (radiologyOnly && !studies.length) {
+            return {
+                ok: false,
+                radiologyOnly,
+                message: `No signed X-Ray / USG report yet for booking ${bookingId}. Sign it in the radiology report editor first.`,
+            };
+        }
+
+        let pathology = null;
+        if (!radiologyOnly) {
+            if (extCtrl) {
+                onStatus?.({ status: 'Merging report with external attachments...', percent: 55 });
+                pathology = await extCtrl.quickDownloadCombined(bookingId, patientName, quietExt);
+            } else {
+                pathology = await downloadPathologyReport(bookingId, patientName, onStatus);
+            }
+            if (pathology?.walletHold) return { ok: false, walletHold: pathology.walletHold };
+        }
+
+        let radiologyResult = { count: 0, failed: 0, message: '' };
+        if (studies.length) {
+            radiologyResult = await downloadRadiologyReports(bookingId, patientName, studies, onStatus);
+            if (radiologyResult.walletHold) return { ok: false, walletHold: radiologyResult.walletHold };
+        }
+
+        // Radiology-only booking with default attachments: the combined report
+        // falls back to the attachments alone when there is no pathology report.
+        if (radiologyOnly && extCtrl && radiologyResult.count) {
+            await extCtrl.quickDownloadCombined(bookingId, patientName, quietExt);
+        }
+
+        const pathologyOk = Boolean(pathology?.ok);
+        return {
+            ok: radiologyOnly ? radiologyResult.count > 0 : pathologyOk,
+            radiologyOnly,
+            pathologyOk,
+            radiologyCount: radiologyResult.count,
+            radiologyFailed: radiologyResult.failed,
+            externalSkipped: Number(pathology?.skippedCount || 0),
+            patientName: pathology?.patientName || patientName,
+            message: (!radiologyOnly && !pathologyOk) ? (pathology?.message || '') : (radiologyResult.message || ''),
+        };
+    }
+
+    // One booking's download with the progress overlay and a result toast.
+    async function runBookingDownload(bookingId, patientName, { row = null, includeExternal = true } = {}) {
+        ReportDownloadBuffer.show({
+            title: 'Generating Clinical Report',
+            bookingId: bookingId,
+            patientName: patientName,
+            status: 'Fetching patient diagnostics & test data...',
+            percent: 25
+        });
+
+        const result = await downloadBookingReports(bookingId, patientName, {
+            row,
+            includeExternal,
+            onStatus: (update) => ReportDownloadBuffer.update(update),
+        });
+        const name = result.patientName || patientName || bookingId;
+        const radCount = Number(result.radiologyCount || 0);
+        const radFailed = Number(result.radiologyFailed || 0);
+        const radLabel = (n) => `${n} X-Ray / USG report${n === 1 ? '' : 's'}`;
+        const extSkipped = Number(result.externalSkipped || 0);
+        const radFailNote = (radFailed ? ` ${radLabel(radFailed)} could not be downloaded.` : '')
+            + (extSkipped ? ` ${extSkipped} external report${extSkipped === 1 ? '' : 's'} could not be read and ${extSkipped === 1 ? 'was' : 'were'} left out. Please re-upload ${extSkipped === 1 ? 'it' : 'them'}.` : '');
+        const okTone = radFailed ? 'error' : (extSkipped ? 'info' : 'success');
+
+        if (result.ok) {
+            ReportDownloadBuffer.update({ status: 'Report ready! Saving to your downloads...', percent: 100 });
+            ReportDownloadBuffer.hide(500);
+        } else {
+            ReportDownloadBuffer.hide(100);
+        }
+
+        if (result.walletHold) {
+            // The notice explains who booked it and the negative balance.
+            window.LabFlowReportHold?.show(result.walletHold);
+            showAppToast(`Report not downloaded: booking ${bookingId} is on hold because the booking wallet balance is negative.`, 'error');
+        } else if (result.ok && result.radiologyOnly) {
+            showAppToast(`${radCount === 1 ? 'X-Ray / USG report' : radLabel(radCount)} downloaded for ${name}!${radFailNote}`, okTone);
+        } else if (result.ok) {
+            showAppToast(radCount
+                ? `Report and ${radLabel(radCount)} downloaded for ${name}!${radFailNote}`
+                : `Report downloaded successfully for ${name}!${radFailNote}`, okTone);
+        } else if (radCount) {
+            // Mixed booking: the radiology part came, the pathology part did not.
+            showAppToast(`${radLabel(radCount)} downloaded, but the pathology report could not be generated for booking ${bookingId}.${result.message ? ` ${result.message}` : ''}`, 'error');
+        } else {
+            showAppToast(result.message || `Download failed for booking ${bookingId}. Please try again.`, 'error');
+        }
+        return result;
+    }
+
     // Single report download triggered by clicking Booking ID badge
     async function downloadSingleReport(badgeElement) {
         if (!badgeElement || badgeElement.classList.contains('is-loading')) return;
@@ -638,117 +916,19 @@ async function allcases() {
         }
 
         const patientName = badgeElement.getAttribute('data-patient-name') || (row ? row.getAttribute('data-patient-name') : '');
-        const cachedBooking = Array.isArray(currentLoadedBookings)
-            ? currentLoadedBookings.find((b) => String(b.bookingId) === String(bookingId))
-            : null;
-        let defaultExtCount = Number(cachedBooking?.externalDefaultCount || 0);
-        if (!cachedBooking && row) {
-            try {
-                const rowBooking = JSON.parse(row.getAttribute('data-booking') || '{}');
-                defaultExtCount = Number(rowBooking?.externalDefaultCount || 0);
-            } catch (_) { /* ignore */ }
-        }
-        if (defaultExtCount > 0) {
-            const extCtrl = await ensureExternalReportsController().catch(() => null);
-            if (extCtrl) {
-                await extCtrl.quickDownloadCombined(bookingId, patientName);
-                return;
-            }
-        }
         const originalHTML = badgeElement.innerHTML;
         badgeElement.classList.add('is-loading');
         badgeElement.innerHTML = `<i class="fas fa-spinner fa-spin"></i> <span>Generating...</span>`;
 
-        ReportDownloadBuffer.show({
-            title: 'Generating Clinical Report',
-            bookingId: bookingId,
-            patientName: patientName,
-            status: 'Fetching patient diagnostics & test data...',
-            percent: 25
-        });
-
         try {
-            const patientDetails = await fetchReportData(bookingId);
-            if (patientDetails?.walletHold) {
-                throw Object.assign(new Error('Report on hold'), { walletHold: patientDetails.walletHold });
-            }
-            if (!patientDetails || !patientDetails._id) {
-                throw new Error('No report data returned for this booking.');
-            }
-
-            const resolvedPatientName = patientDetails.patientName || patientDetails.PatientName || patientName || ('Report_' + bookingId);
-            const letterPadOption = getLetterheadPreference();
-
-            ReportDownloadBuffer.update({
-                patientName: resolvedPatientName,
-                status: 'Applying letterhead, digital signatures & generating PDF...',
-                percent: 70
-            });
-
-            const result = await autogeneratingpdf({
-                value1: patientDetails._id,
-                bookingId: bookingId,
-                startDate: letterPadOption,
-                patientname: resolvedPatientName,
-                skipLoader: true
-            });
-
-            if (!result.ok) {
-                throw Object.assign(new Error('PDF generation failed on server.'), {
-                    walletHold: result.walletHold,
-                    serverMessage: result.message,
-                });
-            }
-
-            ReportDownloadBuffer.update({
-                status: 'Report ready! Saving to your downloads...',
-                percent: 100
-            });
-            ReportDownloadBuffer.hide(500);
-
-            showAppToast(`Report downloaded successfully for ${resolvedPatientName}!`, 'success');
+            await runBookingDownload(bookingId, patientName, { row });
         } catch (error) {
             console.error(`Error downloading report for booking ${bookingId}:`, error);
             ReportDownloadBuffer.hide(100);
-            if (error?.walletHold) {
-                // The notice explains who booked it and the negative balance.
-                window.LabFlowReportHold?.show(error.walletHold);
-                showAppToast(`Report not downloaded: booking ${bookingId} is on hold because the booking wallet balance is negative.`, 'error');
-            } else {
-                showAppToast(error?.serverMessage || `Download failed for booking ${bookingId}. Please try again.`, 'error');
-            }
+            showAppToast(`Download failed for booking ${bookingId}. Please try again.`, 'error');
         } finally {
             badgeElement.classList.remove('is-loading');
             badgeElement.innerHTML = originalHTML;
-        }
-    }
-
-    async function downloadReportForBooking(bookingId, patientName, skipLoader = true) {
-        try {
-            const patientDetails = await fetchReportData(bookingId);
-            const letterPadOption = getLetterheadPreference();
-
-            if (patientDetails?.walletHold) {
-                return { ok: false, walletHold: patientDetails.walletHold };
-            }
-            if (!patientDetails || !patientDetails._id) {
-                console.error('Could not find report data for', bookingId);
-                showAppToast(`Report data not found for booking ${bookingId}`, 'error');
-                return { ok: false, message: `Report data not found for booking ${bookingId}` };
-            }
-
-            const resolvedPatientName = patientDetails.patientName || patientDetails.PatientName || patientName || ('Report_' + bookingId);
-
-            return await autogeneratingpdf({
-                value1: patientDetails._id,
-                bookingId: bookingId,
-                startDate: letterPadOption,
-                patientname: resolvedPatientName,
-                skipLoader: skipLoader
-            });
-        } catch (error) {
-            console.error(`Error downloading report for booking ${bookingId}:`, error);
-            return { ok: false, message: '' };
         }
     }
 
@@ -785,7 +965,8 @@ async function allcases() {
             return {
                 bookingId: cb.getAttribute('data-booking-id') || (badge ? badge.getAttribute('data-booking-id') : ''),
                 patientName: badge ? badge.getAttribute('data-patient-name') : '',
-                status: row ? row.getAttribute('data-status') : ''
+                status: row ? row.getAttribute('data-status') : '',
+                row
             };
         }).filter(item => item.bookingId && isDownloadEligible(item.status));
 
@@ -835,23 +1016,9 @@ async function allcases() {
                     status: `Downloading (${i + 1}/${itemsToDownload.length}): ${item.patientName || item.bookingId}...`
                 });
 
-                const cachedBooking = Array.isArray(currentLoadedBookings)
-                    ? currentLoadedBookings.find((b) => String(b.bookingId) === String(item.bookingId))
-                    : null;
-                let result = null;
-                if (Number(cachedBooking?.externalDefaultCount || 0) > 0) {
-                    const extCtrl = await ensureExternalReportsController().catch(() => null);
-                    if (extCtrl) {
-                        result = await extCtrl.quickDownloadCombined(item.bookingId, item.patientName, {
-                            skipOverlay: true,
-                            quietToast: true,
-                            skipWalletModal: true,
-                        });
-                    }
-                }
-                if (!result) {
-                    result = await downloadReportForBooking(item.bookingId, item.patientName, true);
-                }
+                // pathology report (+ default attachments) and signed X-Ray / USG reports
+                const result = await downloadBookingReports(item.bookingId, item.patientName, { row: item.row })
+                    .catch(() => ({ ok: false }));
                 if (result?.ok) downloaded.push(item.bookingId);
                 else if (result?.walletHold) heldReports.push(result.walletHold);
                 else failedReports.push(item.bookingId);
@@ -900,7 +1067,8 @@ async function allcases() {
             const badge = row ? row.querySelector('.booking-id-badge') : null;
             return {
                 bookingId: cb.getAttribute('data-booking-id') || (badge ? badge.getAttribute('data-booking-id') : ''),
-                status: row ? row.getAttribute('data-status') : ''
+                status: row ? row.getAttribute('data-status') : '',
+                row
             };
         }).filter(item => item.bookingId && isDownloadEligible(item.status));
 
@@ -908,6 +1076,9 @@ async function allcases() {
             showAppToast('Please select at least two eligible bookings to merge.', 'error');
             return;
         }
+        // The merged PDF holds pathology reports only: an X-Ray / USG-only
+        // booking has none, so it is left out (and named) instead of failing.
+        const radiologyOnlySkipped = [];
 
         ReportDownloadBuffer.show({
             title: 'Merging Clinical Reports',
@@ -927,6 +1098,11 @@ async function allcases() {
                     percent: Math.round(15 + (i / selectedItems.length) * 45),
                     status: `Fetching report ${i + 1} of ${selectedItems.length} (${item.bookingId})...`
                 });
+                const radiology = await getRadiologyStudies(item.bookingId, item.row);
+                if (radiology?.radiologyOnly) {
+                    radiologyOnlySkipped.push(item.bookingId);
+                    continue;
+                }
                 const patientDetails = await fetchReportData(item.bookingId);
                 if (patientDetails?.walletHold) {
                     // Keep held reports in the request: the server refuses the
@@ -937,8 +1113,13 @@ async function allcases() {
                 }
             }
 
+            const skippedNote = radiologyOnlySkipped.length
+                ? ` X-Ray / USG-only booking${radiologyOnlySkipped.length === 1 ? '' : 's'} ${radiologyOnlySkipped.join(', ')} ${radiologyOnlySkipped.length === 1 ? 'is' : 'are'} not part of a merge: download ${radiologyOnlySkipped.length === 1 ? 'it' : 'them'} separately.`
+                : '';
             if (reportIds.length < 2) {
-                throw new Error('Not enough valid reports available to merge.');
+                throw Object.assign(new Error('Not enough valid reports available to merge.'), {
+                    serverMessage: `Not enough pathology reports to merge.${skippedNote}`,
+                });
             }
 
             ReportDownloadBuffer.update({
@@ -990,7 +1171,7 @@ async function allcases() {
             });
             ReportDownloadBuffer.hide(600);
 
-            showAppToast(`Successfully merged ${reportIds.length} reports!`, 'success');
+            showAppToast(`Successfully merged ${reportIds.length} reports!${skippedNote}`, skippedNote ? 'info' : 'success');
         } catch (error) {
             console.error('Error merging reports:', error);
             ReportDownloadBuffer.hide(200);
@@ -1974,7 +2155,12 @@ async function allcases() {
                     showAppToast(err?.message || "Could not open External Reports.", "error");
                 }
             } else if (action === "download-without-external") {
-                await downloadReportForBooking(bookingId, booking?.patientName || "", false);
+                await runBookingDownload(bookingId, booking?.patientName || "", { row, includeExternal: false })
+                    .catch((err) => {
+                        console.error(`Error downloading report for booking ${bookingId}:`, err);
+                        ReportDownloadBuffer.hide(100);
+                        showAppToast(`Download failed for booking ${bookingId}. Please try again.`, "error");
+                    });
             } else if (action === "download-external-only") {
                 try {
                     const extCtrl = await ensureExternalReportsController();
@@ -2116,12 +2302,18 @@ async function allcases() {
         if (seq !== radiologyStatusSeq) return;
         const tbody = document.getElementById("tbody");
         if (!tbody) return;
+        // Every asked row is now known: no studies = no radiology (downloads skip the extra call).
+        ids.forEach((bookingId) => {
+            const row = tbody.querySelector(`tr[data-booking-id="${CSS.escape(String(bookingId))}"]`);
+            if (row) row.setAttribute("data-radiology-checked", "1");
+        });
         Object.entries(data).forEach(([bookingId, summary]) => {
             const row = tbody.querySelector(`tr[data-booking-id="${CSS.escape(bookingId)}"]`);
-            const cell = row ? row.querySelector(".tests-td") : null;
-            if (!row || !cell || cell.querySelector(".lf-rad-chip")) return;
+            if (!row) return;
             row.setAttribute("data-radiology", JSON.stringify(summary.studies || []));
             if (summary.radiologyOnly) row.setAttribute("data-radiology-only", "1");
+            const cell = row.querySelector(".tests-td");
+            if (!cell || cell.querySelector(".lf-rad-chip")) return;
             const done = summary.signed === summary.total;
             const tone = done ? "is-done" : summary.draft ? "is-draft" : "is-pending";
             const text = done ? `${summary.total > 1 ? `${summary.total} ` : ""}signed` : summary.draft ? `${summary.signed}/${summary.total} signed · draft` : `${summary.signed}/${summary.total} to report`;
@@ -2301,9 +2493,7 @@ async function allcases() {
             if (badge) {
                 e.preventDefault();
                 e.stopPropagation();
-                // radiology-only booking: its report is the radiology report
-                const badgeRow = badge.closest("tr");
-                if (badgeRow && badgeRow.getAttribute("data-radiology-only") === "1" && openRadiologyForRow(badgeRow)) return;
+                // radiology-only bookings download their signed X-Ray / USG report here too
                 await downloadSingleReport(badge);
                 return;
             }
