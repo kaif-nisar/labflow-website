@@ -3,7 +3,7 @@ import fs from "node:fs";
 import fsPromises from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { PDFDocument, rgb } from "pdf-lib";
+import { PDFDocument, PDFDict, PDFName, rgb } from "pdf-lib";
 import { createCanvas } from "canvas";
 
 // Use an isolated local runtime root so local storage tests never touch repo uploads/
@@ -225,9 +225,11 @@ try {
 
         const twoPageExt = await makePdf(2, "Ext");
         let bgCalls = 0;
-        const mockApplyBg = async (buf, url) => {
+        let sawMultiplyFlag = false;
+        const mockApplyBg = async (buf, url, opts) => {
             bgCalls += 1;
             assert.equal(url, "/uploads/logos/lh.png");
+            sawMultiplyFlag = Boolean(opts?.multiplyForeground);
             return buf;
         };
 
@@ -243,6 +245,7 @@ try {
             applyBackgroundFn: mockApplyBg,
         });
         assert.equal(bgCalls, 1);
+        assert.equal(sawMultiplyFlag, true);
         const previewDoc = await PDFDocument.load(previewBuf);
         assert.equal(previewDoc.getPageCount(), 1);
 
@@ -259,6 +262,40 @@ try {
         assert.equal(bgCalls, 1);
         const noLhDoc = await PDFDocument.load(noLhBuf);
         assert.equal(noLhDoc.getPageCount(), 2);
+
+        // Real addBackgroundToPdf compositing on JPG and white-bg PDF using PNG & PDF letterheads
+        const assertHasMultiplyExtGState = (loadedDoc) => {
+            const page = loadedDoc.getPage(0);
+            const resources = page.node.Resources();
+            const extGs = resources?.lookup(PDFName.of("ExtGState"), PDFDict);
+            assert.ok(extGs, "Expected ExtGState resource on composited page");
+            const mulState = extGs.lookup(PDFName.of("LF_MUL"), PDFDict);
+            assert.ok(mulState, "Expected LF_MUL graphics state on composited page");
+            assert.equal(mulState.get(PDFName.of("BM")), PDFName.of("Multiply"));
+        };
+
+        const lhPng = makePngBuffer();
+        const lhDataUrl = `data:image/png;base64,${lhPng.toString("base64")}`;
+        const extJpgNormalized = await validateAndNormalizeExternalUpload(makeJpgBuffer());
+        const jpgWithLh = await transformExternalPdfBuffer(extJpgNormalized.pdfBuffer, {
+            fitMode: "fit-inside-safe-area",
+            applyLetterhead: true,
+            backgroundTemplateUrl: lhDataUrl,
+        });
+        const jpgWithLhDoc = await PDFDocument.load(jpgWithLh);
+        assert.equal(jpgWithLhDoc.getPageCount(), 1);
+        assertHasMultiplyExtGState(jpgWithLhDoc);
+
+        const lhPdf = await makePdf(1, "Letterhead");
+        const lhPdfDataUrl = `data:application/pdf;base64,${lhPdf.toString("base64")}`;
+        const pdfWithPdfLh = await transformExternalPdfBuffer(twoPageExt, {
+            fitMode: "overlay",
+            applyLetterhead: true,
+            backgroundTemplateUrl: lhPdfDataUrl,
+        });
+        const pdfWithPdfLhDoc = await PDFDocument.load(pdfWithPdfLh);
+        assert.equal(pdfWithPdfLhDoc.getPageCount(), 2);
+        assertHasMultiplyExtGState(pdfWithPdfLhDoc);
     });
 
     await test("crop/fitMode validation bounds & display text XSS stripping", () => {
@@ -340,6 +377,99 @@ try {
             () => localStorage.readExternalReportBuffer(stored),
             (err) => err.code === "ENOENT"
         );
+    });
+
+    await test("blank (content-less) pages survive crop, fit-inside-safe-area and overlay+letterhead", async () => {
+        const doc = await PDFDocument.create();
+        doc.addPage([595.28, 841.89]).drawText("Result page", { x: 40, y: 780, size: 14 });
+        doc.addPage([595.28, 841.89]); // blank separator page with no content stream
+        doc.addPage([595.28, 841.89]).drawText("Notes page", { x: 40, y: 780, size: 14 });
+        const withBlank = Buffer.from(await doc.save());
+
+        for (const opts of [
+            { fitMode: "fit-inside-safe-area" },
+            { fitMode: "overlay", cropTopMm: 12, cropBottomMm: 8 },
+            { fitMode: "overlay", applyLetterhead: true, backgroundTemplateUrl: `data:image/png;base64,${makePngBuffer().toString("base64")}` },
+        ]) {
+            const out = await transformExternalPdfBuffer(withBlank, opts);
+            const outDoc = await PDFDocument.load(out);
+            assert.equal(outDoc.getPageCount(), 3, `blank page lost or crashed for ${JSON.stringify(opts).slice(0, 60)}`);
+        }
+    });
+
+    await test("addBackgroundToPdf hands back the original PDF (never null) on an unexpected failure", async () => {
+        const { addBackgroundToPdf } = await import("../src/utils/pdfBackground.js");
+        const input = await makePdf(2, "Report");
+        const lhDataUrl = `data:image/png;base64,${makePngBuffer().toString("base64")}`;
+        const explodingOptions = {
+            get multiplyForeground() {
+                throw new Error("simulated compositing failure");
+            },
+        };
+        const out = await addBackgroundToPdf(input, lhDataUrl, explodingOptions);
+        assert.ok(out, "must not return null");
+        assert.equal((await PDFDocument.load(out)).getPageCount(), 2);
+        assert.equal(await addBackgroundToPdf(null, lhDataUrl), null, "no input is still null");
+    });
+
+    await test("external attachments render in isolation: missing/corrupt files are skipped, letterhead lookup failure is not fatal", async () => {
+        const { renderExternalAttachmentsSafely, appendExternalAttachmentsToPdf } = await import(
+            "../src/utils/externalReports/service.js"
+        );
+        const goodPdf = await makePdf(2, "Good");
+        const files = { good: goodPdf, corrupt: Buffer.from("%PDF-1.7 definitely not a real pdf body") };
+        const readBufferFn = async (storage) => {
+            if (files[storage.publicId]) return files[storage.publicId];
+            const err = new Error("gone from disk");
+            err.code = "ENOENT";
+            throw err;
+        };
+        const att = (id, publicId, letterhead = {}) => ({
+            _id: id,
+            bookingId: "BK-T1",
+            storage: { provider: "local", publicId },
+            letterhead: { applyLetterhead: true, fitMode: "overlay", cropTopMm: 0, cropBottomMm: 0, ...letterhead },
+        });
+        const attachments = [
+            att("a-good", "good"),
+            att("a-missing", "missing"),
+            att("a-corrupt", "corrupt", { cropTopMm: 10 }),
+        ];
+
+        let lookups = 0;
+        const { rendered, skipped } = await renderExternalAttachmentsSafely({
+            attachments,
+            tenantId: null,
+            overrideApplyLetterhead: true,
+            resolveLetterheadUrlFn: async () => {
+                lookups += 1;
+                throw new Error("template collection unreachable");
+            },
+            readBufferFn,
+        });
+        assert.equal(lookups, 1, "letterhead resolved once per bundle");
+        assert.deepEqual(rendered.map((r) => r.attachment._id), ["a-good"]);
+        assert.equal((await PDFDocument.load(rendered[0].buffer)).getPageCount(), 2);
+        assert.deepEqual(skipped.map((s) => s.attachment._id), ["a-missing", "a-corrupt"]);
+        assert.equal(skipped[0].code, "ENOENT");
+
+        const report = await makePdf(1, "Our report");
+        const appended = await appendExternalAttachmentsToPdf({
+            basePdfBuffer: report,
+            attachments,
+            tenantId: null,
+            overrideApplyLetterhead: false,
+            readBufferFn,
+        });
+        assert.equal((await PDFDocument.load(appended)).getPageCount(), 3, "report + the one readable attachment");
+
+        const onlyBroken = await appendExternalAttachmentsToPdf({
+            basePdfBuffer: report,
+            attachments: [att("a-missing", "missing")],
+            tenantId: null,
+            readBufferFn,
+        });
+        assert.equal(onlyBroken, report, "report alone when nothing renders");
     });
 
     console.log(`\nAll ${passed} unit/PDF external report tests passed.`);

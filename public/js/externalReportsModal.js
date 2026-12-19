@@ -1,7 +1,7 @@
 (function (global) {
     "use strict";
 
-    var MATRIX_STORAGE_KEY = "allcases_external_download_matrix_v1";
+    var MATRIX_STORAGE_KEY = "allcases_external_download_matrix_v2";
     var STYLE_TAG_ID = "lf-ext-reports-styles";
 
     function ensureExternalReportsStyles() {
@@ -246,6 +246,9 @@
     }
 
     function createController(deps) {
+        if (global.__lfActiveExtReportsCtrl && typeof global.__lfActiveExtReportsCtrl.destroy === "function") {
+            try { global.__lfActiveExtReportsCtrl.destroy(); } catch (e) {}
+        }
         ensureExternalReportsStyles();
 
         var baseUrl = (deps && deps.baseUrl) || window.location.origin;
@@ -279,13 +282,37 @@
             matrix: Object.assign(
                 {
                     content: "combined",
-                    letterheadOverride: "per-attachment",
+                    letterheadOverride: "allcases",
                     order: "ours-first",
                     output: "pdf",
                 },
                 loadMatrixPrefs() || {}
             ),
         };
+
+        function resolveEffectiveLetterheadMode(overrideMode) {
+            var mode = overrideMode || state.matrix.letterheadOverride || "allcases";
+            if (mode === "allcases") {
+                return getLetterheadPref() === "with" ? "with" : "without";
+            }
+            return mode;
+        }
+
+        function buildAttachmentFileUrl(attId, opts) {
+            var options = opts || {};
+            var params = [];
+            if (options.inline) params.push("inline=1");
+            if (options.preview) params.push("preview=1");
+            if (options.explicitLetterhead === "1" || options.explicitLetterhead === "0") {
+                params.push("letterhead=" + options.explicitLetterhead);
+            } else if (!options.useAttachmentSettings) {
+                var effMode = resolveEffectiveLetterheadMode();
+                if (effMode === "with") params.push("letterhead=1");
+                else if (effMode === "without") params.push("letterhead=0");
+            }
+            return baseUrl + "/api/v1/user/external-reports/" + encodeURIComponent(attId) + "/file" +
+                (params.length ? "?" + params.join("&") : "");
+        }
 
         var modalEl = null;
         var lightboxEl = null;
@@ -411,7 +438,8 @@
                 formData.append("files", file, file.name || "pasted-report.png");
             });
             formData.append("sourceLabName", "Reference lab");
-            formData.append("applyLetterhead", getLetterheadPref() === "with" ? "true" : "false");
+            formData.append("applyLetterhead", "true");
+            formData.append("fitMode", "fit-inside-safe-area");
 
             var xhr = new XMLHttpRequest();
             task.xhr = xhr;
@@ -537,7 +565,7 @@
             return lightboxEl;
         }
 
-        async function openLightboxForAttachment(att) {
+        async function openLightboxForAttachment(att, opts) {
             if (!att) return;
             ensureLightboxMounted();
             state.lightboxAttId = String(att._id);
@@ -560,8 +588,9 @@
             lightboxEl.classList.add("is-open");
 
             try {
+                var fileUrl = buildAttachmentFileUrl(att._id, Object.assign({ inline: true }, opts || {}));
                 var resp = await fetch(
-                    baseUrl + "/api/v1/user/external-reports/" + encodeURIComponent(att._id) + "/file?inline=1",
+                    fileUrl,
                     { method: "GET", credentials: "include" }
                 );
                 if (!resp.ok) {
@@ -771,7 +800,8 @@
                 '      <div class="ext-matrix-field">',
                 '        <label for="extMatrixLetterhead">Letterhead</label>',
                 '        <select id="extMatrixLetterhead">',
-                '          <option value="per-attachment">Per-attachment (All Cases pref for ours)</option>',
+                '          <option value="allcases">Match All Cases toggle (With / Without)</option>',
+                '          <option value="per-attachment">Per-attachment (Studio setting)</option>',
                 '          <option value="with">With Letterhead (apply to all)</option>',
                 '          <option value="without">Without Letterhead (strip all)</option>',
                 "        </select>",
@@ -1191,7 +1221,7 @@
             if (topVal) topVal.textContent = String(lh.cropTopMm || 0);
             if (botEl) { botEl.value = String(lh.cropBottomMm || 0); botEl.disabled = !canWrite; }
             if (botVal) botVal.textContent = String(lh.cropBottomMm || 0);
-            if (fitEl) { fitEl.value = lh.fitMode || "overlay"; fitEl.disabled = !canWrite; }
+            if (fitEl) { fitEl.value = lh.fitMode || "fit-inside-safe-area"; fitEl.disabled = !canWrite; }
             if (actionBtns) actionBtns.style.display = canWrite ? "flex" : "none";
 
             scheduleLivePreview(10);
@@ -1313,7 +1343,6 @@
 
             var sourceLabInput = document.getElementById("extUploadSourceLab");
             var sourceLabName = (sourceLabInput && sourceLabInput.value.trim()) || "Reference lab";
-            var defaultApplyLh = getLetterheadPref() === "with";
 
             files.forEach(function (file) {
                 var qId = "q_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7);
@@ -1331,7 +1360,8 @@
                 var formData = new FormData();
                 formData.append("files", file, file.name || "pasted-report.png");
                 formData.append("sourceLabName", sourceLabName);
-                formData.append("applyLetterhead", defaultApplyLh ? "true" : "false");
+                formData.append("applyLetterhead", "true");
+                formData.append("fitMode", "fit-inside-safe-area");
 
                 var xhr = new XMLHttpRequest();
                 qItem.xhr = xhr;
@@ -1458,7 +1488,7 @@
         }
 
         async function handleDownloadSingle(att) {
-            var resp = await fetch(baseUrl + "/api/v1/user/external-reports/" + encodeURIComponent(att._id) + "/file", {
+            var resp = await fetch(buildAttachmentFileUrl(att._id), {
                 method: "GET",
                 credentials: "include",
             });
@@ -1477,10 +1507,11 @@
         async function downloadCombined(overrideOpts) {
             var opts = overrideOpts || {};
             var content = opts.content || state.matrix.content;
-            var letterhead = opts.letterhead || getLetterheadPref() || "with";
-            var extLhMode = opts.externalLetterheadMode || state.matrix.letterheadOverride || "per-attachment";
-            if (extLhMode === "with") letterhead = "with";
-            if (extLhMode === "without") letterhead = "without";
+            var toolbarPref = getLetterheadPref() === "with" ? "with" : "without";
+            var extLhMode = opts.externalLetterheadMode || resolveEffectiveLetterheadMode(state.matrix.letterheadOverride);
+            var letterhead = opts.letterhead || (
+                extLhMode === "with" ? "with" : extLhMode === "without" ? "without" : toolbarPref
+            );
 
             var order = opts.order || state.matrix.order;
             var output = opts.output || state.matrix.output;
@@ -1489,11 +1520,11 @@
             var targetPatient = opts.patientName || state.patientName || "Patient";
 
             if (content === "external" && attachmentIds && attachmentIds.length === 0) {
-                showToast("Select at least one external attachment first.", "error");
-                return;
+                if (!opts.quietToast) showToast("Select at least one external attachment first.", "error");
+                return { ok: false, message: "Select at least one external attachment first." };
             }
 
-            if (progressOverlay) {
+            if (progressOverlay && !opts.skipOverlay) {
                 progressOverlay.show({
                     title: output === "zip" ? "Packaging External Report ZIP" : "Generating Report Package",
                     bookingId: targetBookingId,
@@ -1526,11 +1557,16 @@
 
                 if (!resp.ok) {
                     var fail = await resp.json().catch(function () { return {}; });
-                    if (fail.code === "WALLET_NEGATIVE") window.LabFlowReportHold?.show(fail);
+                    if (fail.code === "WALLET_NEGATIVE") {
+                        if (!opts.skipWalletModal) window.LabFlowReportHold?.show(fail);
+                        if (progressOverlay && !opts.skipOverlay) progressOverlay.hide(100);
+                        if (!opts.quietToast) showToast(fail.message || "Report on hold.", "error");
+                        return { ok: false, walletHold: fail, message: fail.message || "" };
+                    }
                     throw new Error(fail.message || "Could not generate combined report.");
                 }
 
-                if (progressOverlay) {
+                if (progressOverlay && !opts.skipOverlay) {
                     progressOverlay.update({ status: "Downloading file...", percent: 95 });
                     progressOverlay.hide(500);
                 }
@@ -1541,10 +1577,24 @@
                     targetBookingId + (output === "zip" ? "_Reports.zip" : "_Combined.pdf")
                 );
                 triggerBlobDownload(blob, filename);
-                showToast("Downloaded " + filename, "success");
+                var skippedCount = parseInt(resp.headers.get("X-External-Skipped-Count") || "0", 10) || 0;
+                if (!opts.quietToast) {
+                    if (skippedCount > 0) {
+                        showToast(
+                            "Downloaded " + filename + ". " + skippedCount +
+                            (skippedCount === 1 ? " external report could not be read and was" : " external reports could not be read and were") +
+                            " left out. Please re-upload " + (skippedCount === 1 ? "it." : "them."),
+                            "info"
+                        );
+                    } else {
+                        showToast("Downloaded " + filename, "success");
+                    }
+                }
+                return { ok: true, filename: filename, skippedCount: skippedCount };
             } catch (err) {
-                if (progressOverlay) progressOverlay.hide(100);
-                showToast(err.message || "Download failed.", "error");
+                if (progressOverlay && !opts.skipOverlay) progressOverlay.hide(100);
+                if (!opts.quietToast) showToast(err.message || "Download failed.", "error");
+                return { ok: false, message: err.message || "Download failed." };
             }
         }
 
@@ -1773,7 +1823,10 @@
             if (fullBtn) {
                 fullBtn.addEventListener("click", function () {
                     var att = state.attachments.find(function (a) { return String(a._id) === String(state.activeAttachmentId); });
-                    if (att) openLightboxForAttachment(att);
+                    if (att) {
+                        var studioLh = getCurrentStudioSettings().applyLetterhead ? "1" : "0";
+                        openLightboxForAttachment(att, { explicitLetterhead: studioLh });
+                    }
                 });
             }
             var tabBtn = document.getElementById("extOpenNewTabBtn");
@@ -1782,7 +1835,8 @@
                     var att = state.attachments.find(function (a) { return String(a._id) === String(state.activeAttachmentId); });
                     if (!att) return;
                     try {
-                        var resp = await fetch(baseUrl + "/api/v1/user/external-reports/" + encodeURIComponent(att._id) + "/file?inline=1", { credentials: "include" });
+                        var studioLh = getCurrentStudioSettings().applyLetterhead ? "1" : "0";
+                        var resp = await fetch(buildAttachmentFileUrl(att._id, { inline: true, explicitLetterhead: studioLh }), { credentials: "include" });
                         if (!resp.ok) throw new Error("Failed to open PDF");
                         var blob = await resp.blob();
                         var url = URL.createObjectURL(blob);
@@ -1805,6 +1859,11 @@
                         var idx = state.attachments.findIndex(function (a) { return String(a._id) === String(updated._id); });
                         if (idx >= 0) state.attachments[idx] = updated;
                         state.cardThumbUrls.delete(String(updated._id));
+                        if (state.matrix.letterheadOverride === "allcases") {
+                            state.matrix.letterheadOverride = "per-attachment";
+                            saveMatrixPrefs(state.matrix);
+                            syncMatrixControls();
+                        }
                         renderAttachmentList();
                         showToast("Letterhead settings saved.", "success");
                     } catch (err) {
@@ -1821,6 +1880,11 @@
                             Object.assign({ applyLetterheadToAll: true }, getCurrentStudioSettings())
                         );
                         state.cardThumbUrls.clear();
+                        if (state.matrix.letterheadOverride === "allcases") {
+                            state.matrix.letterheadOverride = "per-attachment";
+                            saveMatrixPrefs(state.matrix);
+                            syncMatrixControls();
+                        }
                         await fetchBookingAttachments();
                         showToast("Letterhead settings applied to all attachments.", "success");
                     } catch (err) {
@@ -1938,33 +2002,43 @@
             dockEl = null;
         }
 
-        return {
+        var controllerApi = {
             open: open,
             close: close,
             destroy: destroy,
             uploadFilesDirectly: uploadFilesDirectly,
-            quickDownloadCombined: function (bookingId, patientName) {
-                return downloadCombined({
+            quickDownloadCombined: function (bookingId, patientName, extraOpts) {
+                var lhPref = getLetterheadPref() === "with" ? "with" : "without";
+                return downloadCombined(Object.assign({
                     bookingId: bookingId,
                     patientName: patientName,
                     content: "combined",
+                    letterhead: lhPref,
+                    externalLetterheadMode: lhPref,
+                    order: "ours-first",
                     includeDefaultOnly: true,
                     fallbackToExternalIfMissing: true,
                     output: "pdf",
                     attachmentIds: null,
-                });
+                }, extraOpts || {}));
             },
-            quickDownloadAttachmentsOnly: function (bookingId, patientName) {
-                return downloadCombined({
+            quickDownloadAttachmentsOnly: function (bookingId, patientName, extraOpts) {
+                var lhPref = getLetterheadPref() === "with" ? "with" : "without";
+                return downloadCombined(Object.assign({
                     bookingId: bookingId,
                     patientName: patientName,
                     content: "external",
+                    letterhead: lhPref,
+                    externalLetterheadMode: lhPref,
+                    order: "ours-first",
                     includeDefaultOnly: false,
                     output: "pdf",
                     attachmentIds: null,
-                });
+                }, extraOpts || {}));
             },
         };
+        global.__lfActiveExtReportsCtrl = controllerApi;
+        return controllerApi;
     }
 
     global.LabFlowExternalReports = { createController: createController };

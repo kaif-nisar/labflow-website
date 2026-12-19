@@ -484,7 +484,7 @@ async function allcases() {
 
     let extReportsCtrlInstance = null;
     let extReportsLoadPromise = null;
-    const EXTERNAL_REPORTS_SCRIPT_URL = "/js/externalReportsModal.js?v=4";
+    const EXTERNAL_REPORTS_SCRIPT_URL = "/js/externalReportsModal.js?v=6";
 
     function loadExternalReportsScriptOnce(src) {
         return new Promise((resolve, reject) => {
@@ -641,7 +641,14 @@ async function allcases() {
         const cachedBooking = Array.isArray(currentLoadedBookings)
             ? currentLoadedBookings.find((b) => String(b.bookingId) === String(bookingId))
             : null;
-        if (Number(cachedBooking?.externalDefaultCount || 0) > 0) {
+        let defaultExtCount = Number(cachedBooking?.externalDefaultCount || 0);
+        if (!cachedBooking && row) {
+            try {
+                const rowBooking = JSON.parse(row.getAttribute('data-booking') || '{}');
+                defaultExtCount = Number(rowBooking?.externalDefaultCount || 0);
+            } catch (_) { /* ignore */ }
+        }
+        if (defaultExtCount > 0) {
             const extCtrl = await ensureExternalReportsController().catch(() => null);
             if (extCtrl) {
                 await extCtrl.quickDownloadCombined(bookingId, patientName);
@@ -828,7 +835,23 @@ async function allcases() {
                     status: `Downloading (${i + 1}/${itemsToDownload.length}): ${item.patientName || item.bookingId}...`
                 });
 
-                const result = await downloadReportForBooking(item.bookingId, item.patientName, true);
+                const cachedBooking = Array.isArray(currentLoadedBookings)
+                    ? currentLoadedBookings.find((b) => String(b.bookingId) === String(item.bookingId))
+                    : null;
+                let result = null;
+                if (Number(cachedBooking?.externalDefaultCount || 0) > 0) {
+                    const extCtrl = await ensureExternalReportsController().catch(() => null);
+                    if (extCtrl) {
+                        result = await extCtrl.quickDownloadCombined(item.bookingId, item.patientName, {
+                            skipOverlay: true,
+                            quietToast: true,
+                            skipWalletModal: true,
+                        });
+                    }
+                }
+                if (!result) {
+                    result = await downloadReportForBooking(item.bookingId, item.patientName, true);
+                }
                 if (result?.ok) downloaded.push(item.bookingId);
                 else if (result?.walletHold) heldReports.push(result.walletHold);
                 else failedReports.push(item.bookingId);

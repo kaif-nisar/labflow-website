@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { PDFDocument } from "pdf-lib";
 import { ExternalReportAttachment } from "../../models/externalReportAttachment.model.js";
 import {
     HARD_LIMITS,
@@ -354,15 +355,161 @@ export async function renderExternalAttachmentPdf({
         safeAreaMm = await loadTenantSafeAreaMm(attachmentDoc.tenantId);
     }
 
-    return transformExternalPdfBuffer(rawBuffer, {
-        cropTopMm,
-        cropBottomMm,
-        fitMode,
-        safeAreaMm,
-        firstPageOnly,
-        applyLetterhead,
-        backgroundTemplateUrl,
+    try {
+        return await transformExternalPdfBuffer(rawBuffer, {
+            cropTopMm,
+            cropBottomMm,
+            fitMode,
+            safeAreaMm,
+            firstPageOnly,
+            applyLetterhead,
+            backgroundTemplateUrl,
+        });
+    } catch (transformErr) {
+        // Crop/fit/letterhead is presentation only: when it fails, the stored
+        // file itself (validated as a PDF at upload) still carries the result.
+        console.error(
+            `[external-report] Crop/letterhead failed for attachment ${attachmentDoc?._id}; using the stored file as-is:`,
+            transformErr?.message || transformErr
+        );
+        // pdf-lib "loads" some broken files leniently: insist on real pages so
+        // a broken file is skipped here instead of breaking the merge later.
+        const rawDoc = await PDFDocument.load(rawBuffer, { ignoreEncryption: true });
+        const rawPageCount = rawDoc.getPageCount();
+        if (!rawPageCount) {
+            throw new Error("Stored external report has no readable pages");
+        }
+        if (!firstPageOnly || rawPageCount <= 1) {
+            return Buffer.isBuffer(rawBuffer) ? rawBuffer : Buffer.from(rawBuffer);
+        }
+        const firstPageDoc = await PDFDocument.create();
+        const [firstPage] = await firstPageDoc.copyPages(rawDoc, [0]);
+        firstPageDoc.addPage(firstPage);
+        return Buffer.from(await firstPageDoc.save());
+    }
+}
+
+/**
+ * Render several attachments for one bundle (combined download, public
+ * download, email, bulk merge). The tenant letterhead and safe area are looked
+ * up once. One unreadable attachment never stops the others or the report it
+ * is appended to: it is logged and returned in `skipped`.
+ *
+ * @param {object} params
+ * @param {Array<object>} params.attachments lean attachment docs, in order
+ * @param {*} params.tenantId tenant whose letterhead/safe area applies
+ * @param {boolean} [params.overrideApplyLetterhead] true/false forces the
+ *   letterhead on/off for every attachment; undefined keeps each one's setting
+ * @returns {Promise<{ rendered: Array<{ attachment: object, buffer: Buffer }>, skipped: Array<{ attachment: object, message: string, code: string }> }>}
+ */
+export async function renderExternalAttachmentsSafely({
+    attachments = [],
+    tenantId,
+    overrideApplyLetterhead = undefined,
+    resolveLetterheadUrlFn,
+    readBufferFn = readExternalReportBuffer,
+    logContext = "",
+}) {
+    const list = Array.isArray(attachments) ? attachments.filter(Boolean) : [];
+    const rendered = [];
+    const skipped = [];
+    if (list.length === 0) {
+        return { rendered, skipped };
+    }
+
+    const needsBg =
+        overrideApplyLetterhead === true ||
+        (overrideApplyLetterhead === undefined &&
+            list.some((a) => a.letterhead?.applyLetterhead !== false));
+    const needsSafeArea = list.some((a) => a.letterhead?.fitMode === "fit-inside-safe-area");
+
+    const [cachedLetterheadUrl, cachedSafeArea] = await Promise.all([
+        needsBg && typeof resolveLetterheadUrlFn === "function"
+            ? Promise.resolve()
+                .then(() => resolveLetterheadUrlFn(tenantId, ""))
+                .then((url) => url || "")
+                .catch((err) => {
+                    console.error(
+                        `[external-report] Letterhead lookup failed${logContext ? ` (${logContext})` : ""}; external pages go out without it:`,
+                        err?.message || err
+                    );
+                    return "";
+                })
+            : Promise.resolve(""),
+        needsSafeArea ? loadTenantSafeAreaMm(tenantId) : Promise.resolve(undefined),
+    ]);
+
+    const overrideSettings =
+        overrideApplyLetterhead === true || overrideApplyLetterhead === false
+            ? { applyLetterhead: overrideApplyLetterhead }
+            : {};
+
+    for (const att of list) {
+        try {
+            const buffer = await renderExternalAttachmentPdf({
+                attachmentDoc: att,
+                overrideSettings,
+                firstPageOnly: false,
+                resolveLetterheadUrlFn,
+                readBufferFn,
+                cachedLetterheadUrl,
+                cachedSafeArea,
+            });
+            if (!buffer || buffer.length === 0) {
+                throw new Error("Rendered attachment is empty");
+            }
+            rendered.push({ attachment: att, buffer: Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer) });
+        } catch (err) {
+            const message = err?.message || String(err);
+            console.error(
+                `[external-report] Skipping attachment ${att?._id} of booking ${att?.bookingId}${logContext ? ` (${logContext})` : ""}:`,
+                message
+            );
+            skipped.push({ attachment: att, message, code: err?.code || "" });
+        }
+    }
+
+    return { rendered, skipped };
+}
+
+/**
+ * Append attachments after an already generated report PDF. Always returns a
+ * usable PDF: the report alone when no attachment renders or the merge fails.
+ */
+export async function appendExternalAttachmentsToPdf({
+    basePdfBuffer,
+    attachments = [],
+    tenantId,
+    overrideApplyLetterhead = undefined,
+    resolveLetterheadUrlFn,
+    readBufferFn = readExternalReportBuffer,
+    logContext = "",
+}) {
+    if (!basePdfBuffer || !Array.isArray(attachments) || attachments.length === 0) {
+        return basePdfBuffer;
+    }
+
+    const { rendered } = await renderExternalAttachmentsSafely({
+        attachments,
+        tenantId,
+        overrideApplyLetterhead,
+        resolveLetterheadUrlFn,
+        readBufferFn,
+        logContext,
     });
+    if (rendered.length === 0) {
+        return basePdfBuffer;
+    }
+
+    try {
+        return await mergePdfBuffers([basePdfBuffer, ...rendered.map((r) => r.buffer)]);
+    } catch (err) {
+        console.error(
+            `[external-report] Merging external reports failed${logContext ? ` (${logContext})` : ""}; sending the report alone:`,
+            err?.message || err
+        );
+        return basePdfBuffer;
+    }
 }
 
 /**
@@ -483,53 +630,49 @@ export async function buildCombinedBookingReport({
         }
     }
 
-    // Render selected external attachments (sharing tenant letterhead & safe area lookups)
-    const needsBg =
-        selectedAttachments.length > 0 &&
-        (normalizedExtLh === "with" ||
-            (normalizedExtLh === "per-attachment" &&
-                selectedAttachments.some((a) => a.letterhead?.applyLetterhead !== false)));
-    const needsSafeArea = selectedAttachments.some(
-        (a) => a.letterhead?.fitMode === "fit-inside-safe-area"
-    );
+    // Render selected external attachments (sharing tenant letterhead & safe area
+    // lookups). An unreadable attachment is left out and reported, not fatal.
+    const { rendered: renderedExternals, skipped: skippedExternals } = await renderExternalAttachmentsSafely({
+        attachments: selectedAttachments,
+        tenantId: booking.tenantId,
+        overrideApplyLetterhead:
+            normalizedExtLh === "with" ? true : normalizedExtLh === "without" ? false : undefined,
+        resolveLetterheadUrlFn,
+        readBufferFn,
+        logContext: `booking ${booking.bookingId}`,
+    });
 
-    const [cachedLetterheadUrl, cachedSafeArea] = await Promise.all([
-        needsBg && typeof resolveLetterheadUrlFn === "function"
-            ? resolveLetterheadUrlFn(booking.tenantId, "")
-            : Promise.resolve(""),
-        needsSafeArea ? loadTenantSafeAreaMm(booking.tenantId) : Promise.resolve(undefined),
-    ]);
+    const externalEntries = renderedExternals.map(({ attachment: att, buffer }) => ({
+        kind: "external",
+        key: String(att._id),
+        attachment: att,
+        filenamePart: sanitizeFilenameSegment(
+            `${att.sourceLabName || "External"}_${att.displayLabel || att.originalFileName}`,
+            "ExternalReport",
+            50
+        ),
+        buffer,
+    }));
 
-    const externalEntries = [];
-    for (const att of selectedAttachments) {
-        const overrideApply =
-            normalizedExtLh === "with"
-                ? true
-                : normalizedExtLh === "without"
-                ? false
-                : undefined;
-
-        const renderedBuffer = await renderExternalAttachmentPdf({
-            attachmentDoc: att,
-            overrideSettings: overrideApply !== undefined ? { applyLetterhead: overrideApply } : {},
-            firstPageOnly: false,
-            resolveLetterheadUrlFn,
-            readBufferFn,
-            cachedLetterheadUrl,
-            cachedSafeArea,
-        });
-
-        externalEntries.push({
-            kind: "external",
-            key: String(att._id),
-            attachment: att,
-            filenamePart: sanitizeFilenameSegment(
-                `${att.sourceLabName || "External"}_${att.displayLabel || att.originalFileName}`,
-                "ExternalReport",
-                50
-            ),
-            buffer: renderedBuffer,
-        });
+    if (effectiveContent === "external" && externalEntries.length === 0) {
+        const allMissing =
+            skippedExternals.length > 0 && skippedExternals.every((s) => s.code === "ENOENT");
+        return allMissing
+            ? {
+                errorStatus: 410,
+                errorPayload: {
+                    code: "EXTERNAL_REPORT_MISSING",
+                    message: "The underlying external report file could not be found in storage.",
+                },
+            }
+            : {
+                errorStatus: 422,
+                errorPayload: {
+                    code: "EXTERNAL_REPORTS_UNREADABLE",
+                    message:
+                        "The selected external report file(s) could not be read. Please re-upload them and try again.",
+                },
+            };
     }
 
     // Order entries
@@ -604,7 +747,8 @@ export async function buildCombinedBookingReport({
             contentType: "application/zip",
             filename,
             buffer: zipBuffer,
-            attachmentCount: selectedAttachments.length,
+            attachmentCount: externalEntries.length,
+            skippedAttachmentCount: skippedExternals.length,
         };
     }
 
@@ -613,6 +757,7 @@ export async function buildCombinedBookingReport({
         contentType: "application/pdf",
         filename,
         buffer: mergedBuffer,
-        attachmentCount: selectedAttachments.length,
+        attachmentCount: externalEntries.length,
+        skippedAttachmentCount: skippedExternals.length,
     };
 }

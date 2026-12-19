@@ -53,15 +53,17 @@ export async function loadTenantSafeAreaMm(tenantId) {
         return { ...DEFAULT_SAFE_AREA_MM };
     }
     try {
-        const [printDoc, defaultDoc] = await Promise.all([
-            customization.findOne({ tenantId })
-                .select("headermargin footermargin marginLeft marginRight")
-                .lean(),
+        const [defaultDoc, printDoc] = await Promise.all([
             defaultpdfsetting.findOne({ tenantId })
+                .select("headermargin footermargin marginLeft marginRight hasUserSavedPrintSettings")
+                .lean(),
+            customization.findOne({ tenantId })
+                .sort({ updatedAt: -1 })
                 .select("headermargin footermargin marginLeft marginRight")
                 .lean(),
         ]);
-        return deriveSafeAreaFromSettings(printDoc, defaultDoc);
+        const primaryDoc = defaultDoc?.hasUserSavedPrintSettings ? defaultDoc : (printDoc || defaultDoc);
+        return deriveSafeAreaFromSettings(primaryDoc, defaultDoc);
     } catch {
         return { ...DEFAULT_SAFE_AREA_MM };
     }

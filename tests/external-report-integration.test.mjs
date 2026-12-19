@@ -544,7 +544,7 @@ try {
         });
         assert.equal(rOther.statusCode, 201);
 
-        // Second attachment on BK-A1 (3 pages)
+        // Second attachment on BK-A1 (3 pages) with applyLetterhead=false + default fitMode check
         const f2 = await writeTempUpload(pdf3p, "hormone_panel.pdf");
         const r2 = await invokeHandler(extCtrl.uploadExternalReportsController, {
             user: adminUserA,
@@ -553,6 +553,7 @@ try {
             body: { applyLetterhead: "false" },
         });
         assert.equal(r2.statusCode, 201);
+        assert.equal(r2.body.attachments[0].letterhead.fitMode, "fit-inside-safe-area");
         uploadedId2 = r2.body.attachments[0]._id;
     });
 
@@ -650,6 +651,23 @@ try {
         );
     });
 
+    await test("reorder and combined-download controllers validate attachment IDs (no 500)", async () => {
+        const rReorderBad = await invokeHandler(extCtrl.reorderExternalReportsController, {
+            user: adminUserA,
+            params: { bookingId: "BK-A1" },
+            body: { attachmentIds: ["not-an-object-id"] },
+        });
+        assert.equal(rReorderBad.statusCode, 400, JSON.stringify(rReorderBad.body));
+
+        const rCombinedBad = await invokeHandler(extCtrl.downloadCombinedReportController, {
+            user: adminUserA,
+            params: { bookingId: "BK-A1" },
+            body: { content: "external", attachmentIds: [uploadedId1, "not-an-object-id"] },
+        });
+        assert.equal(rCombinedBad.statusCode, 400, JSON.stringify(rCombinedBad.body));
+        assert.match(String(rCombinedBad.body?.message || ""), /attachmentIds are invalid/);
+    });
+
     await test("combined merge respects order, page counts, letterhead on/off, and zip output", async () => {
         const bookingA1 = seedData.bookings[0];
         let bgHits = 0;
@@ -692,6 +710,22 @@ try {
         });
         const docCustom = await PDFDocument.load(resCustom.buffer);
         assert.equal(docCustom.getPageCount(), 5);
+
+        // External attachment stored with applyLetterhead=false MUST still get letterhead when externalLetterheadMode="with"
+        let forcedBgHits = 0;
+        const resForcedWith = await extService.buildCombinedBookingReport({
+            booking: bookingA1,
+            reqUser: adminUserA,
+            isLabSide: true,
+            content: "external",
+            letterhead: "with",
+            externalLetterheadMode: "with",
+            attachmentIds: [uploadedId2],
+            output: "pdf",
+            resolveLetterheadUrlFn: async () => { forcedBgHits += 1; return ""; },
+        });
+        assert.equal(resForcedWith.contentType, "application/pdf");
+        assert.equal(forcedBgHits, 1);
 
         // ZIP output
         const resZip = await extService.buildCombinedBookingReport({
@@ -737,6 +771,46 @@ try {
         });
         assert.equal(rFallbackOk.contentType, "application/pdf");
         assert.match(rFallbackOk.filename, /ExternalReports/);
+
+        // A storage file gone from disk never breaks the combined PDF: it is left
+        // out and counted; external-only with nothing readable answers 410.
+        const localStorageMod = await import("../src/utils/localStorage.js");
+        const missingFirstAttachment = async (storage) => {
+            const firstAtt = await ExternalReportAttachment.findById(uploadedId1).lean();
+            if (storage?.publicId && storage.publicId === firstAtt?.storage?.publicId) {
+                const err = new Error("simulated missing file");
+                err.code = "ENOENT";
+                throw err;
+            }
+            return localStorageMod.readExternalReportBuffer(storage);
+        };
+        const resSkipped = await extService.buildCombinedBookingReport({
+            booking: bookingA1,
+            reqUser: adminUserA,
+            isLabSide: true,
+            content: "combined",
+            order: "ours-first",
+            output: "pdf",
+            readBufferFn: missingFirstAttachment,
+            generateOursPdfFn: async () => ours2p,
+            resolveLetterheadUrlFn: async () => "",
+        });
+        assert.equal(resSkipped.contentType, "application/pdf");
+        assert.equal(resSkipped.skippedAttachmentCount, 1);
+        assert.equal((await PDFDocument.load(resSkipped.buffer)).getPageCount(), 5, "2 ours + 3 from the readable attachment");
+
+        const resOnlyMissing = await extService.buildCombinedBookingReport({
+            booking: bookingA1,
+            reqUser: adminUserA,
+            isLabSide: true,
+            content: "external",
+            attachmentIds: [uploadedId1],
+            output: "pdf",
+            readBufferFn: missingFirstAttachment,
+            resolveLetterheadUrlFn: async () => "",
+        });
+        assert.equal(resOnlyMissing.errorStatus, 410);
+        assert.equal(resOnlyMissing.errorPayload.code, "EXTERNAL_REPORT_MISSING");
 
         // Ensure generateInternalReportPdfBuffer never passes non-ObjectId bookingId strings into Customization.reportId
         const { generateInternalReportPdfBuffer } = await import("../src/controllers/pdfgenerator.controller.js");

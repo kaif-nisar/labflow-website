@@ -18,6 +18,16 @@ function clampCropMm(value) {
     return Math.min(HARD_LIMITS.CROP_MM_MAX, n);
 }
 
+// pdf-lib refuses to embed a page that has no content stream (a truly blank
+// page, common as a separator in lab PDFs).
+function pageHasContents(page) {
+    try {
+        return Boolean(page?.node?.Contents?.());
+    } catch {
+        return false;
+    }
+}
+
 /**
  * Transform an external PDF buffer by cropping top/bottom headers & footers,
  * fitting either as a full overlay or fitted safely inside our letterhead margins,
@@ -86,6 +96,15 @@ export async function transformExternalPdfBuffer(inputPdfBuffer, options = {}) {
         const visW = Math.max(10, visRight - visLeft);
         const visH = Math.max(10, visTop - visBottom);
 
+        if (!pageHasContents(srcPage)) {
+            // Nothing to draw: keep the blank page at the size it would get.
+            const usesA4Canvas = fitMode === "fit-inside-safe-area" || applyLetterhead;
+            targetDoc.addPage(
+                usesA4Canvas ? [A4_WIDTH_PT, A4_HEIGHT_PT] : hasCrops ? [visW, visH] : [bw, bh]
+            );
+            continue;
+        }
+
         const embeddedPage = await targetDoc.embedPage(srcPage, {
             left: visLeft,
             bottom: visBottom,
@@ -152,7 +171,9 @@ export async function transformExternalPdfBuffer(inputPdfBuffer, options = {}) {
     const preparedBytes = Buffer.from(await targetDoc.save());
 
     if (applyLetterhead && backgroundTemplateUrl) {
-        const stamped = await applyBackgroundFn(preparedBytes, backgroundTemplateUrl);
+        const stamped = await applyBackgroundFn(preparedBytes, backgroundTemplateUrl, {
+            multiplyForeground: true,
+        });
         if (stamped) {
             return Buffer.isBuffer(stamped) ? stamped : Buffer.from(stamped);
         }

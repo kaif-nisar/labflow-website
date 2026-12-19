@@ -59,7 +59,7 @@ const letterheadSettingsSchema = new Schema(
         fitMode: {
             type: String,
             enum: ["overlay", "fit-inside-safe-area"],
-            default: "overlay",
+            default: "fit-inside-safe-area",
         },
     },
     { _id: false }

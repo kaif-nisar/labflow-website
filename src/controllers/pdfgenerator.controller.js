@@ -57,11 +57,10 @@ import {
     resolveTenantModelType,
 } from '../utils/reportSignOff.js';
 import {
+    appendExternalAttachmentsToPdf,
     listActiveAttachmentsForBooking,
-    renderExternalAttachmentPdf,
+    renderExternalAttachmentsSafely,
 } from '../utils/externalReports/service.js';
-import { mergePdfBuffers } from '../utils/externalReports/pdfComposer.js';
-import { loadTenantSafeAreaMm } from '../utils/externalReports/safeArea.js';
 
 /**
  * Payment gate for the public PDF route. The tenant and booking always come
@@ -593,7 +592,10 @@ const pdfgeneratorcontroller2 = async ({ pdfformat, layerone, showInvest, showIn
     cssContent, header, footer, backgroundImageUrl, headermargin, footermargin, marginRight,
     marginLeft, investigationmargin, showlab, showdoctorfirst,
     showdoctorsecond, fileInputLab, fileInputDoctorleft, fileInputDoctorright, fileInputLabtext,
-    fileInputDoctorlefttext, fileInputDoctorrighttext, LeftsignPd, Rightsignpd, signatureLayout = null, explicitPrintSettingsSave = false, skipCustomizationSave = false, isSelectivePrint = false, tenantId = null, createdBy = null, res }) => {
+    fileInputDoctorlefttext, fileInputDoctorrighttext, LeftsignPd, Rightsignpd, signatureLayout = null, explicitPrintSettingsSave = false, skipCustomizationSave = false, isSelectivePrint = false, tenantId = null, createdBy = null,
+    // Optional (pdfBuffer) => pdfBuffer hook run on the finished report, e.g. to
+    // append a booking's external lab reports on the public download.
+    postProcessPdfBuffer = null, res }) => {
 
     const rawInvestigationMargin = investigationmargin;
     investigationmargin = parseNumericValue(investigationmargin, 40) + 20;
@@ -804,13 +806,9 @@ const pdfgeneratorcontroller2 = async ({ pdfformat, layerone, showInvest, showIn
                     });
                 }
 
-                const finalPdfBuffer = await addBackgroundToPdf(pdfBuffer, backgroundImageUrl);
-
-                if (!finalPdfBuffer) {
-                    console.error('Final PDF buffer is null');
-                    res.status(500).send('Failed to generate final PDF');
-                    return;
-                }
+                // addBackgroundToPdf hands back the plain report when the letterhead
+                // cannot be applied; never fail the whole report over the letterhead.
+                const finalPdfBuffer = (await addBackgroundToPdf(pdfBuffer, backgroundImageUrl)) || pdfBuffer;
 
                 finalpdfbufferwithmargin = await adjustPdfMargins(finalPdfBuffer, marginRightPx, marginLeftPx);
             }
@@ -874,19 +872,39 @@ const pdfgeneratorcontroller2 = async ({ pdfformat, layerone, showInvest, showIn
                     updateData.backgroundImageUrl = normalizeStoredUploadUrl(backgroundImageUrl) || backgroundImageUrl;
                 }
 
-                // Save the path to the database
-                await customization.findOneAndUpdate(
-                    { reportId: reportId },
-                    updateData,
-                    {
-                        new: true,
-                        upsert: true,
-                    }
-                );
+                // The PDF is already rendered: a failed write of this report's
+                // print row is logged, it does not cost the user their PDF.
+                try {
+                    await customization.findOneAndUpdate(
+                        { reportId: reportId },
+                        updateData,
+                        {
+                            new: true,
+                            upsert: true,
+                        }
+                    );
+                } catch (saveErr) {
+                    console.error('[pdf] Saving the report print row failed; the PDF is still sent:', {
+                        reportId,
+                        message: saveErr?.message || String(saveErr),
+                    });
+                }
             }
 
-            if (typeof mergedValues.postProcessPdfBuffer === "function") {
-                finalpdfbufferwithmargin = await mergedValues.postProcessPdfBuffer(finalpdfbufferwithmargin);
+            if (typeof postProcessPdfBuffer === "function") {
+                // Extra pages (e.g. external lab reports) never cost the user the
+                // report itself: on any failure the report goes out on its own.
+                try {
+                    const processed = await postProcessPdfBuffer(finalpdfbufferwithmargin);
+                    if (processed && processed.length > 0) {
+                        finalpdfbufferwithmargin = processed;
+                    }
+                } catch (postErr) {
+                    console.error('[pdf] Appending extra pages failed; sending the report alone:', {
+                        reportId,
+                        message: postErr?.message || String(postErr),
+                    });
+                }
             }
 
             res.setHeader('Content-Type', 'application/pdf');
@@ -1298,6 +1316,7 @@ const mergePdfsController = async (req, res) => {
     try {
         // Create a new PDF document
         const mergedPdf = await PDFDocument.create();
+        const failedReportIds = [];
 
         const doctorsignDoc = await doctorsign.findOne({ tenantId: req.user.tenantId._id }).select('signatureLayout').lean();
 
@@ -1394,30 +1413,20 @@ const mergePdfsController = async (req, res) => {
                     const extDenial = await getReportAccessDenial(req.user, resolvedBookingId);
                     if (!extDenial) {
                         const activeExts = await listActiveAttachmentsForBooking(tid, resolvedBookingId);
-                        const defaultExts = activeExts.filter((att) => att.includeByDefault !== false);
-                        if (defaultExts.length > 0) {
-                            const [cachedLhUrl, cachedSafe] = await Promise.all([
-                                !checkBox ? resolveUsableBackgroundImageUrl(tid, "") : Promise.resolve(""),
-                                defaultExts.some((a) => a.letterhead?.fitMode === "fit-inside-safe-area")
-                                    ? loadTenantSafeAreaMm(tid)
-                                    : Promise.resolve(undefined),
-                            ]);
-                            for (const extDoc of defaultExts) {
-                                try {
-                                    const extPdfBuf = await renderExternalAttachmentPdf({
-                                        attachmentDoc: extDoc,
-                                        overrideSettings: checkBox ? { applyLetterhead: false } : {},
-                                        firstPageOnly: false,
-                                        resolveLetterheadUrlFn: resolveUsableBackgroundImageUrl,
-                                        cachedLetterheadUrl: checkBox ? "" : cachedLhUrl,
-                                        cachedSafeArea: cachedSafe,
-                                    });
-                                    const extPdf = await PDFDocument.load(extPdfBuf);
-                                    const extPages = await mergedPdf.copyPages(extPdf, extPdf.getPageIndices());
-                                    extPages.forEach((p) => mergedPdf.addPage(p));
-                                } catch (extErr) {
-                                    console.error(`Error rendering external attachment ${extDoc._id} for ${resolvedBookingId}:`, extErr?.message || extErr);
-                                }
+                        const { rendered } = await renderExternalAttachmentsSafely({
+                            attachments: activeExts.filter((att) => att.includeByDefault !== false),
+                            tenantId: tid,
+                            overrideApplyLetterhead: !checkBox,
+                            resolveLetterheadUrlFn: resolveUsableBackgroundImageUrl,
+                            logContext: `merge ${resolvedBookingId}`,
+                        });
+                        for (const { attachment, buffer } of rendered) {
+                            try {
+                                const extPdf = await PDFDocument.load(buffer, { ignoreEncryption: true });
+                                const extPages = await mergedPdf.copyPages(extPdf, extPdf.getPageIndices());
+                                extPages.forEach((p) => mergedPdf.addPage(p));
+                            } catch (extErr) {
+                                console.error(`Error merging external attachment ${attachment?._id} for ${resolvedBookingId}:`, extErr?.message || extErr);
                             }
                         }
                     }
@@ -1425,8 +1434,17 @@ const mergePdfsController = async (req, res) => {
 
             } catch (error) {
                 console.error(`Error processing report ${reportId}:`, error);
+                failedReportIds.push(String(reportId));
                 // Continue with other reports even if one fails
             }
+        }
+
+        // Never hand out an empty, unopenable PDF.
+        if (mergedPdf.getPageCount() === 0) {
+            return res.status(500).json({
+                message: 'None of the selected reports could be generated. Please try again.',
+                failedReportIds,
+            });
         }
 
         // Save the merged PDF
@@ -1656,10 +1674,10 @@ async function generateSinglePdfBuffer(mergedValues, user) {
     }
 
     const browser = await launchPdfBrowser();
-    const page = await browser.newPage();
     let cleanupPageContent = async () => { };
 
     try {
+        const page = await browser.newPage();
         const useFormat1Engine = isReportFormat1({
             pdfformat: pdfformat || mergedValues.pdfformat,
             format3,
@@ -1765,12 +1783,9 @@ async function generateSinglePdfBuffer(mergedValues, user) {
             });
         }
 
-        const finalPdfBuffer = await addBackgroundToPdf(pdfBuffer, mergedValues.backgroundImageUrl);
-        if (!finalPdfBuffer) {
-            throw new Error('Failed to generate the final PDF buffer.');
-        }
+        const finalPdfBuffer = (await addBackgroundToPdf(pdfBuffer, mergedValues.backgroundImageUrl)) || pdfBuffer;
 
-        return adjustPdfMargins(finalPdfBuffer, marginRightPx, marginLeftPx);
+        return await adjustPdfMargins(finalPdfBuffer, marginRightPx, marginLeftPx);
     } finally {
         await cleanupPageContent().catch(() => { });
         await browser.close().catch(() => { });
@@ -1983,31 +1998,14 @@ const getpdfcontrolleruser = async (req, res) => {
             if (targetBookingId && targetTenantId) {
                 mergedValues.postProcessPdfBuffer = async (oursPdfBuf) => {
                     const activeExts = await listActiveAttachmentsForBooking(targetTenantId, targetBookingId);
-                    const selectedExts = activeExts.filter((att) => att.includeByDefault !== false);
-                    if (selectedExts.length === 0) {
-                        return oursPdfBuf;
-                    }
-                    const [cachedLhUrl, cachedSafe] = await Promise.all([
-                        !shouldDisableResolvedBackground
-                            ? resolveUsableBackgroundImageUrl(targetTenantId, "")
-                            : Promise.resolve(""),
-                        selectedExts.some((a) => a.letterhead?.fitMode === "fit-inside-safe-area")
-                            ? loadTenantSafeAreaMm(targetTenantId)
-                            : Promise.resolve(undefined),
-                    ]);
-                    const renderedBuffers = [oursPdfBuf];
-                    for (const extDoc of selectedExts) {
-                        const extBuf = await renderExternalAttachmentPdf({
-                            attachmentDoc: extDoc,
-                            overrideSettings: shouldDisableResolvedBackground ? { applyLetterhead: false } : {},
-                            firstPageOnly: false,
-                            resolveLetterheadUrlFn: resolveUsableBackgroundImageUrl,
-                            cachedLetterheadUrl: shouldDisableResolvedBackground ? "" : cachedLhUrl,
-                            cachedSafeArea: cachedSafe,
-                        });
-                        renderedBuffers.push(extBuf);
-                    }
-                    return mergePdfBuffers(renderedBuffers);
+                    return appendExternalAttachmentsToPdf({
+                        basePdfBuffer: oursPdfBuf,
+                        attachments: activeExts.filter((att) => att.includeByDefault !== false),
+                        tenantId: targetTenantId,
+                        overrideApplyLetterhead: !shouldDisableResolvedBackground,
+                        resolveLetterheadUrlFn: resolveUsableBackgroundImageUrl,
+                        logContext: `public download ${targetBookingId}`,
+                    });
                 };
             }
         }

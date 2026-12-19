@@ -1,6 +1,7 @@
 import fsPromises from "fs/promises";
 import path from "path";
 import crypto from "crypto";
+import mongoose from "mongoose";
 import { resolveRuntimePath } from "../utils/runtimePaths.js";
 import { ExternalReportAttachment } from "../models/externalReportAttachment.model.js";
 import {
@@ -242,7 +243,7 @@ export const uploadExternalReportsController = async (req, res) => {
                     applyLetterhead: lhSettings.applyLetterhead !== undefined ? lhSettings.applyLetterhead : true,
                     cropTopMm: lhSettings.cropTopMm ?? 0,
                     cropBottomMm: lhSettings.cropBottomMm ?? 0,
-                    fitMode: lhSettings.fitMode || "overlay",
+                    fitMode: lhSettings.fitMode || "fit-inside-safe-area",
                 },
                 includeByDefault,
                 sortOrder: nextSortOrder++,
@@ -614,6 +615,9 @@ export const downloadExternalReportFileController = async (req, res) => {
             res.set("Cache-Control", "private, no-store");
             return res.status(gateCheck.blockedStatus).json(gateCheck.blockedPayload);
         }
+        if (gateCheck.errorStatus) {
+            return res.status(gateCheck.errorStatus).json(gateCheck.errorPayload);
+        }
 
         let outputBuffer;
         const isFirstPagePreview = req.query?.preview === "1" || req.query?.thumb === "1";
@@ -791,10 +795,11 @@ export const downloadCombinedReportController = async (req, res) => {
         res.setHeader("Cache-Control", "private, no-store");
         res.setHeader("Content-Disposition", `attachment; filename="${result.filename}"`);
         res.setHeader("X-Download-Filename", result.filename);
+        res.setHeader("X-External-Skipped-Count", String(Number(result.skippedAttachmentCount || 0)));
         res.setHeader("Content-Length", result.buffer.length);
         return res.end(result.buffer);
     } catch (error) {
-        console.error("[external-report] Combined download error:", error?.message || error);
+        console.error("[external-report] Combined download error:", error?.stack || error?.message || error);
         return res.status(500).json({ message: "Failed to build combined report." });
     }
 };

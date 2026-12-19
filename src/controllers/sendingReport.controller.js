@@ -11,11 +11,9 @@ import { WALLET_HOLD_CODE, findReportWalletHolds } from "../utils/reportWalletHo
 import { loadReportForSignOff } from "../utils/reportSignOff.js";
 import { buildPaymentDuePayload, checkReportAccess } from "../utils/reportPaymentGate.js";
 import {
+    appendExternalAttachmentsToPdf,
     listActiveAttachmentsForBooking,
-    renderExternalAttachmentPdf,
 } from "../utils/externalReports/service.js";
-import { mergePdfBuffers } from "../utils/externalReports/pdfComposer.js";
-import { loadTenantSafeAreaMm } from "../utils/externalReports/safeArea.js";
 import { resolveUsableBackgroundImageUrl } from "./pdfgenerator.controller.js";
 
 const isOfflineMode = String(process.env.OFFLINE_MODE || "").toLowerCase() === "true";
@@ -343,26 +341,15 @@ async function sendEmail(req, res) {
                 if (defaultExts.length > 0) {
                     const rawMailPdf = await fs.readFile(file.path);
                     const forceWithoutLh = req.body?.withLetterhead === "false" || req.body?.withLetterhead === false;
-                    const [cachedLhUrl, cachedSafe] = await Promise.all([
-                        !forceWithoutLh ? resolveUsableBackgroundImageUrl(targetTenantId, "") : Promise.resolve(""),
-                        defaultExts.some((a) => a.letterhead?.fitMode === "fit-inside-safe-area")
-                            ? loadTenantSafeAreaMm(targetTenantId)
-                            : Promise.resolve(undefined),
-                    ]);
-
-                    const parts = [rawMailPdf];
-                    for (const extDoc of defaultExts) {
-                        const extBuf = await renderExternalAttachmentPdf({
-                            attachmentDoc: extDoc,
-                            overrideSettings: forceWithoutLh ? { applyLetterhead: false } : {},
-                            firstPageOnly: false,
-                            resolveLetterheadUrlFn: resolveUsableBackgroundImageUrl,
-                            cachedLetterheadUrl: forceWithoutLh ? "" : cachedLhUrl,
-                            cachedSafeArea: cachedSafe,
-                        });
-                        parts.push(extBuf);
-                    }
-                    mailPdfContent = await mergePdfBuffers(parts);
+                    // Always a usable PDF: the report alone if no external renders.
+                    mailPdfContent = await appendExternalAttachmentsToPdf({
+                        basePdfBuffer: rawMailPdf,
+                        attachments: defaultExts,
+                        tenantId: targetTenantId,
+                        overrideApplyLetterhead: !forceWithoutLh,
+                        resolveLetterheadUrlFn: resolveUsableBackgroundImageUrl,
+                        logContext: `email ${targetBookingId}`,
+                    });
                 }
             }
         }

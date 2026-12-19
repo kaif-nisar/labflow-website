@@ -1,5 +1,12 @@
 import puppeteer from "puppeteer";
-import { PDFDocument, degrees } from "pdf-lib";
+import {
+    PDFDocument,
+    PDFName,
+    degrees,
+    popGraphicsState,
+    pushGraphicsState,
+    setGraphicsState,
+} from "pdf-lib";
 import {
     detectMimeTypeFromBuffer,
     readAssetAsBuffer,
@@ -122,7 +129,33 @@ const pageHasContents = (page) => {
     }
 };
 
-const composeWithPdfBackground = async (inputPdfDoc, outputPdfDoc, bgBuffer) => {
+const drawForegroundPage = (outputPdfDoc, targetPage, copiedPage, pageWidth, pageHeight, multiplyGsRef = null) => {
+    if (multiplyGsRef) {
+        targetPage.node.set(
+            PDFName.of("Group"),
+            outputPdfDoc.context.obj({ S: "Transparency", CS: "DeviceRGB" })
+        );
+        targetPage.node.setExtGState(PDFName.of("LF_MUL"), multiplyGsRef);
+        targetPage.pushOperators(pushGraphicsState(), setGraphicsState("LF_MUL"));
+        targetPage.drawPage(copiedPage, {
+            x: 0,
+            y: 0,
+            width: pageWidth,
+            height: pageHeight,
+        });
+        targetPage.pushOperators(popGraphicsState());
+        return;
+    }
+
+    targetPage.drawPage(copiedPage, {
+        x: 0,
+        y: 0,
+        width: pageWidth,
+        height: pageHeight,
+    });
+};
+
+const composeWithPdfBackground = async (inputPdfDoc, outputPdfDoc, bgBuffer, multiplyGsRef = null) => {
     let bgPdfDoc;
     try {
         bgPdfDoc = await PDFDocument.load(bgBuffer, { ignoreEncryption: true });
@@ -180,12 +213,7 @@ const composeWithPdfBackground = async (inputPdfDoc, outputPdfDoc, bgBuffer) => 
                 throw new Error(`Failed to embed report page at index ${i}`);
             }
 
-            newPage.drawPage(copiedPage, {
-                x: 0,
-                y: 0,
-                width: pageWidth,
-                height: pageHeight,
-            });
+            drawForegroundPage(outputPdfDoc, newPage, copiedPage, pageWidth, pageHeight, multiplyGsRef);
         }
     }
 
@@ -242,11 +270,18 @@ const embedBackgroundImageAsset = async (outputPdfDoc, backgroundAsset, pgW, pgH
  * Overlay a generated (transparent-background) report PDF on top of a letterhead
  * template (either an image PNG/JPG/SVG/WebP or a PDF template).
  *
+ * When `options.multiplyForeground` is true (used for external PDFs and images
+ * that carry an opaque white page background), pages are composited over the
+ * letterhead with Multiply blending so the letterhead header, footer, and
+ * watermark remain visible behind white areas instead of being covered up.
+ *
  * @param {Buffer|Uint8Array} inputPdfBuffer
  * @param {string} backgroundTemplateUrl
- * @returns {Promise<Uint8Array|Buffer|null>}
+ * @param {{ multiplyForeground?: boolean }} [options]
+ * @returns {Promise<Uint8Array|Buffer|null>} the stamped PDF; the original PDF
+ *   when the letterhead cannot be applied; null only when no input was given.
  */
-export const addBackgroundToPdf = async (inputPdfBuffer, backgroundTemplateUrl) => {
+export const addBackgroundToPdf = async (inputPdfBuffer, backgroundTemplateUrl, options = {}) => {
     if (!inputPdfBuffer) {
         console.error("[bg-pdf] Input PDF buffer is null or undefined — cannot compose background.");
         return null;
@@ -284,12 +319,22 @@ export const addBackgroundToPdf = async (inputPdfBuffer, backgroundTemplateUrl) 
         }
 
         const outputPdfDoc = await PDFDocument.create();
+        const multiplyGsRef = options?.multiplyForeground
+            ? outputPdfDoc.context.register(
+                outputPdfDoc.context.obj({ Type: "ExtGState", BM: "Multiply" })
+            )
+            : null;
         const detectedMime = detectMimeTypeFromBuffer(backgroundAsset.buffer) || "";
         const assetMime = String(backgroundAsset.mimeType || "").toLowerCase();
         const isPdfTemplate = assetMime.includes("pdf") || detectedMime === "application/pdf";
 
         if (isPdfTemplate) {
-            const pdfApplied = await composeWithPdfBackground(inputPdfDoc, outputPdfDoc, backgroundAsset.buffer);
+            const pdfApplied = await composeWithPdfBackground(
+                inputPdfDoc,
+                outputPdfDoc,
+                backgroundAsset.buffer,
+                multiplyGsRef
+            );
             if (!pdfApplied) {
                 return inputPdfBuffer;
             }
@@ -320,25 +365,22 @@ export const addBackgroundToPdf = async (inputPdfBuffer, backgroundTemplateUrl) 
             if (pageHasContents(srcPage)) {
                 const [copiedPage] = await outputPdfDoc.embedPages([srcPage]);
                 if (!copiedPage) {
-                    console.error(`[bg-pdf] embedPages returned null for page index ${i}`);
-                    return null;
+                    console.error(`[bg-pdf] embedPages returned null for page index ${i}; returning original PDF.`);
+                    return inputPdfBuffer;
                 }
 
-                newPage.drawPage(copiedPage, {
-                    x: 0,
-                    y: 0,
-                    width: pageWidth,
-                    height: pageHeight,
-                });
+                drawForegroundPage(outputPdfDoc, newPage, copiedPage, pageWidth, pageHeight, multiplyGsRef);
             }
         }
 
         return outputPdfDoc.save();
     } catch (error) {
-        console.error("[bg-pdf] Unexpected error in addBackgroundToPdf:", {
+        // A letterhead problem must never cost the user the report: hand back
+        // the plain report instead of nothing.
+        console.error("[bg-pdf] Unexpected error in addBackgroundToPdf; returning original PDF:", {
             message: error?.message || String(error),
             stack: error?.stack || "",
         });
-        return null;
+        return inputPdfBuffer;
     }
 };
