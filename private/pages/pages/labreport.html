@@ -2,6 +2,7 @@
 <html>
 
 <head>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Enter Results</title>
     <link href="/vendor/fontawesome/css/all.min.css" rel="stylesheet" />
     <link href="/vendor/quill/quill.snow.css" rel="stylesheet">
@@ -2983,9 +2984,159 @@
             }
         }
 
-        @media screen and (max-width: 760px) {
+        /* Phone-only controls added by labreport.js (initializeMobileLayout and
+           the save-template popup). Hidden at every other width. */
+        .lr-app .lr-pt__toggle,
+        .popup-overlay .popup-content button.lr-popup-close {
+            display: none;
+        }
+
+        /* ---------- Phones (< 768px) ----------
+           The results table becomes one card per row with CSS only: rows are
+           grids and the cells that wrap several controls use display: contents,
+           so every control keeps its place in the DOM (save, restore, keyboard
+           navigation and drag reorder read the same markup as on desktop). */
+        @media screen and (max-width: 767.98px) {
+            .lr-app {
+                font-size: 14px;
+            }
+
+            /* Small helper/label text used --lr-faint (2.6:1); use the muted
+               tone so it passes WCAG AA on phones. */
+            .lr-app :is(.lr-toolbar__label, .lr-sel-group-lbl, .lr-doc-templates__label, .lr-interp-title) {
+                color: var(--lr-muted);
+            }
+
+            /* Checkboxes: 22px box drawn inside a 44px touch target */
+            .lr-app :is(.lr-sec-head-bar .lr-sec-print-check, .lr-test-cell-wrap .lr-row-print-check, .lr-doc-print-bar .lr-row-print-check) {
+                -webkit-appearance: none;
+                appearance: none;
+                flex: 0 0 auto;
+                width: 44px;
+                height: 44px;
+                margin: 0;
+                border: none;
+                border-radius: 10px;
+                background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 22 22'%3E%3Crect x='1' y='1' width='20' height='20' rx='5' fill='none' stroke='%2364748b' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat center / 22px 22px;
+                cursor: pointer;
+            }
+
+            .lr-app :is(.lr-sec-head-bar .lr-sec-print-check, .lr-test-cell-wrap .lr-row-print-check, .lr-doc-print-bar .lr-row-print-check):checked {
+                background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 22 22'%3E%3Crect x='1' y='1' width='20' height='20' rx='5' fill='%230f766e'/%3E%3Cpath d='M6 11.5l3.2 3.2L16 8' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+            }
+
+            .lr-app :is(.lr-sec-head-bar .lr-sec-print-check, .lr-test-cell-wrap .lr-row-print-check, .lr-doc-print-bar .lr-row-print-check):indeterminate {
+                background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 22 22'%3E%3Crect x='1' y='1' width='20' height='20' rx='5' fill='%230f766e'/%3E%3Cpath d='M6.5 11h9' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E");
+            }
+
+            .lr-app :is(.lr-sec-head-bar .lr-sec-print-check, .lr-test-cell-wrap .lr-row-print-check, .lr-doc-print-bar .lr-row-print-check):focus-visible {
+                outline: 2px solid var(--lr-primary);
+                outline-offset: -6px;
+            }
+
+            /* Small icon controls: visible size stays compact, the tap area
+               grows to 44px with an invisible ::after. */
+            .lr-app :is(.lr-edit-name, .lr-edit-title, .lr-row-only-btn, .lr-sel-only-btn, .add-remark, .lr-drag-handle),
+            .lr-app td.reference > i {
+                position: relative;
+            }
+
+            .lr-app :is(.lr-edit-name, .lr-edit-title, .lr-row-only-btn, .lr-sel-only-btn, .add-remark, .lr-drag-handle)::after,
+            .lr-app td.reference > i::after {
+                content: "";
+                position: absolute;
+                inset: -5px -4px;
+            }
+
+            .lr-app .lr-test-cell-wrap .lr-edit-name,
+            .lr-app .lr-doc-print-bar .lr-edit-name,
+            .lr-app .lr-edit-title {
+                width: 36px;
+                height: 36px;
+                margin: 0;
+                border-radius: 8px;
+            }
+
+            .lr-app .lr-test-cell-wrap .lr-edit-name i,
+            .lr-app .lr-doc-print-bar .lr-edit-name i,
+            .lr-app .lr-edit-title i {
+                font-size: 13px;
+            }
+
+            .lr-app .lr-sel-only-btn,
+            .lr-app .lr-row-only-btn {
+                height: 34px;
+                padding: 0 12px;
+                font-size: 12.5px;
+                line-height: 32px;
+            }
+
+            /* ----- Patient header: identity, age/sex and dates first ----- */
             .lr-app .lr-pt {
                 grid-template-columns: minmax(0, 1fr);
+            }
+
+            .lr-app .lr-pt__main {
+                padding: 12px 14px 10px;
+            }
+
+            .lr-app .lr-pt__identity {
+                margin-bottom: 6px;
+            }
+
+            .lr-app .lr-pt__name {
+                font-size: 17px;
+                overflow-wrap: anywhere;
+            }
+
+            .lr-app .lr-chip {
+                height: 26px;
+                font-size: 13px;
+            }
+
+            .lr-app .lr-pt__meta {
+                grid-template-columns: 92px minmax(0, 1fr);
+                row-gap: 4px;
+            }
+
+            .lr-app .lr-pt__meta dt {
+                font-size: 12.5px;
+                line-height: 22px;
+            }
+
+            .lr-app .lr-pt__meta dd {
+                font-size: 14px;
+                line-height: 22px;
+                white-space: normal;
+                overflow-wrap: anywhere;
+            }
+
+            .lr-app .lr-pt__dates {
+                grid-column: auto;
+                grid-template-columns: minmax(0, 1fr);
+                gap: 8px;
+                padding: 10px 14px 12px;
+                border-left: none;
+                border-top: 1px solid var(--lr-line);
+            }
+
+            .lr-app .lr-dt {
+                flex-direction: row;
+                align-items: center;
+                gap: 10px;
+            }
+
+            .lr-app .lr-dt label {
+                flex: 0 0 92px;
+                font-size: 11.5px;
+            }
+
+            .lr-app .lr-dt input[type="datetime-local"] {
+                flex: 1 1 auto;
+                min-width: 0;
+                height: 44px;
+                padding: 0 10px;
+                font-size: 16px;
             }
 
             .lr-app .barcode-div2 {
@@ -2995,18 +3146,1116 @@
                 border-top: 1px solid var(--lr-line);
             }
 
-            .lr-app .lr-pt__dates {
-                grid-template-columns: repeat(2, minmax(0, 1fr));
+            /* Collapsed (default): referred by, lab, investigations, collected /
+               received and the barcode wait behind "More details". */
+            .lr-app .lr-pt:has(> .lr-pt__toggle):not(.is-expanded) .lr-pt__meta > :nth-child(n+3),
+            .lr-app .lr-pt:has(> .lr-pt__toggle):not(.is-expanded) .lr-dt:nth-child(2),
+            .lr-app .lr-pt:has(> .lr-pt__toggle):not(.is-expanded) .lr-dt:nth-child(3),
+            .lr-app .lr-pt:has(> .lr-pt__toggle):not(.is-expanded) .barcode-div2 {
+                display: none;
             }
 
-            .lr-app .section {
-                overflow-x: auto;
+            .lr-app .lr-pt__toggle {
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                gap: 8px;
+                width: 100%;
+                min-height: 44px;
+                margin: 0;
+                padding: 0 14px;
+                border: none;
+                border-top: 1px solid var(--lr-line);
+                border-radius: 0 0 var(--lr-radius) var(--lr-radius);
+                background: transparent;
+                color: var(--lr-primary-600);
+                font-size: 14px;
+                font-weight: 600;
+                cursor: pointer;
             }
 
-            .lr-app .section table.table {
-                min-width: 720px;
+            .lr-app .lr-pt__toggle i {
+                font-size: 12px;
+                color: inherit;
+                transition: transform 0.2s ease;
             }
 
+            .lr-app .lr-pt.is-expanded .lr-pt__toggle i {
+                transform: rotate(180deg);
+            }
+
+            .lr-app .lr-pt__toggle:focus-visible {
+                outline: 2px solid var(--lr-primary);
+                outline-offset: -2px;
+            }
+
+            /* ----- Toolbar: selection + print options ----- */
+            .lr-app .lr-toolbar {
+                flex-direction: column;
+                align-items: stretch;
+                gap: 10px;
+                padding: 10px;
+            }
+
+            .lr-app .lr-toolbar__group {
+                gap: 8px;
+            }
+
+            .lr-app .lr-toolbar__label {
+                font-size: 11px;
+            }
+
+            /* The divider becomes a line break: "Signatures" starts a new row */
+            .lr-app .lr-toolbar__divider {
+                flex: 0 0 100%;
+                width: 100%;
+                height: 0;
+                margin: 0;
+                background: none;
+            }
+
+            .lr-app .lr-sel-badge {
+                height: 36px;
+                padding: 0 12px;
+                font-size: 13px;
+            }
+
+            .lr-app .lr-opt,
+            .lr-app .lr-sel-btn {
+                height: 44px;
+                padding: 0 14px;
+                font-size: 14px;
+            }
+
+            .lr-app .lr-opt input {
+                width: 18px;
+                height: 18px;
+            }
+
+            .lr-app .lr-sel-matrix {
+                padding: 10px;
+            }
+
+            .lr-app .lr-sel-chip-row {
+                gap: 8px;
+            }
+
+            .lr-app .lr-sel-group-lbl {
+                flex: 0 0 100%;
+                min-width: 0;
+                font-size: 11px;
+            }
+
+            .lr-app .lr-sel-chip {
+                height: auto;
+                min-height: 44px;
+                padding: 0 6px 0 12px;
+                font-size: 14px;
+            }
+
+            .lr-app .lr-sel-chip label {
+                min-height: 44px;
+            }
+
+            .lr-app .lr-sel-chip input {
+                width: 18px;
+                height: 18px;
+            }
+
+            /* ----- Section cards ----- */
+            .lr-app .grouped-section > h2.lr-category-heading {
+                margin: 18px 0 10px;
+                gap: 10px;
+                font-size: 12.5px;
+                letter-spacing: 0.1em;
+            }
+
+            .lr-app .lr-sec-head-bar {
+                flex-wrap: wrap;
+                gap: 4px 6px;
+                padding: 4px 10px 8px 2px;
+            }
+
+            .lr-app .lr-sec-head-bar h3 {
+                flex: 1 1 0;
+                font-size: 15.5px;
+                white-space: normal;
+                overflow-wrap: anywhere;
+            }
+
+            .lr-app .lr-sec-head-right {
+                flex: 1 0 100%;
+                flex-wrap: wrap;
+                gap: 8px;
+                margin-left: 0;
+                padding-left: 48px;
+            }
+
+            .lr-app .lr-cat-pill {
+                height: 34px;
+                max-width: 100%;
+                padding: 0 12px;
+                font-size: 13px;
+            }
+
+            .lr-app .lr-cat-select {
+                height: 44px;
+                max-width: 100%;
+                font-size: 16px;
+            }
+
+            /* ----- Results table -> cards ----- */
+            .lr-app .section table.table,
+            .lr-app .section table.table > tbody,
+            .lr-app .section table.table > tfoot,
+            .lr-app .section table.table > tfoot > tr {
+                display: block;
+                width: 100%;
+            }
+
+            .lr-app .section table.table > colgroup,
+            .lr-app .section table.table > thead {
+                display: none;
+            }
+
+            .lr-app .section table.table > tbody > tr {
+                display: grid;
+                grid-template-columns: minmax(0, 1fr);
+                align-items: center;
+                padding: 8px 10px;
+                border-bottom: 1px solid var(--lr-line);
+                transition: background-color 0.1s ease;
+            }
+
+            .lr-app .section table.table > tbody > tr:last-child {
+                border-bottom: none;
+            }
+
+            .lr-app .section table.table > tbody > tr > td,
+            .lr-app .section table.table > tbody > tr:hover > td,
+            .lr-app .section table.table > tbody > tr:focus-within > td,
+            .lr-app .section table.table > tbody > tr[data-row-role] > td,
+            .lr-app .section table.table > tbody > tr > td:first-child,
+            .lr-app .section table.table > tbody > tr:focus-within > td:first-child {
+                height: auto;
+                padding: 0;
+                border: none;
+                background: transparent;
+                box-shadow: none;
+                text-align: left;
+            }
+
+            .lr-app .section table.table > tbody > tr.lr-row-excluded > td {
+                background: transparent !important;
+            }
+
+            .lr-app .section table.table > tbody > tr.lr-row-excluded {
+                background: var(--lr-surface-2);
+            }
+
+            /* Cells that only wrap controls hand them to the row grid */
+            .lr-app .section table.table > tbody > tr > td.test-name,
+            .lr-app .section table.table > tbody > tr > td.unit,
+            .lr-app .section table.table .lr-test-cell-wrap,
+            .lr-app .section table.table .value-column {
+                display: contents;
+            }
+
+            .lr-app td.test-name#parameters::before {
+                content: none;
+            }
+
+            /* Result rows (test or parameter):
+               [x] Name ................................ [rename]
+                H  [ result input        ]  unit       [+ remark]
+               Ref range [edit]          [drag][page break][Only] */
+            .lr-app .section table.table > tbody > tr:is([data-row-role="param-row"], [data-row-role="single-test"]) {
+                grid-template-columns: 48px minmax(0, 1fr) auto auto auto;
+                grid-template-areas:
+                    "chk  name  name  name edit"
+                    "flag input input unit remark"
+                    "ref  ref   pb    pb   only";
+                column-gap: 6px;
+                row-gap: 4px;
+                padding: 6px 8px 6px 2px;
+            }
+
+            .lr-app .section table.table > tbody > tr[data-row-role="multi-header"] {
+                grid-template-columns: 48px minmax(0, 1fr) auto auto auto;
+                grid-template-areas:
+                    "chk  name name name edit"
+                    ".    .    pb   pb   only";
+                column-gap: 6px;
+                row-gap: 2px;
+                padding: 6px 8px 4px 2px;
+                background: var(--lr-surface-2);
+            }
+
+            .lr-app .section table.table > tbody > tr[data-row-role="multi-header"] > td:nth-child(n+3) {
+                display: none;
+            }
+
+            .lr-app .section table.table > tbody > tr:is([data-row-role="param-row"], [data-row-role="single-test"], [data-row-role="multi-header"]) > td:first-child {
+                grid-area: pb;
+                justify-self: end;
+            }
+
+            .lr-app .section table.table .lr-row-print-check {
+                grid-area: chk;
+                justify-self: center;
+            }
+
+            .lr-app .section table.table .lr-test-cell-wrap .test-name-cell {
+                grid-area: name;
+                font-size: 15px;
+                font-weight: 600;
+                line-height: 1.35;
+            }
+
+            .lr-app .section table.table tr[data-row-role="multi-header"] .test-name-cell {
+                font-size: 15.5px;
+                font-weight: 700;
+            }
+
+            .lr-app .section table.table .lr-test-cell-wrap .lr-edit-name {
+                grid-area: edit;
+                justify-self: end;
+            }
+
+            .lr-app .section table.table .lr-test-cell-wrap .lr-inline-edit {
+                grid-column: 2 / -1;
+                grid-row: 1;
+                min-width: 0;
+            }
+
+            .lr-app .section table.table .lr-test-cell-wrap .lr-row-tools {
+                grid-area: only;
+                justify-self: end;
+                margin: 0;
+                padding: 0;
+            }
+
+            .lr-app .section table.table .formulaIcon {
+                grid-area: flag;
+                justify-self: start;
+                width: 24px;
+                height: 24px;
+            }
+
+            .lr-app .section table.table .HighLow {
+                grid-area: flag;
+                justify-self: end;
+                width: 24px;
+                height: 24px;
+                border-radius: 6px;
+                font-size: 12.5px;
+            }
+
+            .lr-app .section table.table .value-field {
+                grid-area: input;
+                width: auto;
+            }
+
+            .lr-app .value-field .value-input {
+                height: 44px;
+                padding: 0 40px 0 12px;
+                border-radius: 8px;
+                font-size: 16px;
+            }
+
+            .lr-app .value-field.is-numeric-ref .value-input {
+                padding-right: 12px;
+            }
+
+            .lr-app .text-dropdown-trigger,
+            .lr-app button.text-dropdown-trigger {
+                right: 4px;
+                width: 36px;
+                height: 36px;
+                border-radius: 6px;
+            }
+
+            .lr-app .text-dropdown-trigger i {
+                font-size: 15px;
+            }
+
+            .lr-app .section table.table .add-remark {
+                grid-area: remark;
+                justify-self: end;
+                width: 36px;
+                height: 36px;
+                border-radius: 8px;
+            }
+
+            .lr-app .add-remark i {
+                font-size: 13px;
+            }
+
+            .lr-app .section table.table td.lr-unit-cell {
+                grid-area: unit;
+                max-width: 96px;
+                font-size: 13px;
+                line-height: 1.3;
+            }
+
+            .lr-app .section table.table td.reference {
+                grid-area: ref;
+                padding-left: 11px;
+                font-size: 13px;
+                line-height: 1.45;
+            }
+
+            .lr-app .section table.table td.reference::before {
+                content: "Ref ";
+                font-size: 11.5px;
+                font-weight: 700;
+                letter-spacing: 0.04em;
+                color: var(--lr-muted);
+            }
+
+            .lr-app td.reference > i {
+                width: 32px;
+                height: 32px;
+                margin: -4px 0 -4px 8px;
+                border-radius: 7px;
+                font-size: 12px;
+            }
+
+            /* Abnormal results: coloured edge on the card in addition to the
+               H / L flag and the coloured value. */
+            .lr-app .section table.table > tbody > tr:has(.value-input.is-abnormal) {
+                box-shadow: inset 3px 0 0 var(--lr-high);
+            }
+
+            .lr-app .section table.table > tbody > tr:has(.value-input.is-low) {
+                box-shadow: inset 3px 0 0 var(--lr-low);
+            }
+
+            .lr-app .section table.table > tbody > tr:not([data-row-role="documented-test"], .lr-note-row):focus-within {
+                background: var(--lr-primary-50);
+                box-shadow: inset 3px 0 0 var(--lr-primary);
+            }
+
+            /* Drag handle + page-break toggle */
+            .lr-app .lr-pb-wrap {
+                gap: 2px;
+            }
+
+            .lr-app .lr-drag-handle {
+                width: 34px;
+                height: 36px;
+                border-radius: 7px;
+            }
+
+            .lr-app .lr-drag-handle i,
+            .lr-app .lr-pb-toggle i {
+                font-size: 13px;
+            }
+
+            .lr-app .lr-pb-toggle {
+                width: 38px;
+                height: 36px;
+                border-radius: 7px;
+            }
+
+            .lr-app .lr-pb-toggle input {
+                inset: -4px 0;
+                height: auto;
+            }
+
+            .lr-app .section table.table > tbody > tr.lr-drop-before {
+                box-shadow: inset 0 3px 0 0 var(--lr-primary);
+            }
+
+            .lr-app .section table.table > tbody > tr.lr-drop-after {
+                box-shadow: inset 0 -3px 0 0 var(--lr-primary);
+            }
+
+            .lr-app .section table.table > tbody > tr:is(.lr-drop-before, .lr-drop-after) > td {
+                box-shadow: none !important;
+            }
+
+            /* Method / instrument / interpretation */
+            .lr-app .section table.table > tbody > tr[data-row-role="test-details"] {
+                padding: 2px 12px 10px 12px;
+            }
+
+            .lr-app .section table.table > tbody > tr[data-row-role="test-details"] > td:first-child {
+                display: none;
+            }
+
+            .lr-app .section table.table > tbody > tr > td.lr-details-cell {
+                padding-left: 0 !important;
+            }
+
+            .lr-app .test-details,
+            .lr-app .test-details p {
+                font-size: 12.5px;
+            }
+
+            .lr-app .lr-more-toggle {
+                min-height: 36px;
+                font-size: 13px;
+            }
+
+            /* Narrative (documented) tests: editor full width, tools below */
+            .lr-app .section table.table > tbody > tr[data-row-role="documented-test"] {
+                row-gap: 6px;
+                padding: 10px;
+            }
+
+            .lr-app .section table.table > tbody > tr[data-row-role="documented-test"] > td.lr-doc-cell {
+                grid-row: 1;
+            }
+
+            .lr-app .section table.table > tbody > tr[data-row-role="documented-test"] > td:first-child {
+                grid-row: 2;
+                justify-self: end;
+            }
+
+            .lr-app .lr-doc-print-bar {
+                flex-wrap: wrap;
+                gap: 4px 6px;
+                padding: 2px 8px 2px 0;
+            }
+
+            .lr-app .lr-doc-print-bar > label {
+                flex: 1 1 auto;
+                gap: 4px;
+                font-size: 14px;
+            }
+
+            .lr-app .lr-doc-name {
+                white-space: normal;
+                overflow-wrap: anywhere;
+            }
+
+            .lr-app .custom-toolbar .ck.ck-toolbar .ck-button {
+                min-height: 40px;
+                min-width: 40px;
+            }
+
+            .lr-app .editor-content,
+            .lr-app .editor-content.ck-editor__editable,
+            .lr-app .editor-content.ck.ck-editor__editable_inline {
+                max-height: 60vh;
+                font-size: 16px;
+            }
+
+            .lr-app .template-item {
+                height: 36px;
+                padding: 0 2px 0 12px;
+            }
+
+            .lr-app .template-item span {
+                font-size: 13px;
+            }
+
+            .lr-app .template-item .lr-template-del {
+                width: 32px;
+                height: 32px;
+            }
+
+            .lr-app .buttonsDiv {
+                gap: 6px;
+            }
+
+            .lr-app .buttonsDiv button {
+                height: 40px;
+                padding: 0 12px;
+                font-size: 13px;
+            }
+
+            /* Remarks / notes / advice */
+            .lr-app .section table.table > tbody > tr.lr-note-row {
+                row-gap: 4px;
+                padding: 8px 10px 10px;
+            }
+
+            .lr-app .section table.table > tbody > tr.lr-note-row > td:first-child {
+                display: none;
+            }
+
+            .lr-app .section table.table > tbody > tr.lr-note-row > td:nth-child(2) {
+                padding: 0;
+                font-size: 11.5px;
+            }
+
+            .lr-app .section table.table > tbody > tr.lr-note-row > td[colspan] {
+                position: relative;
+                padding-right: 50px;
+            }
+
+            .lr-app tr.lr-note-row textarea {
+                min-height: 76px;
+                height: 76px;
+                font-size: 16px;
+            }
+
+            .lr-app tr.lr-note-row .delete-row {
+                top: 0;
+                right: 0;
+                width: 44px;
+                height: 44px;
+                border-radius: 8px;
+                font-size: 14px;
+            }
+
+            /* Differential total */
+            .lr-app .section table.table > tbody > tr.differential-total-row {
+                grid-template-columns: minmax(0, 1fr) auto;
+                column-gap: 12px;
+                padding: 8px 12px;
+                background: var(--lr-surface-2);
+            }
+
+            .lr-app .section table.table > tbody > tr.differential-total-row > td:first-child {
+                display: none;
+            }
+
+            .lr-app .section table.table > tbody > tr.differential-total-row > td.lr-diff-label {
+                padding: 0;
+                font-size: 11.5px;
+                color: var(--lr-muted);
+            }
+
+            .lr-app .section table.table > tbody > tr.differential-total-row > td.differential-total-cell {
+                padding: 0;
+                font-size: 14px;
+                text-align: right;
+            }
+
+            /* Footer: + Notes / + Advice / + Remarks and panel interpretation */
+            .lr-app .section table.table td.table-buttons {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 8px;
+                padding: 10px;
+            }
+
+            .lr-app button.add-row-button {
+                height: 44px;
+                margin: 0;
+                padding: 0 16px;
+                font-size: 13.5px;
+            }
+
+            .lr-app button.add-row-button i {
+                font-size: 11px;
+            }
+
+            .lr-app td.interpretation-row {
+                display: block;
+                padding: 0 10px 10px;
+            }
+
+            .lr-app .lr-interp-head .lr-icon-btn {
+                width: 40px;
+                height: 40px;
+            }
+
+            .lr-app .lr-interp-head .lr-icon-btn i {
+                font-size: 13px;
+            }
+
+            .lr-app .pannelInterpretation,
+            .lr-app .pannelInterpretation :is(p, li) {
+                font-size: 13.5px;
+            }
+
+            /* ----- Inline rename ----- */
+            .lr-app .lr-inline-edit {
+                min-width: 0;
+            }
+
+            .lr-app .lr-inline-edit input {
+                height: 40px;
+                font-size: 16px;
+            }
+
+            .lr-app .lr-inline-edit .lr-icon-btn {
+                width: 40px;
+                height: 40px;
+            }
+
+            .lr-app .lr-inline-edit .lr-icon-btn i {
+                font-size: 14px;
+            }
+
+            /* ----- Formula tooltip opens below the icon, also on tap ----- */
+            .lr-app .formula-icon-button {
+                width: 24px;
+                height: 24px;
+                cursor: pointer;
+            }
+
+            .lr-app .formula-icon-button i {
+                font-size: 11px;
+            }
+
+            .lr-app .tooltip-box {
+                top: calc(100% + 10px);
+                right: auto;
+                left: -6px;
+                width: min(300px, calc(100vw - 40px));
+                transform: translateY(4px);
+            }
+
+            .lr-app .tooltip-box::after {
+                top: -7px;
+                right: auto;
+                left: 12px;
+                transform: none;
+                border-width: 0 7px 7px 7px;
+                border-color: transparent transparent #fff transparent;
+                filter: drop-shadow(0 -1px 0 #d9e5f3);
+            }
+
+            .lr-app .formula-icon-button:is(:hover, :focus, :active) .tooltip-box {
+                opacity: 1;
+                visibility: visible;
+                transform: none;
+            }
+
+            /* ----- Additional comments ----- */
+            .lr-app .moreDetailsDiv textarea {
+                min-height: 88px;
+                height: 88px;
+                font-size: 16px;
+            }
+
+            /* ----- Action bar: full width, two rows -----
+               row 1: counters + report format, row 2: actions. */
+            .lr-app .lr-actionbar {
+                left: 0;
+                width: 100%;
+                flex-wrap: wrap;
+                justify-content: flex-start;
+                column-gap: 8px;
+                row-gap: 4px;
+                padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px));
+                border-left: none;
+                border-right: none;
+                border-radius: 0;
+            }
+
+            .lr-app .lr-actionbar .lr-actionbar__actions {
+                display: contents;
+            }
+
+            .lr-app .lr-actionbar .lr-actionbar__stats {
+                display: flex;
+                order: 1;
+                flex: 0 0 auto;
+                font-size: 13px;
+            }
+
+            .lr-app .lr-actionbar .lr-stat {
+                height: 32px;
+                padding: 0 10px;
+            }
+
+            .lr-app .lr-actionbar .lr-kbd-hint {
+                display: none;
+            }
+
+            /* Report format takes what is left of row 1 (basis 0, so it never
+               pushes itself onto a line of its own). */
+            .lr-app .lr-actionbar .lr-select {
+                order: 2;
+                flex: 1 1 0;
+                min-width: 120px;
+                max-width: none;
+                height: 44px;
+                font-size: 16px;
+            }
+
+            /* Zero-height full-width item: forces the buttons onto row 2 */
+            .lr-app .lr-actionbar .lr-actionbar__sep {
+                display: block;
+                order: 3;
+                flex: 0 0 100%;
+                width: 100%;
+                height: 0;
+                margin: 0;
+                background: none;
+            }
+
+            .lr-app .lr-actionbar .lr-btn {
+                order: 4;
+                height: 44px;
+                font-size: 14px;
+            }
+
+            .lr-app .lr-actionbar :is(.lr-btn--lis, .lr-btn--auto, .lr-btn--edit) {
+                flex: 0 0 44px;
+                width: 44px;
+                padding: 0;
+            }
+
+            .lr-app .lr-actionbar :is(.lr-btn--lis, .lr-btn--auto, .lr-btn--edit) span {
+                display: none;
+            }
+
+            .lr-app .lr-actionbar .lr-btn i {
+                font-size: 15px;
+            }
+
+            .lr-app .lr-actionbar .lr-btn--save {
+                flex: 0 0 auto;
+                padding: 0 14px;
+            }
+
+            .lr-app .lr-actionbar .lr-btn--save span {
+                display: inline;
+            }
+
+            /* Final takes the rest of row 2 (basis 0: it never wraps to a row
+               of its own; a long "Final Report (x/y)" label ends in "…"). */
+            .lr-app .lr-actionbar .lr-btn--final {
+                flex: 1 1 0;
+                min-width: 92px;
+                padding: 0 12px;
+            }
+
+            .lr-app .lr-actionbar .lr-btn--final span {
+                min-width: 0;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+
+            /* Status toasts: inside the screen, under the top bar */
+            #status-message-host {
+                top: calc(var(--lf-topbar-height, 56px) + 8px) !important;
+                left: 12px !important;
+                right: 12px !important;
+                max-width: none !important;
+            }
+
+            /* ----- Reference range editor: full-screen sheet ----- */
+            #modal.lr-modal {
+                align-items: stretch;
+                padding: 0;
+            }
+
+            #modal .form-section {
+                width: 100%;
+                height: 100%;
+                max-height: 100%;
+                padding: 0 16px;
+                border-radius: 0;
+                overscroll-behavior: contain;
+            }
+
+            #modal .lr-modal__head {
+                position: sticky;
+                top: 0;
+                z-index: 2;
+                margin: 0 -16px 12px;
+                padding: 6px 6px 6px 16px;
+                border-bottom: 1px solid #e2e8f0;
+                background: #fff;
+            }
+
+            #modal .lr-modal__title {
+                font-size: 17px;
+            }
+
+            #modal .close-btn {
+                width: 44px;
+                height: 44px;
+                border-radius: 10px;
+                font-size: 18px;
+            }
+
+            #modal .selectTypeDiv {
+                justify-content: space-between;
+                font-size: 14px;
+            }
+
+            #modal .selectTypeDiv select {
+                flex: 1 1 auto;
+                max-width: 220px;
+                height: 44px;
+                font-size: 16px;
+            }
+
+            /* Range row: sex | delete, min age | unit, max age | unit,
+               lower | upper, display */
+            #modal .row-container {
+                display: grid;
+                grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+                align-items: end;
+                gap: 10px 12px;
+                margin-bottom: 12px;
+                padding: 12px;
+            }
+
+            #modal .row-container > .delete-btn {
+                grid-row: 1;
+                grid-column: 2;
+                justify-self: end;
+                align-self: start;
+                width: 44px;
+                height: 44px;
+                margin: -6px -6px 0 0;
+                font-size: 15px;
+            }
+
+            #modal .row-container > :nth-child(2) {
+                grid-row: 1;
+                grid-column: 1;
+            }
+
+            #modal .row-container > :nth-child(9) {
+                grid-column: 1 / -1;
+            }
+
+            #modal .row-item {
+                min-width: 0;
+                gap: 6px;
+            }
+
+            #modal .row-item span,
+            #modal .row-item label {
+                font-size: 12px;
+            }
+
+            #modal .row-item input,
+            #modal .row-item select {
+                width: 100%;
+                height: 44px;
+                padding: 0 10px;
+                font-size: 16px;
+            }
+
+            #modal .row-item .display-report {
+                height: auto;
+                min-height: 24px;
+                line-height: 1.4;
+                font-size: 15px;
+                overflow-wrap: anywhere;
+            }
+
+            #modal .text-area {
+                font-size: 16px;
+            }
+
+            #modal .add-more-btn {
+                min-height: 44px;
+                margin-top: 0;
+                font-size: 15px;
+            }
+
+            #modal .submit-div {
+                position: sticky;
+                bottom: 0;
+                z-index: 2;
+                margin: 12px -16px 0;
+                padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
+                border-top: 1px solid #e2e8f0;
+                background: #fff;
+            }
+
+            #modal #submit-button {
+                width: 100%;
+                height: 48px;
+                font-size: 15px;
+            }
+
+            /* ----- Save-template popup: bottom sheet with a close button ----- */
+            .popup-overlay {
+                align-items: flex-end;
+                padding: 0;
+            }
+
+            .popup-overlay .popup-content {
+                position: relative;
+                width: 100%;
+                padding: 18px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+                border-radius: 16px 16px 0 0;
+            }
+
+            .popup-overlay .popup-content h1 {
+                padding-right: 48px;
+                font-size: 17px;
+            }
+
+            .popup-overlay .popup-content label {
+                font-size: 13px;
+            }
+
+            .popup-overlay .popup-content input {
+                height: 44px;
+                font-size: 16px;
+            }
+
+            .popup-overlay .popup-content button {
+                align-self: stretch;
+                height: 48px;
+                font-size: 15px;
+            }
+
+            .popup-overlay .popup-content button.lr-popup-close {
+                position: absolute;
+                top: 8px;
+                right: 8px;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                align-self: auto;
+                width: 44px;
+                height: 44px;
+                padding: 0;
+                border-radius: 10px;
+                background: transparent;
+                color: #64748b;
+                font-size: 18px;
+            }
+        }
+
+        /* With the optional "Get Result" (random) button there is one more icon
+           in row 2: Save shows its icon only so Final keeps its label. */
+        @media screen and (max-width: 413.98px) {
+            .lr-app .lr-actionbar:has(#randomresult[style*="inline-flex"]) .lr-btn--save {
+                flex: 0 0 44px;
+                width: 44px;
+                padding: 0;
+            }
+
+            .lr-app .lr-actionbar:has(#randomresult[style*="inline-flex"]) .lr-btn--save span {
+                display: none;
+            }
+        }
+
+        /* Very narrow phones: Save shows its icon only so Final keeps its label */
+        @media screen and (max-width: 374.98px) {
+            .lr-app .lr-actionbar {
+                padding-right: 8px;
+                padding-left: 8px;
+            }
+
+            .lr-app .lr-actionbar .lr-btn--save {
+                flex: 0 0 44px;
+                width: 44px;
+                padding: 0;
+            }
+
+            .lr-app .lr-actionbar .lr-btn--save span {
+                display: none;
+            }
+
+            .lr-app .lr-pt__meta {
+                grid-template-columns: 80px minmax(0, 1fr);
+            }
+
+            /* Date pickers need the full width to show AM / PM */
+            .lr-app .lr-dt {
+                flex-direction: column;
+                align-items: stretch;
+                gap: 4px;
+            }
+
+            .lr-app .lr-dt label {
+                flex: 0 0 auto;
+            }
+        }
+
+        /* ---------- Tablets (768px - 1023px): desktop table, re-balanced ----------
+           The fixed result / unit / reference columns left the test name about
+           40px, so names broke one letter per line. Narrower fixed columns give
+           the name column ~250px at 768px. */
+        @media screen and (min-width: 768px) and (max-width: 1023.98px) {
+            .lr-app {
+                --lr-res-input: 120px;
+                --lr-cell-x: 8px;
+            }
+
+            .lr-app .section table.table col.lr-col-pb {
+                width: 46px;
+            }
+
+            .lr-app .section table.table col.lr-col-unit {
+                width: 88px;
+            }
+
+            .lr-app .section table.table col.lr-col-ref {
+                width: 19%;
+            }
+
+            .lr-app .lr-actionbar .lr-select {
+                max-width: 200px;
+            }
+        }
+
+        /* Touch screens up to tablet size (phones, phone landscape, tablets):
+           result fields at 16px so iPhone Safari does not zoom on focus, and a
+           finger-sized text-result list. The tablet layout is the desktop one. */
+        @media screen and (max-width: 1023.98px) and (pointer: coarse) {
+            .lr-app .value-field .value-input,
+            .lr-app tr.lr-note-row textarea,
+            .lr-app .moreDetailsDiv textarea,
+            .lr-app .lr-select,
+            .lr-app .lr-inline-edit input,
+            .lr-app .lr-cat-select,
+            .popup-overlay .popup-content input,
+            #modal .row-item input,
+            #modal .row-item select,
+            #modal .selectTypeDiv select,
+            #modal .text-area {
+                font-size: 16px;
+            }
+        }
+
+        @media screen and (max-width: 767.98px), screen and (max-width: 1023.98px) and (pointer: coarse) {
+            .text-dropdown {
+                font-size: 15px;
+            }
+
+            /* Keyboard hints do not apply to touch; every value already shows
+               its own Normal / Abnormal badge, so the footer legend goes too. */
+            .text-dropdown__hint,
+            .text-dropdown__footer .text-dropdown__legend {
+                display: none;
+            }
+
+            .text-dropdown__title {
+                font-size: 13px;
+            }
+
+            .text-dropdown__item {
+                min-height: 44px;
+                padding: 4px 4px 4px 10px;
+            }
+
+            .text-dropdown__status {
+                height: 22px;
+                font-size: 11px;
+            }
+
+            .text-dropdown__icon {
+                width: 36px;
+                height: 36px;
+                font-size: 13px;
+            }
+
+            .text-dropdown__add,
+            .text-dropdown__manage {
+                height: 40px;
+                font-size: 13px;
+            }
+
+            .text-dropdown__input {
+                height: 44px;
+                font-size: 16px;
+            }
+
+            .text-dropdown__save,
+            .text-dropdown__cancel {
+                height: 44px;
+                padding: 0 18px;
+                font-size: 14px;
+            }
         }
     </style>
     <link rel="stylesheet" href="/vendor/ckeditor5/ckeditor5.css">

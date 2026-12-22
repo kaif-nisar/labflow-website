@@ -1920,9 +1920,28 @@ async function loadfunction() {
         ) || 64;
         const actionBar = document.getElementById("lrActionBar");
         const actionBarHeight = actionBar ? actionBar.getBoundingClientRect().height : 0;
-        const top = Math.max(box.top, scroller ? box.top : topbarHeight) + 12;
-        const bottom = Math.min(box.bottom, window.innerHeight) - actionBarHeight - 12;
+        let top = Math.max(box.top, scroller ? box.top : topbarHeight) + 12;
+        let bottom = Math.min(box.bottom, window.innerHeight) - actionBarHeight - 12;
+        // Phones: the on-screen keyboard shrinks only the visual viewport and
+        // hides the docked action bar, so keep the field above the keyboard.
+        const keyboard = getOnScreenKeyboardViewport();
+        if (keyboard) {
+            top = Math.max(top, keyboard.top + 12);
+            bottom = Math.min(box.bottom, keyboard.bottom) - 12;
+        }
         return { top, bottom: Math.max(bottom, top + 80) };
+    }
+
+    // Touch screens only: the area an on-screen keyboard (or pinch zoom)
+    // leaves visible, in layout viewport coordinates. Null when the whole
+    // window is visible, and always null with a mouse, so desktop scrolling
+    // is unchanged.
+    function getOnScreenKeyboardViewport() {
+        const vv = window.visualViewport;
+        if (!vv || !window.matchMedia("(pointer: coarse)").matches) return null;
+        const visibleBottom = vv.offsetTop + vv.height;
+        if (window.innerHeight - visibleBottom <= 80 && vv.offsetTop <= 0) return null;
+        return { top: vv.offsetTop, bottom: visibleBottom };
     }
 
     function ensureElementVisible(element, { center = false, behavior = "auto" } = {}) {
@@ -2782,8 +2801,14 @@ async function loadfunction() {
             return;
         }
         const bar = document.getElementById("lrActionBar");
-        const bottomLimit = window.innerHeight - (bar ? bar.getBoundingClientRect().height : 0) - 8;
-        const topLimit = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--lf-topbar-height")) || 64) + 8;
+        let bottomLimit = window.innerHeight - (bar ? bar.getBoundingClientRect().height : 0) - 8;
+        let topLimit = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--lf-topbar-height")) || 64) + 8;
+        // Phones: open the list in the part of the screen the keyboard leaves free.
+        const keyboard = getOnScreenKeyboardViewport();
+        if (keyboard) {
+            bottomLimit = keyboard.bottom - 8;
+            topLimit = Math.max(topLimit, keyboard.top + 8);
+        }
         const width = Math.min(Math.max(rect.width + 80, 360), window.innerWidth - 16);
         const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
         const spaceBelow = bottomLimit - rect.bottom - 6;
@@ -3333,6 +3358,7 @@ async function loadfunction() {
         if (window.__lrTextPickerReposition) {
             window.removeEventListener("scroll", window.__lrTextPickerReposition, true);
             window.removeEventListener("resize", window.__lrTextPickerReposition);
+            window.visualViewport?.removeEventListener("resize", window.__lrTextPickerReposition);
         }
         window.__lrTextPickerReposition = () => {
             if (textDropdownState.activeDropdown && textDropdownState.activeInput) {
@@ -3341,6 +3367,8 @@ async function loadfunction() {
         };
         window.addEventListener("scroll", window.__lrTextPickerReposition, true);
         window.addEventListener("resize", window.__lrTextPickerReposition);
+        // Phones: the keyboard opening or closing resizes only the visual viewport.
+        window.visualViewport?.addEventListener("resize", window.__lrTextPickerReposition);
 
         // Values may have been edited on the Result Values page in another tab:
         // reload the list when the user comes back to this tab.
@@ -3576,6 +3604,7 @@ async function loadfunction() {
                 popup.innerHTML = `
                 <div class="popup-content">
                     <h1>ADD New Template</h1>
+                    <button type="button" class="lr-popup-close" aria-label="Close" title="Close"><i class="fa-solid fa-xmark"></i></button>
                     <div class="popup-form">
                         <label for="templateName">* Template Name</label>
                         <input type="text" id="templateName" name="templateName" placeholder="Enter template name">
@@ -3617,6 +3646,8 @@ async function loadfunction() {
                         popup.remove();
                     }
                 });
+                // Close button (shown on phones only, see .lr-popup-close).
+                popup.querySelector(".lr-popup-close")?.addEventListener("click", () => popup.remove());
             });
         }
 
@@ -7033,6 +7064,74 @@ async function loadfunction() {
 
     //initialization
     await populateHea();
+    initializeMobileLayout();
+
+    /* ---- Phones and tablets -----------------------------------------------
+       Layout changes live in the page CSS (phones: max-width 767.98px). This
+       only adds the patient-details toggle the compact phone header needs
+       (hidden by CSS at other widths), keyboard hints on result fields, and
+       keeps the focused field above the on-screen keyboard. Hints and
+       keyboard handling only run on touch screens or narrow windows, so
+       desktop behaviour is unchanged. */
+    function initializeMobileLayout() {
+        const app = document.getElementById("lrApp");
+        if (!app) return;
+        const isTouchOrNarrow = window.matchMedia("(pointer: coarse), (max-width: 1023.98px)").matches;
+
+        const header = app.querySelector(".lr-pt");
+        if (header && !header.querySelector(".lr-pt__toggle")) {
+            const toggle = document.createElement("button");
+            toggle.type = "button";
+            toggle.className = "lr-pt__toggle";
+            toggle.setAttribute("aria-expanded", "false");
+            toggle.innerHTML = '<span class="lr-pt__toggle-text">More details</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>';
+            toggle.addEventListener("click", () => {
+                const expanded = header.classList.toggle("is-expanded");
+                toggle.setAttribute("aria-expanded", expanded ? "true" : "false");
+                toggle.querySelector(".lr-pt__toggle-text").textContent = expanded ? "Fewer details" : "More details";
+            });
+            header.appendChild(toggle);
+        }
+        if (!isTouchOrNarrow) return;
+
+        // "Next" on the phone keyboard moves to the next result (the page's
+        // Enter handler does the move); no autocorrect or auto-capitals.
+        const hintField = (input) => {
+            if (!input || input.dataset.lrMobileHints === "1") return;
+            input.dataset.lrMobileHints = "1";
+            input.setAttribute("enterkeyhint", "next");
+            input.setAttribute("autocorrect", "off");
+            input.setAttribute("autocapitalize", "off");
+            input.spellcheck = false;
+        };
+        app.querySelectorAll(".value-input").forEach(hintField);
+        if (app.dataset.lrMobileInit === "1") return;
+        app.dataset.lrMobileInit = "1";
+        app.addEventListener("focusin", (event) => {
+            const input = event.target.closest?.(".value-input");
+            if (input) hintField(input);
+        });
+
+        // Touch screens: when the keyboard opens, keep the focused field (and
+        // its card) between the top bar and the keyboard.
+        const vv = window.visualViewport;
+        if (!vv || !window.matchMedia("(pointer: coarse)").matches) return;
+        if (window.__lrKeyboardFollow) vv.removeEventListener("resize", window.__lrKeyboardFollow);
+        let followFrame = 0;
+        window.__lrKeyboardFollow = () => {
+            cancelAnimationFrame(followFrame);
+            followFrame = requestAnimationFrame(() => {
+                const active = document.activeElement;
+                if (!active || !app.isConnected || !app.contains(active)) return;
+                if (!active.matches("input:not([type=checkbox]), textarea, select")) return;
+                if (!getOnScreenKeyboardViewport()) return;
+                const card = active.closest("tr");
+                const cardFits = card && card.getBoundingClientRect().height < 220;
+                ensureElementVisible(cardFits ? card : active);
+            });
+        };
+        vv.addEventListener("resize", window.__lrKeyboardFollow);
+    }
 
     function extractValidBarcodeToken(raw) {
         if (!raw) return "";
