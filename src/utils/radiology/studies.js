@@ -97,6 +97,7 @@ export function studiesForBooking(booking, index) {
             templateId: t.radiology?.templateId ? String(t.radiology.templateId) : "",
             views: t.radiology?.views || [],
             bodyPart: t.radiology?.bodyPart || "",
+            catalogKey: t.radiology?.catalogKey || "",
             via,
             viaName,
         });

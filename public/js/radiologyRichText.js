@@ -22,6 +22,14 @@
     const DROP = new Set(["SCRIPT", "STYLE", "IFRAME", "OBJECT", "EMBED", "NOSCRIPT", "TEMPLATE", "SVG", "MATH", "FORM", "INPUT", "BUTTON", "SELECT", "TEXTAREA", "LINK", "META", "TITLE", "HEAD", "IMG", "PICTURE", "VIDEO", "AUDIO", "CANVAS"]);
     const STYLE_PROPS = ["text-align", "font-weight", "font-style", "text-decoration", "vertical-align"];
 
+    // same fixed colours as the server (sanitize.js); anything else is dropped
+    const ABNORMAL = "#b91c1c";
+    const COLORS = { color: new Set([ABNORMAL, "#1d4ed8"]), "background-color": new Set(["#fee2e2", "#fef08a"]) };
+    const toHex = (value) => {
+        const m = /^rgb\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)\s*\)$/i.exec(value || "");
+        return m ? `#${m.slice(1).map((n) => Number(n).toString(16).padStart(2, "0")).join("")}` : String(value || "").toLowerCase();
+    };
+
     function sanitize(html) {
         const doc = new DOMParser().parseFromString(`<body>${String(html || "")}</body>`, "text/html");
         const walk = (node) => {
@@ -42,6 +50,10 @@
                 for (const prop of STYLE_PROPS) {
                     const v = child.style?.getPropertyValue(prop);
                     if (v && /^[#%.,\-\w\s()]{1,40}$/.test(v) && !/url|expression/i.test(v)) keepStyle.push(`${prop}: ${v}`);
+                }
+                for (const prop of Object.keys(COLORS)) {
+                    const v = toHex(child.style?.getPropertyValue(prop));
+                    if (COLORS[prop].has(v)) keepStyle.push(`${prop}: ${v}`);
                 }
                 const span = (tag === "TD" || tag === "TH") ? [child.getAttribute("colspan"), child.getAttribute("rowspan")] : [];
                 for (const attr of Array.from(child.attributes)) child.removeAttribute(attr.name);
@@ -80,6 +92,12 @@
 .lfrt-area table { border-collapse: collapse; width: 100%; margin: 4px 0; }
 .lfrt-area th, .lfrt-area td { border: 1px solid #94a3b8; padding: 3px 6px; min-width: 40px; vertical-align: top; }
 .lfrt-area h3, .lfrt-area h4 { margin: 6px 0 2px; font-size: 14px; }
+.lfrt-area thead th { background: #eaf1fa; color: #1e4e8c; }
+.lfrt-area [style*="background-color"] { border-radius: 3px; padding: 0 2px; }
+.lfrt-bar button[data-cmd="abnormal"] { width: auto; padding: 0 8px; color: #b91c1c; font-weight: 700; font-size: 12px; }
+.lfrt-bar button[data-cmd="highlight"] i { background: #fef08a; color: #713f12; padding: 3px; border-radius: 3px; }
+.lfrt-bar button[data-cmd="blue"] i { color: #1d4ed8; }
+::highlight(lfrt-blank) { background-color: #fde047; color: #7c2d12; }
 .lfrt.is-readonly .lfrt-bar { display: none; }
 .lfrt.is-readonly .lfrt-area { background: var(--lf-surface-subtle, #f8fafc); }
 `;
@@ -91,12 +109,71 @@
         ["italic", "fa-italic", "Italic (Ctrl+I)"],
         ["underline", "fa-underline", "Underline (Ctrl+U)"],
         ["sep"],
+        ["abnormal", "fa-triangle-exclamation", "Mark as abnormal: bold red (selected text, or the whole line)", "Abnormal"],
+        ["highlight", "fa-highlighter", "Yellow highlight"],
+        ["blue", "fa-font", "Blue text"],
+        ["sep"],
         ["insertUnorderedList", "fa-list-ul", "Bullet list"],
         ["insertOrderedList", "fa-list-ol", "Numbered list"],
         ["sep"],
         ["table", "fa-table", "Insert table"],
         ["removeFormat", "fa-eraser", "Remove formatting"],
     ];
+
+    /** ___ blanks are shown in yellow without changing the text (CSS highlights). */
+    const blankAreas = new Set();
+    let blankMarks = null;
+    function paintBlanks() {
+        if (!global.CSS?.highlights || typeof global.Highlight !== "function") return;
+        const ranges = [];
+        for (const area of blankAreas) {
+            if (!area.isConnected) continue;
+            const walker = document.createTreeWalker(area, NodeFilter.SHOW_TEXT);
+            for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+                for (const m of n.data.matchAll(/_{3,}/g)) {
+                    const r = document.createRange();
+                    r.setStart(n, m.index);
+                    r.setEnd(n, m.index + m[0].length);
+                    ranges.push(r);
+                }
+            }
+        }
+        // one object, updated in place: replacing it leaves stale paint in Chrome
+        if (!blankMarks) blankMarks = new global.Highlight();
+        blankMarks.clear();
+        for (const r of ranges) blankMarks.add(r);
+        global.CSS.highlights.set("lfrt-blank", blankMarks);
+    }
+
+    /** Colour buttons: on the selection, or the whole line when nothing is selected. Pressed again: removed. */
+    function applyColor(area, cmd) {
+        const sel = global.getSelection();
+        if (!sel?.rangeCount || !area.contains(sel.anchorNode)) return;
+        if (sel.isCollapsed) {
+            const at = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
+            const line = at.closest("p, li, td, th, div");
+            const r = document.createRange();
+            r.selectNodeContents(line && area.contains(line) ? line : area);
+            sel.removeAllRanges();
+            sel.addRange(r);
+        }
+        const now = (name) => toHex(document.queryCommandValue(name));
+        document.execCommand("styleWithCSS", false, true);
+        const isOn = cmd === "abnormal" ? now("foreColor") === ABNORMAL : cmd === "blue" ? now("foreColor") === "#1d4ed8" : now("hiliteColor") === "#fef08a" || now("backColor") === "#fef08a";
+        if (isOn) {
+            document.execCommand("removeFormat", false, null);
+        } else if (cmd === "highlight") {
+            document.execCommand("hiliteColor", false, "#fef08a");
+        } else if (cmd === "blue") {
+            document.execCommand("foreColor", false, "#1d4ed8");
+        } else {
+            document.execCommand("foreColor", false, ABNORMAL);
+            document.execCommand("hiliteColor", false, "#fee2e2");
+            if (!document.queryCommandState("bold")) document.execCommand("bold", false, null);
+        }
+        document.execCommand("styleWithCSS", false, false);
+        sel.collapseToEnd();
+    }
 
     function create(host, opts = {}) {
         injectStyles();
@@ -106,7 +183,7 @@
         bar.className = "lfrt-bar";
         bar.setAttribute("role", "toolbar");
         bar.setAttribute("aria-label", "Formatting");
-        for (const [cmd, icon, label] of BUTTONS) {
+        for (const [cmd, icon, label, text] of BUTTONS) {
             if (cmd === "sep") {
                 const s = document.createElement("span");
                 s.className = "lfrt-sep";
@@ -119,7 +196,7 @@
             b.title = label;
             b.setAttribute("aria-label", label);
             b.dataset.cmd = cmd;
-            b.innerHTML = `<i class="fa-solid ${icon}"></i>`;
+            b.innerHTML = `<i class="fa-solid ${icon}"></i>${text ? ` ${text}` : ""}`;
             bar.appendChild(b);
         }
         const area = document.createElement("div");
@@ -134,7 +211,15 @@
         host.appendChild(wrap);
 
         let readOnly = false;
-        const changed = () => opts.onChange?.(api.getHtml());
+        blankAreas.add(area);
+        // the admin shell moves the page after building it, which drops the marks:
+        // mark again whenever the editor comes on screen
+        const seen = typeof global.IntersectionObserver === "function" ? new global.IntersectionObserver((list) => list.some((e) => e.isIntersecting) && paintBlanks()) : null;
+        seen?.observe(area);
+        const changed = () => {
+            paintBlanks();
+            opts.onChange?.(api.getHtml());
+        };
 
         bar.addEventListener("mousedown", (e) => e.preventDefault()); // keep the caret in the text
         bar.addEventListener("click", (e) => {
@@ -149,6 +234,8 @@
                 const cols = Math.min(10, Math.max(1, Number(m?.[2] || 3)));
                 const row = `<tr>${"<td><br></td>".repeat(cols)}</tr>`;
                 document.execCommand("insertHTML", false, `<table><tbody>${row.repeat(rows)}</tbody></table><p><br></p>`);
+            } else if (["abnormal", "highlight", "blue"].includes(btn.dataset.cmd)) {
+                applyColor(area, btn.dataset.cmd);
             } else {
                 document.execCommand(btn.dataset.cmd, false, null);
             }
@@ -223,6 +310,7 @@
             },
             setHtml(html) {
                 area.innerHTML = sanitize(html || "");
+                paintBlanks();
             },
             insertHtml(html) {
                 if (readOnly) return;
@@ -250,11 +338,14 @@
                 wrap.classList.toggle("is-readonly", readOnly);
             },
             destroy() {
+                blankAreas.delete(area);
+                seen?.disconnect();
+                paintBlanks();
                 wrap.remove();
             },
         };
         return api;
     }
 
-    global.LabFlowRichText = { create, sanitize, textOf, isEmptyHtml, __version: 1 };
+    global.LabFlowRichText = { create, sanitize, textOf, isEmptyHtml, __version: 2 };
 })(window);

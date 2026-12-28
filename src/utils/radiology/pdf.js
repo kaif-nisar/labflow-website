@@ -18,7 +18,7 @@ import { defaultpdfsetting } from "../../models/defaultpdfsettings.model.js";
 import { launchPdfBrowser, resolveUsableBackgroundImageUrl } from "../../controllers/pdfgenerator.controller.js";
 import { addBackgroundToPdf } from "../pdfBackground.js";
 import { loadOfflineHtmlIntoPage } from "../pdfOfflineAssets.js";
-import { escapeHtml, htmlToText, withoutSalutation } from "./sanitize.js";
+import { ABNORMAL_COLOR, escapeHtml, htmlToText, withoutSalutation } from "./sanitize.js";
 import { MODALITY_LABELS } from "../../models/radiology.model.js";
 
 const esc = escapeHtml;
@@ -92,11 +92,13 @@ function measurementRows(section, { showReference }) {
         if (v === null) continue;
         const lo = num(def.min);
         const hi = num(def.max);
-        const out = (lo !== null && v < lo) || (hi !== null && v > hi);
+        const out = lo !== null && v < lo ? "low" : hi !== null && v > hi ? "high" : "";
         // no reference text: print the range the value was checked against,
         // so a value in bold (out of range) is explained on paper
         const range = lo !== null && hi !== null ? `${lo} - ${hi}` : hi !== null ? `up to ${hi}` : lo !== null ? `${lo} or more` : "";
         rows.push({
+            key: def.key,
+            calc: def.calc || null,
             group: def.group || "",
             label: def.label,
             value: fmtNum(v, def.decimals ?? 1),
@@ -121,6 +123,90 @@ function renderMeasurementTable(rows, { showReference, compact }) {
         .map((r) => `<tr><td>${esc(r.label)}</td><td class="${r.out ? "rr-out" : ""}">${esc(r.value)}</td><td>${esc(r.unit)}</td>${showReference ? `<td class="rr-ref">${esc(r.ref)}</td>` : ""}</tr>`)
         .join("");
     return `<table class="rr-table rr-meas"><thead>${head}</thead><tbody>${body}</tbody></table>`;
+}
+
+/* ---------------------------------------------------- styled layout (2) */
+
+// main: headings and labels, soft: backgrounds, line: borders. Every signal
+// also works without colour (bold, border, "above range"), for B/W printers.
+const REPORT_THEMES = Object.freeze({
+    blue: { main: "#1e4e8c", soft: "#eaf1fa", line: "#b9cde8" },
+    teal: { main: "#0f5e63", soft: "#e6f4f4", line: "#aed6d7" },
+    green: { main: "#21603a", soft: "#eaf5ee", line: "#b5d8c2" },
+    maroon: { main: "#7a1f3d", soft: "#faedf1", line: "#e3bccb" },
+    gray: { main: "#222222", soft: "#f2f2f2", line: "#bdbdbd", abn: "#000000", abnSoft: "#dedede" },
+});
+export const themeOf = (settings) => REPORT_THEMES[settings?.reportTheme] || REPORT_THEMES.blue;
+
+const CHIP_MAX = 6; // more values than this print as a table
+const outWord = (r) => (r.out === "high" ? "\u2191 above range" : "\u2193 below range");
+
+/** Measurements of an organ as small labelled boxes; three dimensions + volume become one "Size". */
+function measurementChips(rows, title = "") {
+    const byKey = new Map(rows.map((r) => [r.key, r]));
+    const used = new Set();
+    const unit = (r) => (r.unit ? ` ${esc(r.unit)}` : "");
+    // under "Right kidney" the label "Right kidney length" is just "Length"
+    const short = (label) => {
+        const side = /^(right|left) /i.exec(title)?.[0].toLowerCase();
+        const has = (prefix) => prefix && label.toLowerCase().startsWith(prefix);
+        const rest = has(`${title.toLowerCase()} `) ? label.slice(title.length + 1).trim() : has(side) ? label.slice(side.length).trim() : label;
+        return rest ? rest[0].toUpperCase() + rest.slice(1) : label;
+    };
+    const chip = (label, value, r) => `<span class="rr-chip${r.out ? " is-out" : ""}">${label ? `${esc(label)}: ` : ""}<b>${value}</b>${r.out ? ` <b>${outWord(r)}</b>` : ""}${r.ref ? ` <span class="rr-ref">(ref ${esc(r.ref).replace(/&lt;=/g, "\u2264").replace(/&gt;=/g, "\u2265")})</span>` : ""}</span>`;
+    const items = [];
+    for (const r of rows) {
+        const dims = r.calc?.type === "ellipsoid" ? (r.calc.inputs || []).map((k) => byKey.get(k)).filter(Boolean) : [];
+        if (dims.length !== 3 || dims.some((d) => d.unit !== dims[0].unit || d.out || used.has(d.key))) continue;
+        for (const d of dims) used.add(d.key);
+        used.add(r.key);
+        const name = r.label.replace(/\s*volume$/i, "").trim();
+        const label = !name || name.toLowerCase() === title.toLowerCase() ? "Size" : `${name} size`;
+        items.push({ at: rows.indexOf(dims[0]), html: chip(label, `${dims.map((d) => esc(d.value)).join(" x ")}${unit(dims[0])}, volume ${esc(r.value)}${unit(r)}`, r) });
+    }
+    rows.forEach((r, at) => {
+        if (!used.has(r.key)) items.push({ at, html: chip(r.label === title ? "" : short(r.label), `${esc(r.value)}${unit(r)}`, r) });
+    });
+    return `<div class="rr-chips">${items.sort((x, y) => x.at - y.at).map((i) => i.html).join("")}</div>`;
+}
+
+/** ___ blanks stand out on a draft (a report with blanks cannot be signed). */
+const markBlanks = (html) => String(html || "").replace(/_{3,}/g, (x) => `<span class="rr-blank">${x}</span>`);
+
+/** One organ: name on the left, text and measurements on the right. */
+function organRow(section, { showReference }) {
+    const rows = measurementRows(section, { showReference });
+    const abnormal = rows.some((r) => r.out) || section.html?.includes(ABNORMAL_COLOR);
+    const values = rows.length > CHIP_MAX ? renderMeasurementTable(rows, { showReference, compact: false }) : rows.length ? measurementChips(rows, section.title) : "";
+    return `<tr class="${abnormal ? "is-abn" : ""}"><th>${esc(section.title)}</th><td><div class="rr-html">${markBlanks(section.html)}</div>${values}</td></tr>`;
+}
+
+function styledCss(theme, fontSize) {
+    const { main, soft, line, abn = ABNORMAL_COLOR, abnSoft = "#fdecec" } = theme;
+    return `
+        .rr-v2 { line-height: 1.42; }
+        .rr-v2 .rr-title { background: ${main}; color: #fff; text-decoration: none; padding: 6px 10px; border-radius: 4px; font-size: ${fontSize + 3}px; letter-spacing: .06em; margin: 0 0 6px; }
+        .rr-v2 .rr-h { color: ${main}; background: ${soft}; border-left: 4px solid ${main}; padding: 3px 8px; letter-spacing: .05em; margin: 8px 0 4px; }
+        .rr-v2 .rr-sec > .rr-html, .rr-v2 .rr-sec > .rr-facts { padding: 0 2px 0 12px; }
+        .rr-v2 .rr-organs { width: 100%; border-collapse: collapse; margin: 0 0 6px; border: 1px solid ${line}; }
+        .rr-v2 .rr-organs > tbody > tr { break-inside: avoid; page-break-inside: avoid; }
+        .rr-v2 .rr-organs > tbody > tr > th { width: 21%; text-align: left; vertical-align: top; color: ${main}; background: ${soft}; font-weight: 700; padding: 4px 8px; border: 1px solid ${line}; }
+        .rr-v2 .rr-organs > tbody > tr > td { vertical-align: top; padding: 4px 8px; border: 1px solid ${line}; }
+        .rr-v2 .rr-organs > tbody > tr.is-abn > th { border-left: 5px solid ${abn}; color: ${abn}; }
+        .rr-v2 .rr-html p { margin: 0 0 2px; }
+        .rr-v2 .rr-chips { margin: 3px 0 1px; }
+        .rr-v2 .rr-chip { display: inline-block; border: 1px solid ${line}; border-radius: 4px; background: #fff; padding: 1px 7px; margin: 1px 5px 2px 0; font-size: ${fontSize - 1}px; }
+        .rr-v2 .rr-chip.is-out, .rr-v2 .rr-table td.rr-out { border: 1.5px solid ${abn}; background: ${abnSoft}; color: ${abn}; }
+        .rr-v2 .rr-blank { background: #fde047; color: #7c2d12; font-weight: 700; padding: 0 3px; border: 1px dashed #92400e; }
+        .rr-v2 .rr-table thead th, .rr-v2 .rr-html thead th { background: ${soft}; color: ${main}; }
+        .rr-v2 .rr-table th, .rr-v2 .rr-table td, .rr-v2 .rr-html th, .rr-v2 .rr-html td { border-color: ${line}; }
+        .rr-v2 .rr-kv th { background: ${soft}; }
+        .rr-v2 .rr-html [style*="${ABNORMAL_COLOR}"] { font-weight: 700; border-bottom: 1.5px solid ${abn};${theme.abn ? ` color: ${abn} !important; background-color: ${abnSoft} !important;` : ""} }
+        .rr-v2 .rr-impression { border: 1.5px solid ${main}; border-radius: 4px; background: ${soft}; padding: 0 0 5px; margin: 10px 0 8px; break-inside: avoid; page-break-inside: avoid; }
+        .rr-v2 .rr-impression .rr-h { background: ${main}; color: #fff; border-left: 0; margin: 0 0 5px; }
+        .rr-v2 .rr-role-advice .rr-html { font-style: italic; }
+        .rr-v2 .rr-signature { border-top: 1px solid ${line}; padding-top: 6px; }
+    `;
 }
 
 const flagMark = (flag) => (flag === "high" ? " (above range)" : flag === "low" ? " (below range)" : "");
@@ -325,13 +411,26 @@ export function buildReportBodyHtml(report, { settings, fontStack, draft = false
         report.laterality ? `Side: ${esc(report.laterality)}` : "",
     ].filter(Boolean).join(" &nbsp;|&nbsp; ");
 
-    const sections = (report.sections || [])
-        .filter((s) => !(s.hideIfEmpty !== false && s.role !== "impression" && !sectionHasContent(s, report)))
-        .map((s) => {
+    const visible = (report.sections || []).filter((s) => !(s.hideIfEmpty !== false && s.role !== "impression" && !sectionHasContent(s, report)));
+    // layout 2: organ sections are rows of one table under a FINDINGS heading
+    const organ = (s) => report.layout === 2 && s?.role === "findings" && s.printTitle !== false && ["text", "measurements"].includes(s.kind || "text") && !/^findings$/i.test(s.title.trim());
+    const styled = report.layout === 2;
+    const theme = themeOf(settings);
+    const sections = visible
+        .map((s, i) => {
+            if (organ(s)) {
+                const first = i === 0 || visible[i - 1].role !== "findings";
+                return [
+                    first ? '<h2 class="rr-h">Findings</h2>' : "",
+                    organ(visible[i - 1]) ? "" : '<table class="rr-organs"><tbody>',
+                    organRow(s, { showReference }),
+                    organ(visible[i + 1]) ? "" : "</tbody></table>",
+                ].join("");
+            }
             const isImpression = s.role === "impression";
             const title = isImpression ? settings.impressionLabel || "IMPRESSION" : s.title;
             const heading = s.printTitle === false ? "" : `<h2 class="rr-h">${esc(title)}</h2>`;
-            let inner = s.html || "";
+            let inner = styled ? markBlanks(s.html) : s.html || "";
             if (s.kind === "obstetric") inner = renderObstetric(report, s) + inner;
             if (s.kind === "scoring") inner = renderScoringSummary(s) + inner;
             const rows = measurementRows(s, { showReference });
@@ -393,13 +492,14 @@ export function buildReportBodyHtml(report, { settings, fontStack, draft = false
         .rr-images-6 .rr-fig img { max-height: 5.3cm; }
         .rr-fig figcaption { font-size: ${fontSize - 2}px; color: #333; margin-top: 2px; }
         .rr-watermark { position: fixed; top: 42%; left: 0; right: 0; text-align: center; font-size: 72px; font-weight: 700; color: rgba(200, 0, 0, .12); transform: rotate(-30deg); z-index: 0; pointer-events: none; }
+        ${styled ? styledCss(theme, fontSize) : ""}
     `;
 
     return [
         "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Report</title>",
         `<style>${css}</style></head><body>`,
         draft ? '<div class="rr-watermark">DRAFT - NOT SIGNED</div>' : "",
-        '<div class="rr">',
+        `<div class="rr${styled ? " rr-v2" : ""}">`,
         `<div class="rr-title">${esc(titleBits.join(" "))}</div>`,
         sub ? `<div class="rr-subtitle">${sub}</div>` : "",
         amendedNote,
@@ -414,7 +514,7 @@ export function buildReportBodyHtml(report, { settings, fontStack, draft = false
 
 /* -------------------------------------------------- header / footer */
 
-function buildHeaderTemplate(report, { headerCm, fontStack }) {
+function buildHeaderTemplate(report, { headerCm, fontStack, theme = null }) {
     const p = report.patient || {};
     const ageSex = [p.age, p.gender].filter(Boolean).map(esc).join(" / ");
     const date = report.finalizedAt || report.createdAt || new Date();
@@ -425,6 +525,7 @@ function buildHeaderTemplate(report, { headerCm, fontStack }) {
         .rh td { padding: 2px 6px; vertical-align: top; }
         .rh .k { width: 14%; font-weight: 700; white-space: nowrap; }
         .rh .v { width: 36%; }
+        ${theme ? `.rh table { border: 1.5px solid ${theme.main}; background: ${theme.soft}; } .rh td { padding: 3px 7px; } .rh .k { color: ${theme.main}; }` : ""}
     </style>
     <div class="rh"><table>
         <tr>${cell("Patient", `<b>${esc(titleCase(p.name))}</b>`)}${cell("Booking ID", esc(report.bookingId))}</tr>
@@ -471,7 +572,7 @@ export async function renderReportPdf(report, settings, { tenantId, letterhead =
     if (letterhead) background = await resolveUsableBackgroundImageUrl(tenantId, "").catch(() => "");
     const pdf = await renderHtml(html, {
         displayHeaderFooter: true,
-        headerTemplate: buildHeaderTemplate(report, setup),
+        headerTemplate: buildHeaderTemplate(report, { ...setup, theme: report.layout === 2 ? themeOf(settings) : null }),
         footerTemplate: buildFooterTemplate({ ...setup, disclaimer: settings.disclaimer }),
         omitBackground: Boolean(background),
         margin: {

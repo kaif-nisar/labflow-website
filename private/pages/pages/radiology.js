@@ -138,7 +138,7 @@
         });
     }
     const loadRichText = () => {
-        richTextPromise = richTextPromise || loadScript("/js/radiologyRichText.js?v=1", "LabFlowRichText").catch((e) => { richTextPromise = null; throw e; });
+        richTextPromise = richTextPromise || loadScript("/js/radiologyRichText.js?v=2", "LabFlowRichText").catch((e) => { richTextPromise = null; throw e; });
         return richTextPromise;
     };
 
@@ -157,6 +157,9 @@
             banner.push(`<div class="rlh-banner"><i class="fa-solid fa-wand-magic-sparkles fa-lg"></i><div><b>Set up radiology in one step.</b><br>Add ready-made X-Ray, ultrasound, CT, MRI, mammography and DEXA studies with report templates and a phrase library. You choose the studies and prices; they become normal bookable tests.</div><button type="button" class="rlh-btn is-primary" data-act="catalog">Choose starter studies</button></div>`);
         } else if (state.canManage && o.studies > 0 && o.radiologists === 0) {
             banner.push(`<div class="rlh-banner is-warn"><i class="fa-solid fa-user-doctor fa-lg"></i><div><b>Add a radiologist</b> (name, qualification, registration number, signature). Reports cannot be signed without one.</div><button type="button" class="rlh-btn" data-act="add-radiologist">Add radiologist</button></div>`);
+        }
+        if (state.canManage && o.catalogUpdate && o.catalogUpdate.newTemplates > 0) {
+            banner.push(`<div class="rlh-banner"><i class="fa-solid fa-file-medical fa-lg"></i><div><b>${esc(o.catalogUpdate.newTemplates)} new report templates are ready</b><br>Each examination now has its own organ-wise template. Templates you have edited and reports already made are not changed.</div><button type="button" class="rlh-btn is-primary" data-act="update-templates">Add new templates</button></div>`);
         }
         if (state.canManage && o.catalogUpdate && o.catalogUpdate.newStudies > 0) {
             banner.push(`<div class="rlh-banner"><i class="fa-solid fa-gift fa-lg"></i><div><b>${esc(o.catalogUpdate.newStudies)} more ready-made studies are available</b><br>CT, MRI, mammography, DEXA and many more X-Ray and ultrasound studies, each with its report template. Tick the ones your centre does and set your prices.</div><button type="button" class="rlh-btn is-primary" data-act="catalog">See starter studies</button></div>`);
@@ -743,6 +746,22 @@
                 </tr>`).join("")}</tbody></table></div>` : `<div class="rlh-empty">No pregnancy scans recorded for this month.</div>`}`;
     }
 
+    /** Adds the new starter templates; edited templates and existing reports stay as they are. */
+    async function updateTemplates(button) {
+        button.disabled = true;
+        try {
+            const s = (await api("/catalog/install", { method: "POST", body: { studies: [], phrases: true, allTemplates: true } })).data;
+            toast(`Added ${s.templates} templates. ${s.relinked || 0} studies now open their own template.`);
+            state.templates = null;
+            await refreshOverview();
+            if (state.tab === "studies" || state.tab === "templates") renderPanel();
+        } catch (error) {
+            toast(error.message, true);
+        } finally {
+            button.disabled = false;
+        }
+    }
+
     /* ============================================================ settings */
 
     async function renderSettings() {
@@ -755,6 +774,7 @@
             <div class="rlh-grid">
                 <label class="rlh-field"><span>Impression heading</span><input type="text" data-set="impressionLabel" value="${esc(s.impressionLabel)}" maxlength="40"></label>
                 <label class="rlh-field"><span>Report font size (pt)</span><input type="number" data-set="fontSize" min="9" max="16" value="${esc(s.fontSize)}"></label>
+                <label class="rlh-field"><span>Report colour</span><select data-set="reportTheme">${[["blue", "Blue"], ["teal", "Teal"], ["green", "Green"], ["maroon", "Maroon"], ["gray", "Black & white"]].map(([v, l]) => `<option value="${v}" ${(s.reportTheme || "blue") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
                 <label class="rlh-field"><span>Images per page</span><select data-set="imagesPerPage">${[1, 2, 4, 6].map((n) => `<option ${Number(s.imagesPerPage) === n ? "selected" : ""}>${n}</option>`).join("")}</select></label>
                 <label class="rlh-field"><span>Default radiologist</span><select data-set="defaultRadiologistId"><option value="">- first marked default -</option>${radiologists.map((d) => `<option value="${esc(d._id)}" ${String(s.defaultRadiologistId || "") === String(d._id) ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select></label>
             </div>
@@ -762,6 +782,7 @@
                 ${check("showImagesInPrint", "Print images")}
                 ${check("imagesOnNewPage", "Images on a new page")}
                 ${check("showMeasurementReference", "Print reference ranges of measurements")}
+                ${check("prefillNormal", "Open new reports with the normal findings filled in")}
             </div>
             <label class="rlh-field" style="margin-top:12px"><span>Disclaimer (printed at the foot of every report)</span><textarea data-set="disclaimer" maxlength="600" rows="3">${esc(s.disclaimer)}</textarea></label>
             <h3 style="font-size:13px;margin:18px 0 8px">PC&amp;PNDT</h3>
@@ -816,6 +837,7 @@
         if (tab) return setTab(tab);
         const act = t.closest("[data-act]")?.dataset.act;
         if (act === "catalog") return void catalogDialog();
+        if (act === "update-templates") return void updateTemplates(t.closest("button"));
         if (act === "add-study") return void ensureTemplates().then(() => studyDialog()).catch((err) => toast(err.message, true));
         if (act === "link-study") return void linkDialog().catch((err) => toast(err.message, true));
         if (act === "new-template") return void openTemplateEditor(null);

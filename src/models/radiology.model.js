@@ -179,6 +179,9 @@ export const DEFAULT_RADIOLOGY_SETTINGS = Object.freeze({
     imagesPerPage: 4,
     imagesOnNewPage: false,
     showMeasurementReference: true,
+    // a new report opens with the normal findings filled in (never the impression)
+    prefillNormal: true,
+    reportTheme: "blue",
 });
 
 const radiologySettingsSchema = new Schema(
@@ -197,6 +200,9 @@ const radiologySettingsSchema = new Schema(
         imagesPerPage: { type: Number, enum: [1, 2, 4, 6], default: 4 },
         imagesOnNewPage: { type: Boolean, default: false },
         showMeasurementReference: { type: Boolean, default: true },
+        prefillNormal: { type: Boolean, default: true },
+        // colours of the printed report; "gray" for black-and-white printers
+        reportTheme: { type: String, enum: ["blue", "teal", "green", "maroon", "gray"], default: "blue" },
         defaultRadiologistId: { type: Schema.Types.ObjectId, ref: "radiologist", default: null },
         catalogInstalledAt: { type: Date, default: null },
         catalogVersion: { type: Number, default: 0 },
@@ -385,6 +391,9 @@ const radiologyReportSchema = new Schema(
         obstetric: { type: obstetricSchema, default: undefined },
         images: { type: [imageSchema], default: [] },
         imageLayout: { type: Number, enum: [1, 2, 4, 6], default: 4 },
+        // print layout: 1 = a heading per section, 2 = styled, organs in a table under FINDINGS.
+        // Stored per report, so reports signed earlier keep printing as they were.
+        layout: { type: Number, default: 1 },
         imagesOnNewPage: { type: Boolean, default: false },
         showImagesInPrint: { type: Boolean, default: true },
         radiologistId: { type: Schema.Types.ObjectId, ref: "radiologist", default: null },

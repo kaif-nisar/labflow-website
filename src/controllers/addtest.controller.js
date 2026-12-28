@@ -1,3 +1,4 @@
+import { healRadiologyTemplates } from "../utils/radiology/provision.js";
 import { asyncHandler } from "../utils/asyncHandler.js"
 import { ApiError } from "../utils/apiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
@@ -3148,7 +3149,7 @@ const executeCatalogAssignment = async ({ req, tenant, session = null }) => {
             const targetDocs = await runFind(
                 testSchema,
                 { _id: { $in: testOverwrites.map((o) => o.targetId) }, tenantId: franchiseeId },
-                "_id Name parameters"
+                "_id Name parameters radiology"
             );
             const targetById = new Map(targetDocs.map((doc) => [String(doc._id), doc]));
             const ops = [];
@@ -3162,7 +3163,13 @@ const executeCatalogAssignment = async ({ req, tenant, session = null }) => {
                 const keepName =
                     nameHolder && targetTestIdSet.has(String(nameHolder)) && String(nameHolder) !== String(target._id);
                 const set = buildOverwriteSet(fields, {
-                    extraProtected: ["order", ...priceProtected("test"), ...(keepName ? ["Name"] : [])],
+                    extraProtected: [
+                        "order",
+                        ...priceProtected("test"),
+                        ...(keepName ? ["Name"] : []),
+                        // the target lab's own report template and study set-up
+                        ...(target.radiology?.modality ? ["radiology"] : []),
+                    ],
                 });
                 ops.push({ updateOne: { filter: { _id: target._id, tenantId: franchiseeId }, update: { $set: set } } });
                 overwrittenTests.push({ source, parameters: fields.parameters });
@@ -3585,6 +3592,9 @@ const assignModelsToFranchisee = asyncHandler(async (req, res) => {
         }
 
         const { assignedCounts, updatedCounts, skippedCounts } = assignmentResult;
+
+        // copied radiology studies need report templates in the target lab
+        await healRadiologyTemplates(tenant._id);
 
         // Result Values library (Enter Result picker): lab-wide, so it is copied
         // in its own step from the source lab's library to the target lab's.

@@ -154,6 +154,7 @@
         const out = await api(path);
         state.report = out.data.report;
         state.context = out.data.context;
+        state.prefilled = Boolean(state.report.prefilled);
         state.reportId = state.report._id || "";
         state.bookingId = state.report.bookingId;
         state.testId = String(state.report.testId || "");
@@ -177,7 +178,7 @@
         if (window.LabFlowRichText) return;
         await new Promise((resolve, reject) => {
             const s = document.createElement("script");
-            s.src = `${ORIGIN}/js/radiologyRichText.js?v=1`;
+            s.src = `${ORIGIN}/js/radiologyRichText.js?v=2`;
             s.onload = resolve;
             s.onerror = () => reject(new Error("Editor could not be loaded."));
             document.head.appendChild(s);
@@ -260,6 +261,7 @@
         if (isAmending()) out.push(`<div class="rre-banner is-warn"><i class="fa-solid fa-code-branch"></i><div><b>Amendment in progress</b> (${esc(rep.amendReason || "")}). The patient's link and PDFs keep showing signed version ${esc(rep.version)} until you sign this amendment.</div></div>`);
         if (!c.canEdit) out.push(`<div class="rre-banner is-info"><i class="fa-solid fa-circle-info"></i><div>View only. The lab writes and signs radiology reports.</div></div>`);
         if (canEdit() && !(c.radiologists || []).length) out.push(`<div class="rre-banner is-warn"><i class="fa-solid fa-user-doctor"></i><div>No radiologist is set up yet, so the report cannot be signed. Add one in Radiology &rarr; Radiologists.</div></div>`);
+        if (canEdit() && state.prefilled) out.push(`<div class="rre-banner is-warn"><i class="fa-solid fa-pen"></i><div><b>Normal findings are already filled in.</b> Change whatever is abnormal, enter the measurements, then write the impression. Read every line before signing.</div></div>`);
         if (extra) out.push(extra);
         $("banners").innerHTML = out.join("");
     }
@@ -316,6 +318,7 @@
             const card = document.createElement("section");
             card.className = `rre-sec${section.role === "impression" ? " is-impression" : ""}`;
             card.dataset.section = section.key;
+            card.dataset.role = section.role;
             const title = section.role === "impression" ? (ctx().settings?.impressionLabel || section.title) : section.title;
             card.innerHTML = `
                 <div class="rre-sec-head">
@@ -758,7 +761,9 @@
         const section = (r().sections || []).find((s) => s.key === sectionKey);
         if (!section || !canEdit()) return;
         const phrases = ctx().phrases || [];
-        const rank = (p) => (p.tag === section.key ? 0 : p.tag === section.role ? 1 : p.tag ? 3 : 2);
+        // sections split from a former combined one still get its phrases
+        const oldKey = { rkidney: "kidneys", lkidney: "kidneys", cbd: "biliary", pv: "biliary" }[section.key];
+        const rank = (p) => (p.tag && (p.tag === section.key || p.tag === oldKey) ? 0 : p.tag === section.role ? 1 : p.tag ? 3 : 2);
         const sorted = phrases.slice().sort((a, b) => rank(a) - rank(b) || a.title.localeCompare(b.title));
         const pop = document.createElement("div");
         pop.className = "rre-pop";
@@ -1196,6 +1201,8 @@
         items.push([Boolean(rep.radiologistId), "Reporting radiologist chosen"]);
         const imp = (rep.sections || []).find((s) => s.role === "impression");
         items.push([Boolean(imp && window.LabFlowRichText.textOf(imp.html)), "Impression written"]);
+        const blanks = (rep.sections || []).filter((s) => /_{3,}/.test(window.LabFlowRichText.textOf(s.html)));
+        if (blanks.length) items.push([false, `Fill or remove the ___ blanks in: ${blanks.map((s) => s.title).join(", ")}`]);
         const emptyRequired = (rep.sections || []).filter((s) => s.required && s.role !== "impression" && !window.LabFlowRichText.textOf(s.html) && !Object.keys(s.values || {}).length);
         if (emptyRequired.length) items.push([false, `Required: ${emptyRequired.map((s) => s.title).join(", ")}`]);
         if (rep.pcpndt?.formFRequired) {

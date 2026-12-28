@@ -12,7 +12,7 @@
 export function buildExtraTemplates(kit) {
     const {
         p, history, technique, comparison, finding, impression, advice, m, vol, obSection,
-        kidneysSection, uretersSection, bladderSection, prostateSection, uterusSection, ovariesSection, freeFluid,
+        kidneySections, uretersSection, bladderSection, prostateSection, uterusSection, ovariesSection, freeFluid,
     } = kit;
 
     const XR_NORMAL = "No significant abnormality is seen in the radiograph.";
@@ -453,7 +453,7 @@ export function buildExtraTemplates(kit) {
             sections: [
                 history(),
                 dopplerTech("B-mode, colour and spectral Doppler of the abdominal aorta, both main renal arteries and intrarenal arteries."),
-                kidneysSection(),
+                ...kidneySections(),
                 finding("main", "Main renal arteries", "Both main renal arteries are patent with normal velocities and no turbulence.", {
                     measurements: [
                         m("aoPsv", "Aortic PSV", "cm/s", { group: "Main arteries", decimals: 0 }),
@@ -1036,7 +1036,7 @@ export function buildExtraTemplates(kit) {
             sections: [
                 history(),
                 mrTech("prostate", "T2, DWI / ADC and dynamic contrast (PI-RADS v2.1)"),
-                finding("gland", "Prostate", "Prostate is normal in size. Peripheral zone shows homogeneous high T2 signal. Transition zone shows organised nodules (BPH). No focal diffusion-restricting lesion.", {
+                finding("gland", "Prostate", "Prostate is normal in size. Peripheral zone shows homogeneous high T2 signal. Transition zone is normal. No focal diffusion-restricting lesion.", {
                     measurements: [
                         m("prL", "Prostate length (CC)", "cm", { group: "Volume" }),
                         m("prW", "Prostate width (transverse)", "cm", { group: "Volume" }),

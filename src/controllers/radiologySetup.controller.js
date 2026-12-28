@@ -18,6 +18,7 @@ import {
     RadiologySettings,
     RadiologyTemplate,
 } from "../models/radiology.model.js";
+import { addStarterPhrases, healRadiologyTemplates, upgradeStarterTemplates } from "../utils/radiology/provision.js";
 import { CATALOG_VERSION, STARTER_PHRASES, STARTER_STUDIES, STARTER_TEMPLATES } from "../utils/radiology/catalog.js";
 import { getNextBookingCodeForScope } from "../utils/bookingCode.js";
 import { resolveCategoryForScope } from "../utils/categorySnapshot.js";
@@ -226,23 +227,18 @@ export const installCatalog = handler(async (req, res) => {
         }
     }
 
-    if (withPhrases) {
-        const used = new Set((await RadiologyPhrase.find({ tenantId }).select("shortcut").lean()).map((p) => p.shortcut).filter(Boolean));
-        const toAdd = STARTER_PHRASES.filter((p) => !used.has(p.shortcut)).map((p) => ({ ...p, tenantId, catalogKey: p.shortcut, createdBy: req.user._id }));
-        if (toAdd.length) {
-            try {
-                const inserted = await RadiologyPhrase.insertMany(toAdd, { ordered: false });
-                summary.phrases += inserted.length;
-            } catch (error) {
-                summary.phrases += Number(error?.insertedDocs?.length || error?.result?.insertedCount || 0);
-                if (!isDup(error) && !error?.writeErrors) throw error;
-            }
-        }
-    }
+    if (withPhrases) summary.phrases = await addStarterPhrases(tenantId, { userId: req.user._id });
 
+    // "every template" also moves the lab to the current catalogue: unedited
+    // starter templates and studies on an old shared template (nothing edited)
+    if (allTemplates) summary.relinked = (await upgradeStarterTemplates(tenantId, { userId: req.user._id })).relinked;
+
+    // a lab on an older catalogue that only added a study keeps its update offer
+    const before = await RadiologySettings.findOne({ tenantId }).select("catalogVersion").lean();
+    const upToDate = allTemplates || !Number(before?.catalogVersion);
     await RadiologySettings.updateOne(
         { tenantId },
-        { $set: { catalogInstalledAt: new Date(), catalogVersion: CATALOG_VERSION, updatedBy: req.user._id }, $setOnInsert: { tenantId } },
+        { $set: { catalogInstalledAt: new Date(), ...(upToDate ? { catalogVersion: CATALOG_VERSION } : {}), updatedBy: req.user._id }, $setOnInsert: { tenantId } },
         { upsert: true }
     );
     res.json({ success: true, data: summary });
@@ -270,6 +266,7 @@ const studyView = (t, templateNames = new Map()) => ({
 
 export const listStudies = handler(async (req, res) => {
     const tenantId = tenantOf(req);
+    await healRadiologyTemplates(tenantId);
     const [tests, templates] = await Promise.all([
         testSchema.find({ tenantId, radiology: { $exists: true, $ne: null } }).select("Name Short_name aliases Price final_price bookingCode isActive radiology").sort({ Name: 1 }).lean(),
         RadiologyTemplate.find({ tenantId }).select("_id name").lean(),
@@ -402,6 +399,7 @@ const templateSummary = (t) => ({
 
 export const listTemplates = handler(async (req, res) => {
     const tenantId = tenantOf(req);
+    await healRadiologyTemplates(tenantId);
     const filter = { tenantId };
     if (RADIOLOGY_MODALITIES.includes(req.query?.modality)) filter.modality = req.query.modality;
     if (!bool(req.query?.all, false)) filter.isActive = { $ne: false };
@@ -632,8 +630,12 @@ export const updateSettings = handler(async (req, res) => {
         if (![1, 2, 4, 6].includes(n)) throw fail(400, "Images per page must be 1, 2, 4 or 6.");
         set.imagesPerPage = n;
     }
-    for (const key of ["showImagesInPrint", "imagesOnNewPage", "showMeasurementReference"]) {
+    for (const key of ["showImagesInPrint", "imagesOnNewPage", "showMeasurementReference", "prefillNormal"]) {
         if (b[key] !== undefined) set[key] = bool(b[key]);
+    }
+    if (b.reportTheme !== undefined) {
+        if (!["blue", "teal", "green", "maroon", "gray"].includes(b.reportTheme)) throw fail(400, "Unknown report colour.");
+        set.reportTheme = b.reportTheme;
     }
     if (b.pcpndtScope !== undefined) set.pcpndtScope = b.pcpndtScope === "all-usg" ? "all-usg" : "flagged";
     if (b.defaultRadiologistId !== undefined) {
@@ -650,7 +652,8 @@ export const updateSettings = handler(async (req, res) => {
 
 export const getOverview = handler(async (req, res) => {
     const tenantId = tenantOf(req);
-    const [studies, templates, phrases, radiologists, drafts, settings, installedKeys] = await Promise.all([
+    await healRadiologyTemplates(tenantId);
+    const [studies, templates, phrases, radiologists, drafts, settings, installedKeys, templateKeys] = await Promise.all([
         testSchema.countDocuments({ tenantId, radiology: { $exists: true, $ne: null } }),
         RadiologyTemplate.countDocuments({ tenantId }),
         RadiologyPhrase.countDocuments({ tenantId }),
@@ -658,12 +661,13 @@ export const getOverview = handler(async (req, res) => {
         RadiologyReport.countDocuments({ tenantId, status: "draft" }),
         RadiologySettings.findOne({ tenantId }).select("catalogVersion").lean(),
         testSchema.distinct("radiology.catalogKey", { tenantId, "radiology.catalogKey": { $nin: [null, ""] } }),
+        RadiologyTemplate.distinct("catalogKey", { tenantId, catalogKey: { $nin: [null, ""] } }),
     ]);
     // A lab that set up an older starter catalogue is told once that more
     // ready-made studies (CT, MRI, Mammography, DEXA...) can be added.
     const keys = new Set(installedKeys);
     const catalogUpdate = studies > 0 && Number(settings?.catalogVersion || 0) < CATALOG_VERSION
-        ? { version: CATALOG_VERSION, newStudies: STARTER_STUDIES.filter((s) => !keys.has(s.key)).length }
+        ? { version: CATALOG_VERSION, newStudies: STARTER_STUDIES.filter((s) => !keys.has(s.key)).length, newTemplates: STARTER_TEMPLATES.filter((t) => !templateKeys.includes(t.key)).length }
         : null;
     res.json({ success: true, data: { studies, templates, phrases, radiologists, drafts, catalogUpdate, canSign: await canSignReports(req.user, tenantId), canManage: hasSetupRights(req.user) } });
 });

@@ -13,9 +13,11 @@
    revision they edited (optimistic lock): a stale save is refused, never
    merged silently.
 
-   Nothing here writes a diagnosis on its own: normal text, phrases and the
-   scoring sentences are inserted by the user's click, and signing needs an
-   authorised user, a chosen radiologist and an explicit confirmation.
+   A new report opens with the normal findings of its study filled in (lab
+   setting "prefillNormal"); the doctor changes what is abnormal. The
+   impression is never filled in by itself, a ___ blank blocks signing, and
+   signing needs an authorised user, a chosen radiologist and an explicit
+   confirmation.
    ========================================================================== */
 import crypto from "crypto";
 import fs from "fs/promises";
@@ -39,6 +41,8 @@ import { cleanText, escapeHtml, htmlToText, withoutSalutation } from "../utils/r
 import { bool, formFMissing, normalizeFormF, normalizeObstetric, normalizeSections, numOrNull } from "../utils/radiology/normalize.js";
 import { FORM_F_INDICATIONS, FORM_F_PROCEDURES, renderFormFPdf, renderRegisterPdf, renderReportPdf, registerRowsToCsv } from "../utils/radiology/pdf.js";
 import { bookingsWithRadiologyFilter, isRadiologyOnlyBooking, loadRadiologyIndex, studiesForBooking } from "../utils/radiology/studies.js";
+import { GENERIC_TEMPLATE_BY_MODALITY, ensureStarterTemplates, healRadiologyTemplates, isLegacyLink, matchStarterStudy } from "../utils/radiology/provision.js";
+import { getStarterStudy } from "../utils/radiology/catalog.js";
 import { actorName, canSignReports, fail, handler, isLabSide, loadRadiologySettings, tenantOf, toObjectId } from "../utils/radiology/access.js";
 
 const CANCELLED = ["cancelled", "canceled", "Cancelled", "Canceled"];
@@ -51,7 +55,7 @@ const BOOKING_FIELDS = ["bookingId patientName year gender doctorName clinicalHi
 /** Fields of a report that make up its content (what a version snapshot freezes). */
 const CONTENT_FIELDS = [
     "bookingId", "testId", "studyName", "modality", "views", "laterality", "templateId", "templateName",
-    "patient", "referringDoctor", "sections", "obstetric", "images", "imageLayout", "imagesOnNewPage",
+    "patient", "referringDoctor", "sections", "obstetric", "images", "imageLayout", "layout", "imagesOnNewPage",
     "showImagesInPrint", "radiologistId", "radiologist", "pcpndt", "status", "version", "finalizedAt",
     "finalizedBy", "finalizedByName", "amendReason", "createdAt",
 ];
@@ -127,24 +131,21 @@ async function resolveStudy(tenantId, booking, testId, index = null) {
 
 /* ------------------------------------------------------ building a report */
 
-// The starter-catalogue template used when a study has no template of its own.
-const GENERIC_TEMPLATE_BY_MODALITY = Object.freeze({
-    XRAY: "xr-generic",
-    USG: "usg-generic",
-    CT: "ct-generic",
-    MRI: "mri-generic",
-    MAMMO: "mammo",
-    DEXA: "dexa",
-    OTHER: "nm-generic",
-});
-
+/**
+ * Template of a study: its own, else the starter template of the same
+ * examination, else the general one of the modality. Never another body
+ * part's template: its normal text would be wrong for this study.
+ */
 async function templateForStudy(tenantId, study, templateId = null) {
     const wanted = toObjectId(templateId || study.templateId);
     let tpl = wanted ? await RadiologyTemplate.findOne({ _id: wanted, tenantId }).lean() : null;
     if (!tpl) {
-        const genericKey = GENERIC_TEMPLATE_BY_MODALITY[study.modality];
-        tpl = (genericKey && await RadiologyTemplate.findOne({ tenantId, modality: study.modality, isActive: { $ne: false }, catalogKey: genericKey }).lean())
-            || await RadiologyTemplate.findOne({ tenantId, modality: study.modality, isActive: { $ne: false } }).sort({ order: 1 }).lean();
+        const starter = getStarterStudy(study.catalogKey) || matchStarterStudy(study);
+        for (const key of [starter?.template, GENERIC_TEMPLATE_BY_MODALITY[study.modality]]) {
+            if (!key || tpl) continue;
+            const { ids } = await ensureStarterTemplates(tenantId, [key]);
+            tpl = ids.has(key) ? await RadiologyTemplate.findOne({ _id: ids.get(key), tenantId }).lean() : null;
+        }
     }
     if (!tpl) {
         // no template at all: a minimal one so reporting never blocks
@@ -164,7 +165,22 @@ async function templateForStudy(tenantId, study, templateId = null) {
     return tpl;
 }
 
-function sectionsFromTemplate(tpl, { sex, clinicalHistory = "" }) {
+/**
+ * Normal text a new report starts with. Not filled in:
+ *  - history, comparison and the impression (the doctor's own conclusion)
+ *  - pregnancy scans: "cardiac activity seen" or "four chambers seen" must be
+ *    a deliberate click on Normal / All normal
+ *  - "no complication" of a procedure
+ *  - prostate / uterus sections while the patient's sex is not recorded
+ */
+function startingNormal(tpl, s, sex) {
+    if (!["findings", "custom", "advice"].includes(s.role) || !["text", "measurements"].includes(s.kind || "text")) return "";
+    if (tpl.formFRequired || (tpl.sections || []).some((x) => x.kind === "obstetric")) return "";
+    if (s.key === "complications" || (s.gender && !sex)) return "";
+    return s.normalText || "";
+}
+
+function sectionsFromTemplate(tpl, { sex, clinicalHistory = "", prefill = false }) {
     return (tpl.sections || [])
         .filter((s) => !s.gender || !sex || s.gender === sex)
         .map((s) => ({
@@ -172,7 +188,7 @@ function sectionsFromTemplate(tpl, { sex, clinicalHistory = "" }) {
             title: s.title,
             role: s.role || "findings",
             kind: s.kind || "text",
-            html: s.role === "history" && clinicalHistory ? `<p>${escapeHtml(clinicalHistory)}</p>` : s.defaultText || "",
+            html: s.role === "history" && clinicalHistory ? `<p>${escapeHtml(clinicalHistory)}</p>` : s.defaultText || (prefill ? startingNormal(tpl, s, sex) : ""),
             printTitle: s.printTitle !== false,
             hideIfEmpty: s.hideIfEmpty !== false,
             required: Boolean(s.required),
@@ -201,7 +217,10 @@ const radiologistSnapshot = (r) =>
 async function buildNewReport({ tenantId, booking, study, settings, templateId = null }) {
     const tpl = await templateForStudy(tenantId, study, templateId);
     const sex = patientSex(booking.gender);
-    const sections = sectionsFromTemplate(tpl, { sex, clinicalHistory: cleanText(booking.clinicalHistory, 1000) });
+    // an old shared template also describes parts this study does not show
+    const legacy = !templateId && isLegacyLink(study.catalogKey, tpl.catalogKey);
+    const prefill = settings.prefillNormal !== false && !legacy;
+    const sections = sectionsFromTemplate(tpl, { sex, clinicalHistory: cleanText(booking.clinicalHistory, 1000), prefill });
     const radiologist = await defaultRadiologist(tenantId, settings);
     const phone = resolvePatientPhone(booking);
     const formFRequired = Boolean(tpl.formFRequired);
@@ -222,6 +241,9 @@ async function buildNewReport({ tenantId, booking, study, settings, templateId =
         sections,
         images: [],
         imageLayout: settings.imagesPerPage || 4,
+        layout: 2,
+        // for the editor's reminder only (not stored)
+        prefilled: sections.some((s) => s.role === "findings" && s.normalText && s.html === s.normalText),
         imagesOnNewPage: Boolean(settings.imagesOnNewPage),
         showImagesInPrint: settings.showImagesInPrint !== false,
         radiologistId: radiologist?._id || null,
@@ -495,6 +517,7 @@ export const openStudyReport = handler(async (req, res) => {
     const bookingId = cleanText(req.query?.bookingId, 60);
     await assertCanRead(req, bookingId);
     const booking = await loadBooking(tenantId, bookingId);
+    if (isLabSide(req.user)) await healRadiologyTemplates(tenantId);
     const { study, studies } = await resolveStudy(tenantId, booking, req.query?.testId);
     const settings = await loadRadiologySettings(tenantId);
     let report = await RadiologyReport.findOne({ tenantId, bookingId: booking.bookingId, testId: study.testId }).lean();
@@ -524,7 +547,8 @@ export const previewTemplateSwitch = handler(async (req, res) => {
     const tenantId = tenantOf(req);
     const tpl = await RadiologyTemplate.findOne({ _id: toObjectId(req.params.templateId), tenantId }).lean();
     if (!tpl) throw fail(404, "Template not found.");
-    const sections = sectionsFromTemplate(tpl, { sex: patientSex(req.query?.gender) });
+    const settings = await loadRadiologySettings(tenantId);
+    const sections = sectionsFromTemplate(tpl, { sex: patientSex(req.query?.gender), prefill: settings.prefillNormal !== false });
     res.json({
         success: true,
         data: {
@@ -723,6 +747,8 @@ export const finalizeReport = handler(async (req, res) => {
     for (const s of report.sections || []) {
         if (s.required && s.role !== "impression" && !htmlToText(s.html) && !Object.keys(s.values || {}).length) problems.push(`Fill "${s.title}".`);
     }
+    const blanks = (report.sections || []).filter((s) => /_{3,}/.test(htmlToText(s.html))).map((s) => `"${s.title}"`);
+    if (blanks.length) problems.push(`Fill or remove the ___ blanks in ${blanks.join(", ")}.`);
     if (report.pcpndt?.formFRequired) {
         const missing = formFMissing(report.pcpndt.formF || {});
         if (missing.length) problems.push(`Complete Form F: ${missing.join(", ")}.`);

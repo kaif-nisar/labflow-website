@@ -16,11 +16,14 @@
    ========================================================================== */
 
 import { buildExtraTemplates } from "./catalogTemplatesExtra.js";
+import { buildStudyTemplates } from "./catalogTemplatesStudy.js";
 
 // 1: X-Ray and ultrasound studies.
 // 2: + CT, MRI, mammography, DEXA, nuclear medicine, contrast X-ray studies,
 //    more ultrasound / Doppler, and other names (aliases) on every study.
-export const CATALOG_VERSION = 2;
+// 3: one template per examination, separate right / left kidney, CBD and
+//    portal vein sections; templates open with their normal text filled in.
+export const CATALOG_VERSION = 3;
 
 const p = (...lines) => lines.map((l) => `<p>${l}</p>`).join("");
 const ul = (...items) => `<ul>${items.map((i) => `<li>${i}</li>`).join("")}</ul>`;
@@ -321,7 +324,7 @@ const XRAY_TEMPLATES = [
 const usgTech = (text) => technique(text);
 
 const liverSection = () =>
-    finding("liver", "Liver", "Liver is normal in size, shape and echotexture. No focal lesion is seen. Intrahepatic biliary radicles are not dilated. Hepatic veins are normal.", {
+    finding("liver", "Liver", "Liver is normal in size, outline and echotexture. No focal solid or cystic lesion is seen. Intrahepatic biliary radicles are not dilated. Intrahepatic portal radicles and hepatic veins are normal.", {
         measurements: [m("liverSpan", "Liver span (MCL)", "cm", { group: "Liver", max: 15.5, normal: "< 15.5 cm" })],
     });
 
@@ -330,38 +333,37 @@ const gbSection = () =>
         measurements: [m("gbWall", "GB wall thickness", "mm", { group: "Gall bladder", max: 3, normal: "<= 3 mm" })],
     });
 
-const biliarySection = () =>
-    finding("biliary", "CBD & portal vein", "Common bile duct is normal in calibre with no intraluminal calculus. Portal vein is normal in calibre with hepatopetal flow.", {
-        measurements: [
-            m("cbd", "CBD diameter", "mm", { group: "CBD", max: 6, normal: "<= 6 mm (more after 60 y / cholecystectomy)" }),
-            m("pv", "Portal vein diameter", "mm", { group: "Portal vein", max: 13, normal: "<= 13 mm" }),
-        ],
-    });
+const biliarySections = () => [
+    finding("cbd", "Common bile duct", "Common bile duct is normal in calibre. No intraluminal calculus is seen in the visualised part.", {
+        measurements: [m("cbd", "CBD diameter", "mm", { group: "CBD", max: 6, normal: "<= 6 mm (more after 60 y / cholecystectomy)" })],
+    }),
+    finding("pv", "Portal vein", "Portal vein is normal in calibre.", {
+        measurements: [m("pv", "Portal vein diameter", "mm", { group: "Portal vein", max: 13, normal: "<= 13 mm" })],
+    }),
+];
 
 const pancreasSection = () =>
-    finding("pancreas", "Pancreas", "Pancreas is normal in size and echotexture. Pancreatic duct is not dilated. No peripancreatic collection.");
+    finding("pancreas", "Pancreas", "Visualised pancreas is normal in size and echotexture. No focal lesion is seen. Pancreatic duct is not dilated. No peripancreatic collection.");
 
 const spleenSection = () =>
     finding("spleen", "Spleen", "Spleen is normal in size and echotexture. No focal lesion.", {
         measurements: [m("spleen", "Spleen length", "cm", { group: "Spleen", max: 12, normal: "<= 12 cm" })],
     });
 
-const kidneysSection = () =>
-    finding("kidneys", "Kidneys", "Both kidneys are normal in size, shape, position and echotexture. Corticomedullary differentiation is maintained. No calculus, hydronephrosis or focal lesion is seen.", {
+const kidneySide = (side, k) =>
+    finding(`${k}kidney`, `${side} kidney`, `${side} kidney is normal in size, shape and position. Cortical echogenicity is normal and corticomedullary differentiation is maintained. No calculus or hydronephrosis is seen. No focal lesion or perinephric collection.`, {
         measurements: [
-            m("rkL", "Right kidney length", "cm", { group: "Right kidney", min: 9, max: 12.5, normal: "9 - 12.5 cm" }),
-            m("rkW", "Right kidney width", "cm", { group: "Right kidney", normal: "4 - 6 cm" }),
-            m("rkP", "Right parenchymal thickness", "mm", { group: "Right kidney", min: 12, normal: ">= 12 mm" }),
-            m("lkL", "Left kidney length", "cm", { group: "Left kidney", min: 9, max: 12.5, normal: "9 - 12.5 cm" }),
-            m("lkW", "Left kidney width", "cm", { group: "Left kidney", normal: "4 - 6 cm" }),
-            m("lkP", "Left parenchymal thickness", "mm", { group: "Left kidney", min: 12, normal: ">= 12 mm" }),
+            m(`${k}kL`, `${side} kidney length`, "cm", { group: `${side} kidney`, min: 9, max: 12.5, normal: "9 - 12.5 cm" }),
+            m(`${k}kW`, `${side} kidney width`, "cm", { group: `${side} kidney`, normal: "4 - 6 cm" }),
+            m(`${k}kP`, `${side} parenchymal thickness`, "mm", { group: `${side} kidney`, min: 12, normal: ">= 12 mm" }),
         ],
     });
+const kidneySections = () => [kidneySide("Right", "r"), kidneySide("Left", "l")];
 
 const uretersSection = () => finding("ureters", "Ureters", "Ureters are not dilated.");
 
 const bladderSection = (withPvr = true) =>
-    finding("bladder", "Urinary bladder", "Urinary bladder is well distended with normal wall thickness. No intraluminal calculus or mass.", {
+    finding("bladder", "Urinary bladder", "Urinary bladder is well distended with smooth margins and normal wall thickness. No calculus or mass is seen.", {
         measurements: withPvr
             ? [
                 m("bvL", "Pre-void length", "cm", { group: "Pre-void" }),
@@ -434,10 +436,10 @@ const USG_TEMPLATES = [
             usgTech("Real-time B-mode ultrasonography of the whole abdomen and pelvis was performed."),
             liverSection(),
             gbSection(),
-            biliarySection(),
+            ...biliarySections(),
             pancreasSection(),
             spleenSection(),
-            kidneysSection(),
+            ...kidneySections(),
             uretersSection(),
             bladderSection(),
             prostateSection(),
@@ -457,7 +459,7 @@ const USG_TEMPLATES = [
             usgTech("Real-time B-mode ultrasonography of the upper abdomen was performed."),
             liverSection(),
             gbSection(),
-            biliarySection(),
+            ...biliarySections(),
             pancreasSection(),
             spleenSection(),
             finding("fluid", "Others", "No free fluid. Visualised aorta and IVC are normal."),
@@ -472,7 +474,7 @@ const USG_TEMPLATES = [
         sections: [
             history(),
             usgTech("Ultrasonography of the kidneys, ureters and urinary bladder was performed."),
-            kidneysSection(),
+            ...kidneySections(),
             uretersSection(),
             bladderSection(),
             prostateSection(),
@@ -826,7 +828,12 @@ const USG_TEMPLATES = [
 
 const EXTRA_TEMPLATES = buildExtraTemplates({
     p, history, technique, comparison, finding, impression, advice, m, vol, obSection,
-    kidneysSection, uretersSection, bladderSection, prostateSection, uterusSection, ovariesSection, freeFluid,
+    kidneySections, uretersSection, bladderSection, prostateSection, uterusSection, ovariesSection, freeFluid,
+});
+
+const STUDY_TEMPLATES = buildStudyTemplates({
+    p, history, technique, comparison, finding, impression, advice, m,
+    kidneySections, uretersSection, bladderSection, prostateSection,
 });
 
 // catalogue version 1 templates first, so their order numbers never change
@@ -840,6 +847,12 @@ export const STARTER_TEMPLATES = [
     ...EXTRA_TEMPLATES.MAMMO,
     ...EXTRA_TEMPLATES.DEXA,
     ...EXTRA_TEMPLATES.OTHER,
+    ...STUDY_TEMPLATES.XRAY,
+    ...STUDY_TEMPLATES.USG,
+    ...STUDY_TEMPLATES.CT,
+    ...STUDY_TEMPLATES.MRI,
+    ...STUDY_TEMPLATES.MAMMO,
+    ...STUDY_TEMPLATES.OTHER,
 ].map((t, i) => ({
     viewOptions: [],
     laterality: false,
@@ -866,9 +879,9 @@ const xr = (key, name, short, template, views, bodyPart, price, aliases = [], ex
 const us = (key, name, short, template, bodyPart, price, aliases = [], extra = {}) => ({ key, name, short, template, modality: "USG", views: [], bodyPart, price, aliases, ...extra });
 const ct = (key, name, short, template, views, bodyPart, price, aliases = [], extra = {}) => ({ key, name, short, template, modality: "CT", views, bodyPart, price, aliases, ...extra });
 const mr = (key, name, short, template, views, bodyPart, price, aliases = [], extra = {}) => ({ key, name, short, template, modality: "MRI", views, bodyPart, price, aliases, ...extra });
-const mg = (key, name, short, views, price, aliases = []) => ({ key, name, short, template: "mammo", modality: "MAMMO", views, bodyPart: "Breasts", price, aliases });
+const mg = (key, name, short, views, price, aliases = [], template = "mammo") => ({ key, name, short, template, modality: "MAMMO", views, bodyPart: "Breasts", price, aliases });
 const dx = (key, name, short, template, views, bodyPart, price, aliases = []) => ({ key, name, short, template, modality: "DEXA", views, bodyPart, price, aliases });
-const nm = (key, name, short, bodyPart, price, aliases = []) => ({ key, name, short, template: "nm-generic", modality: "OTHER", views: [], bodyPart, price, aliases });
+const nm = (key, name, short, bodyPart, price, aliases = []) => ({ key, name, short, template: key, modality: "OTHER", views: [], bodyPart, price, aliases });
 
 const PLAIN = ["Plain"];
 const PLAIN_CONTRAST = ["Plain", "Contrast"];
@@ -882,91 +895,91 @@ export const STARTER_STUDIES = [
     xr("xr-chest-pa-lat", "X-Ray Chest PA & Lateral", "CXR PA+LAT", "xr-chest", ["PA", "Lateral"], "Chest", 500, ["Chest X-Ray two views", "Chest PA and lateral"]),
     xr("xr-chest-lordotic", "X-Ray Chest Lordotic View", "CXR LORDOTIC", "xr-chest", ["Lordotic"], "Chest", 350, ["Apical lordotic view", "Apical view chest"]),
     xr("xr-chest-decubitus", "X-Ray Chest Lateral Decubitus View", "CXR DECUB", "xr-chest", ["Lateral decubitus"], "Chest", 350, ["Decubitus view", "Pleural effusion view"]),
-    xr("xr-ribs", "X-Ray Ribs (AP & Oblique)", "XR RIBS", "xr-generic", ["AP", "Oblique"], "Ribs", 450, ["Rib cage X-Ray", "Chest wall X-Ray", "Rib fracture X-Ray"]),
-    xr("xr-sternum", "X-Ray Sternum Lateral", "XR STERNUM", "xr-generic", ["Lateral", "Oblique"], "Sternum", 350, ["Sternum X-Ray"]),
+    xr("xr-ribs", "X-Ray Ribs (AP & Oblique)", "XR RIBS", "xr-ribs", ["AP", "Oblique"], "Ribs", 450, ["Rib cage X-Ray", "Chest wall X-Ray", "Rib fracture X-Ray"]),
+    xr("xr-sternum", "X-Ray Sternum Lateral", "XR STERNUM", "xr-sternum", ["Lateral", "Oblique"], "Sternum", 350, ["Sternum X-Ray"]),
     // head & neck
     xr("xr-skull", "X-Ray Skull AP & Lateral", "XR SKULL", "xr-skull", ["AP", "Lateral"], "Skull", 500, ["Skull X-Ray", "Head X-Ray"]),
     xr("xr-skull-townes", "X-Ray Skull Towne's View", "XR SKULL TOWNE", "xr-skull", ["Towne's"], "Skull", 350, ["Towne view", "Occipital view"]),
     xr("xr-pns", "X-Ray PNS (Waters View)", "XR PNS", "xr-pns", ["Waters (OM)"], "Paranasal sinuses", 300, ["Sinus X-Ray", "PNS OM view", "Waters view", "Paranasal sinus X-Ray"]),
     xr("xr-pns-caldwell", "X-Ray PNS Caldwell (OF) View", "XR PNS OF", "xr-pns", ["Caldwell (OF)"], "Paranasal sinuses", 300, ["Caldwell view", "Frontal sinus view"]),
     xr("xr-pns-2v", "X-Ray PNS Waters & Caldwell Views", "XR PNS 2V", "xr-pns", ["Waters + Caldwell"], "Paranasal sinuses", 500, ["PNS two views", "Sinus series"]),
-    xr("xr-nasal", "X-Ray Nasal Bones Lateral", "XR NASAL", "xr-face", ["Lateral"], "Nasal bones", 300, ["Nose X-Ray", "Nasal bone fracture X-Ray"]),
-    xr("xr-face", "X-Ray Facial Bones (OM Views)", "XR FACE", "xr-face", ["OM 15°", "OM 30°"], "Facial bones", 450, ["Face X-Ray", "Zygoma X-Ray", "Maxilla X-Ray"]),
-    xr("xr-mandible", "X-Ray Mandible PA & Oblique", "XR MANDIBLE", "xr-face", ["PA", "Lateral oblique"], "Mandible", 450, ["Jaw X-Ray", "Lower jaw X-Ray"]),
-    xr("xr-tmj", "X-Ray TM Joints (Open & Closed Mouth)", "XR TMJ", "xr-face", ["Open + Closed mouth"], "TM joints", 500, ["TMJ X-Ray", "Jaw joint X-Ray"]),
-    xr("xr-mastoid", "X-Ray Mastoids (Schuller's View)", "XR MASTOID", "xr-face", ["Schuller's"], "Mastoids", 450, ["Mastoid X-Ray", "Ear X-Ray", "Schuller view", "Law's view"]),
-    xr("xr-orbit", "X-Ray Orbits PA", "XR ORBIT", "xr-face", ["PA"], "Orbits", 350, ["Orbit X-Ray", "Eye X-Ray", "Foreign body eye X-Ray"]),
+    xr("xr-nasal", "X-Ray Nasal Bones Lateral", "XR NASAL", "xr-nasal", ["Lateral"], "Nasal bones", 300, ["Nose X-Ray", "Nasal bone fracture X-Ray"]),
+    xr("xr-face", "X-Ray Facial Bones (OM Views)", "XR FACE", "xr-facial", ["OM 15°", "OM 30°"], "Facial bones", 450, ["Face X-Ray", "Zygoma X-Ray", "Maxilla X-Ray"]),
+    xr("xr-mandible", "X-Ray Mandible PA & Oblique", "XR MANDIBLE", "xr-mandible", ["PA", "Lateral oblique"], "Mandible", 450, ["Jaw X-Ray", "Lower jaw X-Ray"]),
+    xr("xr-tmj", "X-Ray TM Joints (Open & Closed Mouth)", "XR TMJ", "xr-tmj", ["Open + Closed mouth"], "TM joints", 500, ["TMJ X-Ray", "Jaw joint X-Ray"]),
+    xr("xr-mastoid", "X-Ray Mastoids (Schuller's View)", "XR MASTOID", "xr-mastoid", ["Schuller's"], "Mastoids", 450, ["Mastoid X-Ray", "Ear X-Ray", "Schuller view", "Law's view"]),
+    xr("xr-orbit", "X-Ray Orbits PA", "XR ORBIT", "xr-orbit", ["PA"], "Orbits", 350, ["Orbit X-Ray", "Eye X-Ray", "Foreign body eye X-Ray"]),
     xr("xr-neck-soft", "X-Ray Soft Tissue Neck Lateral", "XR STN", "xr-neck-soft", ["Lateral"], "Neck", 300, ["Neck X-Ray", "STN lateral", "Neck soft tissue X-Ray", "Foreign body neck X-Ray"]),
     xr("xr-nasopharynx", "X-Ray Nasopharynx Lateral (Adenoids)", "XR ADENOID", "xr-neck-soft", ["Lateral"], "Nasopharynx", 300, ["Adenoid X-Ray", "Adenoids lateral view", "Nasopharynx X-Ray"]),
     // dental
-    xr("xr-opg", "OPG (Orthopantomogram)", "OPG", "xr-dental", ["Panoramic (OPG)"], "Teeth & jaws", 400, ["Orthopantomogram", "Dental panoramic X-Ray", "Full mouth X-Ray", "Panoramic X-Ray", "Teeth X-Ray"]),
-    xr("xr-ceph", "X-Ray Lateral Cephalogram", "CEPH", "xr-dental", ["Lateral cephalogram"], "Skull (dental)", 450, ["Lateral ceph", "Cephalometric X-Ray", "Orthodontic X-Ray"]),
-    xr("xr-iopa", "IOPA Dental X-Ray (per film)", "IOPA", "xr-dental", ["IOPA"], "Tooth", 150, ["Intraoral periapical X-Ray", "Dental X-Ray", "RVG", "Tooth X-Ray"]),
+    xr("xr-opg", "OPG (Orthopantomogram)", "OPG", "xr-opg", ["Panoramic (OPG)"], "Teeth & jaws", 400, ["Orthopantomogram", "Dental panoramic X-Ray", "Full mouth X-Ray", "Panoramic X-Ray", "Teeth X-Ray"]),
+    xr("xr-ceph", "X-Ray Lateral Cephalogram", "CEPH", "xr-ceph", ["Lateral cephalogram"], "Skull (dental)", 450, ["Lateral ceph", "Cephalometric X-Ray", "Orthodontic X-Ray"]),
+    xr("xr-iopa", "IOPA Dental X-Ray (per film)", "IOPA", "xr-iopa", ["IOPA"], "Tooth", 150, ["Intraoral periapical X-Ray", "Dental X-Ray", "RVG", "Tooth X-Ray"]),
     // spine
     xr("xr-cspine", "X-Ray Cervical Spine AP & Lateral", "XR C-SPINE", "xr-cspine", ["AP", "Lateral"], "Cervical spine", 500, ["C-spine X-Ray", "Neck spine X-Ray", "Cervical X-Ray", "Gardan X-Ray"]),
     xr("xr-cspine-oblique", "X-Ray Cervical Spine Oblique Views", "XR C-SPINE OBL", "xr-cspine", ["Oblique"], "Cervical spine", 500, ["Cervical foramina view", "C-spine oblique"]),
     xr("xr-cspine-flex", "X-Ray Cervical Spine Flexion & Extension", "XR C-SPINE F/E", "xr-cspine", ["Flexion + Extension"], "Cervical spine", 600, ["Cervical dynamic views", "C-spine instability views"]),
     xr("xr-dspine", "X-Ray Dorsal Spine AP & Lateral", "XR D-SPINE", "xr-dspine", ["AP", "Lateral"], "Dorsal spine", 500, ["Thoracic spine X-Ray", "D-spine X-Ray", "Upper back X-Ray"]),
-    xr("xr-dlspine", "X-Ray Dorsolumbar Spine AP & Lateral", "XR DL-SPINE", "xr-lspine", ["AP", "Lateral"], "Dorsolumbar spine", 600, ["DL spine X-Ray", "Thoracolumbar spine X-Ray"]),
+    xr("xr-dlspine", "X-Ray Dorsolumbar Spine AP & Lateral", "XR DL-SPINE", "xr-dlspine", ["AP", "Lateral"], "Dorsolumbar spine", 600, ["DL spine X-Ray", "Thoracolumbar spine X-Ray"]),
     xr("xr-lspine", "X-Ray Lumbosacral Spine AP & Lateral", "XR LS-SPINE", "xr-lspine", ["AP", "Lateral"], "Lumbosacral spine", 500, ["LS spine X-Ray", "Lumbar spine X-Ray", "Lower back X-Ray", "Kamar X-Ray", "Back X-Ray"]),
     xr("xr-lspine-flex", "X-Ray LS Spine Flexion & Extension", "XR LS-SPINE F/E", "xr-lspine", ["Flexion + Extension"], "Lumbosacral spine", 600, ["Lumbar dynamic views", "LS spine instability views"]),
     xr("xr-lspine-oblique", "X-Ray LS Spine Oblique Views", "XR LS-SPINE OBL", "xr-lspine", ["Oblique"], "Lumbosacral spine", 500, ["Pars view", "Scotty dog view", "Lumbar oblique"]),
-    xr("xr-sacrum", "X-Ray Sacrum & Coccyx AP & Lateral", "XR SACRUM", "xr-lspine", ["AP", "Lateral"], "Sacrum / coccyx", 500, ["Coccyx X-Ray", "Tailbone X-Ray", "Sacrum X-Ray"]),
-    xr("xr-si", "X-Ray SI Joints AP", "XR SI JOINTS", "xr-pelvis", ["AP Pelvis"], "Sacroiliac joints", 350, ["Sacroiliac joints X-Ray", "SI joint X-Ray", "Sacroiliitis X-Ray"]),
+    xr("xr-sacrum", "X-Ray Sacrum & Coccyx AP & Lateral", "XR SACRUM", "xr-sacrum", ["AP", "Lateral"], "Sacrum / coccyx", 500, ["Coccyx X-Ray", "Tailbone X-Ray", "Sacrum X-Ray"]),
+    xr("xr-si", "X-Ray SI Joints AP", "XR SI JOINTS", "xr-si", ["AP Pelvis"], "Sacroiliac joints", 350, ["Sacroiliac joints X-Ray", "SI joint X-Ray", "Sacroiliitis X-Ray"]),
     xr("xr-whole-spine", "X-Ray Whole Spine Standing AP & Lateral (Scoliosis)", "XR WHOLE SPINE", "xr-whole-spine", ["Standing AP + Lateral"], "Whole spine", 1200, ["Scoliosis X-Ray", "Full spine X-Ray", "Whole spine X-Ray", "Scanogram spine"]),
     // pelvis & lower limb
     xr("xr-pelvis", "X-Ray Pelvis AP", "XR PELVIS", "xr-pelvis", ["AP Pelvis"], "Pelvis", 350, ["Pelvis X-Ray", "Pelvic bones X-Ray", "Hip bones X-Ray"]),
-    xr("xr-hip", "X-Ray Hip AP & Lateral", "XR HIP", "xr-pelvis", ["AP", "Lateral"], "Hip", 450, ["Hip joint X-Ray", "Kulha X-Ray"]),
-    xr("xr-hips-both", "X-Ray Both Hips AP", "XR B/L HIPS", "xr-pelvis", ["AP both hips"], "Both hips", 400, ["Bilateral hips X-Ray", "B/L hip X-Ray"]),
-    xr("xr-hip-frog", "X-Ray Hip Frog-leg Lateral", "XR HIP FROG", "xr-pelvis", ["Frog-leg lateral"], "Hip", 350, ["Frog leg view", "Hip lateral view"]),
-    xr("xr-thigh", "X-Ray Thigh (Femur) AP & Lateral", "XR FEMUR", "xr-joint", ["AP", "Lateral"], "Thigh", 500, ["Femur X-Ray", "Thigh bone X-Ray", "Jangh X-Ray"]),
+    xr("xr-hip", "X-Ray Hip AP & Lateral", "XR HIP", "xr-hip", ["AP", "Lateral"], "Hip", 450, ["Hip joint X-Ray", "Kulha X-Ray"]),
+    xr("xr-hips-both", "X-Ray Both Hips AP", "XR B/L HIPS", "xr-hip", ["AP both hips"], "Both hips", 400, ["Bilateral hips X-Ray", "B/L hip X-Ray"]),
+    xr("xr-hip-frog", "X-Ray Hip Frog-leg Lateral", "XR HIP FROG", "xr-hip", ["Frog-leg lateral"], "Hip", 350, ["Frog leg view", "Hip lateral view"]),
+    xr("xr-thigh", "X-Ray Thigh (Femur) AP & Lateral", "XR FEMUR", "xr-thigh", ["AP", "Lateral"], "Thigh", 500, ["Femur X-Ray", "Thigh bone X-Ray", "Jangh X-Ray"]),
     xr("xr-knee", "X-Ray Knee AP & Lateral", "XR KNEE", "xr-knee", ["AP", "Lateral"], "Knee", 450, ["Knee joint X-Ray", "Ghutna X-Ray", "Knee X-Ray"]),
     xr("xr-knee-bilat", "X-Ray Both Knees Standing AP", "XR B/L KNEE", "xr-knee", ["AP standing"], "Both knees", 500, ["Bilateral knee standing X-Ray", "B/L knee weight bearing", "Both knee X-Ray"]),
     xr("xr-knees-bilat-lat", "X-Ray Both Knees AP & Lateral", "XR B/L KNEE AP+LAT", "xr-knee", ["AP", "Lateral"], "Both knees", 800, ["Bilateral knee AP lateral", "Both knee two views"]),
-    xr("xr-knee-skyline", "X-Ray Knee Skyline (Patella) View", "XR PATELLA", "xr-knee", ["Skyline"], "Patella", 350, ["Patella X-Ray", "Sunrise view", "Merchant view", "Kneecap X-Ray"]),
-    xr("xr-leg", "X-Ray Leg (Tibia-Fibula) AP & Lateral", "XR LEG", "xr-joint", ["AP", "Lateral"], "Leg", 450, ["Tibia X-Ray", "Fibula X-Ray", "Shin X-Ray", "Lower leg X-Ray"]),
-    xr("xr-ankle", "X-Ray Ankle AP & Lateral", "XR ANKLE", "xr-joint", ["AP", "Lateral"], "Ankle", 450, ["Ankle joint X-Ray", "Takhna X-Ray"]),
-    xr("xr-foot", "X-Ray Foot AP & Oblique", "XR FOOT", "xr-joint", ["AP", "Oblique"], "Foot", 450, ["Foot X-Ray", "Feet X-Ray"]),
-    xr("xr-feet-both", "X-Ray Both Feet AP & Oblique", "XR B/L FEET", "xr-joint", ["AP", "Oblique"], "Both feet", 800, ["Bilateral feet X-Ray"]),
-    xr("xr-heel", "X-Ray Calcaneum Axial & Lateral", "XR HEEL", "xr-joint", ["Axial", "Lateral"], "Calcaneum", 450, ["Heel X-Ray", "Calcaneus X-Ray", "Heel spur X-Ray", "Edi X-Ray"]),
-    xr("xr-toes", "X-Ray Toes AP & Oblique", "XR TOES", "xr-joint", ["AP", "Oblique"], "Toes", 350, ["Toe X-Ray", "Great toe X-Ray"]),
-    xr("xr-long-leg", "X-Ray Long Leg Standing (Scanogram)", "XR LONG LEG", "xr-joint", ["Standing AP"], "Both lower limbs", 1000, ["Scanogram", "Full leg length X-Ray", "Lower limb alignment X-Ray", "Hip to ankle X-Ray"]),
+    xr("xr-knee-skyline", "X-Ray Knee Skyline (Patella) View", "XR PATELLA", "xr-patella", ["Skyline"], "Patella", 350, ["Patella X-Ray", "Sunrise view", "Merchant view", "Kneecap X-Ray"]),
+    xr("xr-leg", "X-Ray Leg (Tibia-Fibula) AP & Lateral", "XR LEG", "xr-leg", ["AP", "Lateral"], "Leg", 450, ["Tibia X-Ray", "Fibula X-Ray", "Shin X-Ray", "Lower leg X-Ray"]),
+    xr("xr-ankle", "X-Ray Ankle AP & Lateral", "XR ANKLE", "xr-ankle", ["AP", "Lateral"], "Ankle", 450, ["Ankle joint X-Ray", "Takhna X-Ray"]),
+    xr("xr-foot", "X-Ray Foot AP & Oblique", "XR FOOT", "xr-foot", ["AP", "Oblique"], "Foot", 450, ["Foot X-Ray", "Feet X-Ray"]),
+    xr("xr-feet-both", "X-Ray Both Feet AP & Oblique", "XR B/L FEET", "xr-foot", ["AP", "Oblique"], "Both feet", 800, ["Bilateral feet X-Ray"]),
+    xr("xr-heel", "X-Ray Calcaneum Axial & Lateral", "XR HEEL", "xr-heel", ["Axial", "Lateral"], "Calcaneum", 450, ["Heel X-Ray", "Calcaneus X-Ray", "Heel spur X-Ray", "Edi X-Ray"]),
+    xr("xr-toes", "X-Ray Toes AP & Oblique", "XR TOES", "xr-toes", ["AP", "Oblique"], "Toes", 350, ["Toe X-Ray", "Great toe X-Ray"]),
+    xr("xr-long-leg", "X-Ray Long Leg Standing (Scanogram)", "XR LONG LEG", "xr-long-leg", ["Standing AP"], "Both lower limbs", 1000, ["Scanogram", "Full leg length X-Ray", "Lower limb alignment X-Ray", "Hip to ankle X-Ray"]),
     // upper limb
-    xr("xr-shoulder", "X-Ray Shoulder AP", "XR SHOULDER", "xr-joint", ["AP"], "Shoulder", 350, ["Shoulder joint X-Ray", "Kandha X-Ray"]),
-    xr("xr-shoulder-2v", "X-Ray Shoulder AP & Axial", "XR SHOULDER 2V", "xr-joint", ["AP", "Axial"], "Shoulder", 450, ["Shoulder two views", "Shoulder axial view"]),
-    xr("xr-clavicle", "X-Ray Clavicle AP", "XR CLAVICLE", "xr-joint", ["AP"], "Clavicle", 350, ["Collar bone X-Ray", "Clavicle X-Ray"]),
-    xr("xr-scapula", "X-Ray Scapula AP & Lateral", "XR SCAPULA", "xr-joint", ["AP", "Lateral"], "Scapula", 450, ["Shoulder blade X-Ray"]),
-    xr("xr-arm", "X-Ray Arm (Humerus) AP & Lateral", "XR HUMERUS", "xr-joint", ["AP", "Lateral"], "Arm", 450, ["Humerus X-Ray", "Upper arm X-Ray"]),
-    xr("xr-elbow", "X-Ray Elbow AP & Lateral", "XR ELBOW", "xr-joint", ["AP", "Lateral"], "Elbow", 450, ["Elbow joint X-Ray", "Kohni X-Ray"]),
-    xr("xr-forearm", "X-Ray Forearm AP & Lateral", "XR FOREARM", "xr-joint", ["AP", "Lateral"], "Forearm", 450, ["Radius ulna X-Ray", "Forearm X-Ray"]),
-    xr("xr-wrist", "X-Ray Wrist AP & Lateral", "XR WRIST", "xr-joint", ["AP", "Lateral"], "Wrist", 450, ["Wrist joint X-Ray", "Kalai X-Ray"]),
-    xr("xr-scaphoid", "X-Ray Scaphoid Views", "XR SCAPHOID", "xr-joint", ["PA ulnar deviation", "Oblique", "Lateral"], "Scaphoid", 500, ["Scaphoid series", "Wrist scaphoid X-Ray"]),
-    xr("xr-hand", "X-Ray Hand AP & Oblique", "XR HAND", "xr-joint", ["AP", "Oblique"], "Hand", 450, ["Hand X-Ray", "Haath X-Ray", "Palm X-Ray"]),
-    xr("xr-hands-both", "X-Ray Both Hands AP", "XR B/L HANDS", "xr-joint", ["AP"], "Both hands", 500, ["Bilateral hands X-Ray", "Rheumatoid hands X-Ray"]),
-    xr("xr-fingers", "X-Ray Finger / Thumb AP & Lateral", "XR FINGER", "xr-joint", ["AP", "Lateral"], "Finger", 300, ["Finger X-Ray", "Thumb X-Ray", "Ungli X-Ray"]),
+    xr("xr-shoulder", "X-Ray Shoulder AP", "XR SHOULDER", "xr-shoulder", ["AP"], "Shoulder", 350, ["Shoulder joint X-Ray", "Kandha X-Ray"]),
+    xr("xr-shoulder-2v", "X-Ray Shoulder AP & Axial", "XR SHOULDER 2V", "xr-shoulder", ["AP", "Axial"], "Shoulder", 450, ["Shoulder two views", "Shoulder axial view"]),
+    xr("xr-clavicle", "X-Ray Clavicle AP", "XR CLAVICLE", "xr-clavicle", ["AP"], "Clavicle", 350, ["Collar bone X-Ray", "Clavicle X-Ray"]),
+    xr("xr-scapula", "X-Ray Scapula AP & Lateral", "XR SCAPULA", "xr-scapula", ["AP", "Lateral"], "Scapula", 450, ["Shoulder blade X-Ray"]),
+    xr("xr-arm", "X-Ray Arm (Humerus) AP & Lateral", "XR HUMERUS", "xr-arm", ["AP", "Lateral"], "Arm", 450, ["Humerus X-Ray", "Upper arm X-Ray"]),
+    xr("xr-elbow", "X-Ray Elbow AP & Lateral", "XR ELBOW", "xr-elbow", ["AP", "Lateral"], "Elbow", 450, ["Elbow joint X-Ray", "Kohni X-Ray"]),
+    xr("xr-forearm", "X-Ray Forearm AP & Lateral", "XR FOREARM", "xr-forearm", ["AP", "Lateral"], "Forearm", 450, ["Radius ulna X-Ray", "Forearm X-Ray"]),
+    xr("xr-wrist", "X-Ray Wrist AP & Lateral", "XR WRIST", "xr-wrist", ["AP", "Lateral"], "Wrist", 450, ["Wrist joint X-Ray", "Kalai X-Ray"]),
+    xr("xr-scaphoid", "X-Ray Scaphoid Views", "XR SCAPHOID", "xr-scaphoid", ["PA ulnar deviation", "Oblique", "Lateral"], "Scaphoid", 500, ["Scaphoid series", "Wrist scaphoid X-Ray"]),
+    xr("xr-hand", "X-Ray Hand AP & Oblique", "XR HAND", "xr-hand", ["AP", "Oblique"], "Hand", 450, ["Hand X-Ray", "Haath X-Ray", "Palm X-Ray"]),
+    xr("xr-hands-both", "X-Ray Both Hands AP", "XR B/L HANDS", "xr-hand", ["AP"], "Both hands", 500, ["Bilateral hands X-Ray", "Rheumatoid hands X-Ray"]),
+    xr("xr-fingers", "X-Ray Finger / Thumb AP & Lateral", "XR FINGER", "xr-finger", ["AP", "Lateral"], "Finger", 300, ["Finger X-Ray", "Thumb X-Ray", "Ungli X-Ray"]),
     xr("xr-bone-age", "X-Ray Bone Age (Left Hand & Wrist)", "XR BONE AGE", "xr-bone-age", ["PA left hand & wrist"], "Left hand & wrist", 450, ["Bone age", "Skeletal age", "Greulich Pyle"]),
     // abdomen
     xr("xr-kub", "X-Ray KUB", "XR KUB", "xr-kub", ["AP supine"], "KUB", 350, ["KUB X-Ray", "Stone X-Ray", "Pathri X-Ray", "Plain X-Ray KUB", "Kidney X-Ray"]),
     xr("xr-abd-erect", "X-Ray Abdomen Erect", "XR ABD ERECT", "xr-abdomen", ["Erect"], "Abdomen", 350, ["Abdomen standing X-Ray", "Erect abdomen", "Plain abdomen X-Ray"]),
     xr("xr-abd-supine", "X-Ray Abdomen Supine", "XR ABD SUPINE", "xr-abdomen", ["Supine"], "Abdomen", 350, ["Abdomen lying X-Ray", "Plain abdomen supine"]),
     xr("xr-abd-both", "X-Ray Abdomen Erect & Supine", "XR ABD E+S", "xr-abdomen", ["Erect", "Supine"], "Abdomen", 600, ["Abdomen two views", "Acute abdomen series", "Obstruction series"]),
-    xr("xr-babygram", "X-Ray Babygram (Infant Chest & Abdomen)", "XR BABYGRAM", "xr-generic", ["AP"], "Chest & abdomen (infant)", 450, ["Babygram", "Infantogram", "Newborn X-Ray"]),
-    xr("xr-skeletal-survey", "X-Ray Skeletal Survey", "XR SKELETAL SURVEY", "xr-generic", [], "Whole skeleton", 2500, ["Bone survey", "Metastatic survey", "Myeloma survey"]),
+    xr("xr-babygram", "X-Ray Babygram (Infant Chest & Abdomen)", "XR BABYGRAM", "xr-babygram", ["AP"], "Chest & abdomen (infant)", 450, ["Babygram", "Infantogram", "Newborn X-Ray"]),
+    xr("xr-skeletal-survey", "X-Ray Skeletal Survey", "XR SKELETAL SURVEY", "xr-skeletal-survey", [], "Whole skeleton", 2500, ["Bone survey", "Metastatic survey", "Myeloma survey"]),
     // contrast / fluoroscopy
-    xr("xr-barium-swallow", "Barium Swallow", "BA SWALLOW", "xr-barium", [], "Oesophagus", 1500, ["Ba swallow", "Esophagogram", "Oesophagus contrast study", "Barium swallow X-Ray"]),
-    xr("xr-barium-meal", "Barium Meal (Upper GI Series)", "BA MEAL", "xr-barium", [], "Stomach & duodenum", 1800, ["Ba meal", "Upper GI series", "UGI contrast study"]),
-    xr("xr-bmft", "Barium Meal Follow Through (BMFT)", "BMFT", "xr-barium", [], "Small bowel", 2500, ["Small bowel follow through", "SBFT", "Barium follow through"]),
-    xr("xr-barium-enema", "Barium Enema", "BA ENEMA", "xr-barium", [], "Colon", 2500, ["Ba enema", "Lower GI series", "Double contrast barium enema", "DCBE"]),
+    xr("xr-barium-swallow", "Barium Swallow", "BA SWALLOW", "xr-barium-swallow", [], "Oesophagus", 1500, ["Ba swallow", "Esophagogram", "Oesophagus contrast study", "Barium swallow X-Ray"]),
+    xr("xr-barium-meal", "Barium Meal (Upper GI Series)", "BA MEAL", "xr-barium-meal", [], "Stomach & duodenum", 1800, ["Ba meal", "Upper GI series", "UGI contrast study"]),
+    xr("xr-bmft", "Barium Meal Follow Through (BMFT)", "BMFT", "xr-bmft", [], "Small bowel", 2500, ["Small bowel follow through", "SBFT", "Barium follow through"]),
+    xr("xr-barium-enema", "Barium Enema", "BA ENEMA", "xr-barium-enema", [], "Colon", 2500, ["Ba enema", "Lower GI series", "Double contrast barium enema", "DCBE"]),
     xr("xr-ivp", "IVP (Intravenous Pyelogram / IVU)", "IVP", "xr-ivp", [], "Kidneys, ureters, bladder", 2500, ["IVU", "Intravenous urography", "Excretory urogram", "IVP X-Ray"]),
-    xr("xr-mcu", "MCU (Micturating Cystourethrogram)", "MCU", "xr-mcu-rgu", [], "Bladder & urethra", 2500, ["MCUG", "VCUG", "Voiding cystourethrogram", "Micturating cystogram"]),
-    xr("xr-rgu", "RGU (Retrograde Urethrogram)", "RGU", "xr-mcu-rgu", [], "Urethra", 2500, ["Retrograde urethrography", "Ascending urethrogram", "Urethrogram"]),
+    xr("xr-mcu", "MCU (Micturating Cystourethrogram)", "MCU", "xr-mcu", [], "Bladder & urethra", 2500, ["MCUG", "VCUG", "Voiding cystourethrogram", "Micturating cystogram"]),
+    xr("xr-rgu", "RGU (Retrograde Urethrogram)", "RGU", "xr-rgu", [], "Urethra", 2500, ["Retrograde urethrography", "Ascending urethrogram", "Urethrogram"]),
     xr("xr-rgu-mcu", "RGU + MCU", "RGU+MCU", "xr-mcu-rgu", [], "Urethra & bladder", 3500, ["Urethrogram with MCU", "RGU MCU combined"]),
     xr("xr-hsg", "HSG (Hysterosalpingography)", "HSG", "xr-hsg", [], "Uterus & fallopian tubes", 2500, ["Hysterosalpingogram", "Tubal patency test", "Fallopian tube X-Ray", "Tube test"]),
-    xr("xr-fistulogram", "Fistulogram / Sinogram", "FISTULOGRAM", "xr-contrast", [], "Sinus / fistula tract", 2000, ["Sinogram", "Fistulography", "Sinus tract study"]),
-    xr("xr-sialogram", "Sialogram", "SIALOGRAM", "xr-contrast", [], "Salivary gland", 2000, ["Sialography", "Salivary duct X-Ray"]),
-    xr("xr-tube-cholangiogram", "T-Tube Cholangiogram", "T-TUBE CHOLANGIO", "xr-contrast", [], "Biliary tree", 2000, ["Tube cholangiogram", "Post-op cholangiogram"]),
-    xr("xr-dcg", "Dacryocystogram (DCG)", "DCG", "xr-contrast", [], "Lacrimal drainage system", 2000, ["Dacryocystography", "Tear duct X-Ray"]),
-    xr("xr-loopogram", "Loopogram / Distal Colostogram", "LOOPOGRAM", "xr-contrast", [], "Stoma / bowel", 2000, ["Distal cologram", "Colostogram", "Stoma contrast study"]),
+    xr("xr-fistulogram", "Fistulogram / Sinogram", "FISTULOGRAM", "xr-fistulogram", [], "Sinus / fistula tract", 2000, ["Sinogram", "Fistulography", "Sinus tract study"]),
+    xr("xr-sialogram", "Sialogram", "SIALOGRAM", "xr-sialogram", [], "Salivary gland", 2000, ["Sialography", "Salivary duct X-Ray"]),
+    xr("xr-tube-cholangiogram", "T-Tube Cholangiogram", "T-TUBE CHOLANGIO", "xr-tube-cholangiogram", [], "Biliary tree", 2000, ["Tube cholangiogram", "Post-op cholangiogram"]),
+    xr("xr-dcg", "Dacryocystogram (DCG)", "DCG", "xr-dcg", [], "Lacrimal drainage system", 2000, ["Dacryocystography", "Tear duct X-Ray"]),
+    xr("xr-loopogram", "Loopogram / Distal Colostogram", "LOOPOGRAM", "xr-loopogram", [], "Stoma / bowel", 2000, ["Distal cologram", "Colostogram", "Stoma contrast study"]),
     xr("xr-contrast-other", "Contrast Study (Other)", "CONTRAST STUDY", "xr-contrast", [], "", 2000, ["Fluoroscopy study", "Dye study"]),
     xr("xr-other", "X-Ray (Other Part)", "XR OTHER", "xr-generic", [], "", 350, ["X-Ray any part", "Radiograph"]),
 
@@ -975,9 +988,9 @@ export const STARTER_STUDIES = [
     us("usg-upper-abdomen", "USG Upper Abdomen", "USG U/A", "usg-upper-abdomen", "Upper abdomen", 800, ["Upper abdomen ultrasound", "Hepatobiliary ultrasound", "Liver GB pancreas spleen ultrasound"]),
     us("usg-lower-abdomen", "USG Lower Abdomen / Pelvis", "USG L/A", "usg-lower-abdomen", "Lower abdomen & pelvis", 800, ["Lower abdomen ultrasound", "Pelvis sonography", "Lower abdomen sonography"]),
     us("usg-kub", "USG KUB", "USG KUB", "usg-kub", "Kidneys, ureters, bladder", 800, ["Kidney ultrasound", "Renal ultrasound", "KUB sonography", "Stone sonography", "Pathri ki sonography"]),
-    us("usg-kub-pvr", "USG KUB with PVR", "USG KUB+PVR", "usg-kub", "Kidneys, ureters, bladder", 900, ["KUB with post void residue", "Prostate and bladder with PVR"]),
+    us("usg-kub-pvr", "USG KUB with PVR", "USG KUB+PVR", "usg-kub-pvr", "Kidneys, ureters, bladder", 900, ["KUB with post void residue", "Prostate and bladder with PVR"]),
     us("usg-pelvis-male", "USG Pelvis (Male) / Prostate", "USG PELVIS M", "usg-pelvis-male", "Pelvis / prostate", 800, ["Prostate ultrasound", "Prostate sonography", "TAS prostate"]),
-    us("usg-trus", "USG TRUS (Transrectal Prostate)", "USG TRUS", "usg-pelvis-male", "Prostate (transrectal)", 2000, ["Transrectal ultrasound", "TRUS prostate", "Prostate volume TRUS"]),
+    us("usg-trus", "USG TRUS (Transrectal Prostate)", "USG TRUS", "usg-trus", "Prostate (transrectal)", 2000, ["Transrectal ultrasound", "TRUS prostate", "Prostate volume TRUS"]),
     us("usg-pelvis-female", "USG Pelvis (Female)", "USG PELVIS F", "usg-pelvis-female", "Pelvis", 800, ["Pelvic ultrasound", "Uterus ovary ultrasound", "TAS pelvis", "Bachedani ki sonography"], { pcpndt: true }),
     us("usg-tvs", "USG Transvaginal (TVS)", "USG TVS", "usg-tvs", "Pelvis (transvaginal)", 1200, ["Transvaginal sonography", "TVS scan", "Endovaginal ultrasound", "Internal sonography"], { pcpndt: true }),
     us("usg-ob-early", "USG Obstetric Early Pregnancy (Dating / Viability)", "USG OBS EARLY", "usg-ob-early", "Gravid uterus", 900, ["Early pregnancy scan", "Dating scan", "Viability scan", "First trimester scan", "Pregnancy confirmation scan"], { pcpndt: true }),
@@ -992,8 +1005,8 @@ export const STARTER_STUDIES = [
     us("usg-thyroid", "USG Thyroid / Neck", "USG THYROID", "usg-thyroid", "Thyroid & neck", 1000, ["Thyroid ultrasound", "Thyroid sonography", "Thyroid nodule scan"]),
     us("usg-neck", "USG Neck (Lymph Nodes / Salivary Glands)", "USG NECK", "usg-neck", "Neck", 1000, ["Neck ultrasound", "Neck lymph node ultrasound", "Parotid ultrasound", "Salivary gland ultrasound"]),
     us("usg-breast", "USG Breast (Bilateral)", "USG BREAST", "usg-breast", "Both breasts & axillae", 1200, ["Sonomammography", "Breast ultrasound", "Breast sonography"]),
-    us("usg-breast-single", "USG Breast (Single Side)", "USG BREAST UNI", "usg-breast", "Breast", 800, ["Unilateral breast ultrasound", "One breast sonography"]),
-    us("usg-axilla", "USG Axilla", "USG AXILLA", "usg-soft-tissue", "Axilla", 800, ["Axillary ultrasound", "Armpit ultrasound"]),
+    us("usg-breast-single", "USG Breast (Single Side)", "USG BREAST UNI", "usg-breast-single", "Breast", 800, ["Unilateral breast ultrasound", "One breast sonography"]),
+    us("usg-axilla", "USG Axilla", "USG AXILLA", "usg-axilla", "Axilla", 800, ["Axillary ultrasound", "Armpit ultrasound"]),
     us("usg-scrotum", "USG Scrotum with Doppler", "USG SCROTUM", "usg-scrotum", "Scrotum", 1200, ["Testis ultrasound", "Scrotal Doppler", "Testicular Doppler", "Varicocele scan", "Hydrocele scan"]),
     us("usg-penile-doppler", "Penile Doppler", "PENILE DOPPLER", "usg-penile-doppler", "Penis", 3500, ["Penile duplex", "Erectile dysfunction Doppler"]),
     us("usg-soft-tissue", "USG Soft Tissue / Local Part", "USG SOFT TISSUE", "usg-soft-tissue", "", 900, ["Local part ultrasound", "Lump ultrasound", "Swelling ultrasound", "Small parts ultrasound"]),
@@ -1003,8 +1016,8 @@ export const STARTER_STUDIES = [
     us("usg-cranial", "USG Cranial (Neurosonogram)", "USG NSG", "usg-cranial", "Brain (neonate)", 1200, ["Neurosonogram", "Neonatal head ultrasound", "Cranial sonography", "Baby brain ultrasound"]),
     us("usg-infant-hip", "USG Infant Hips (DDH)", "USG DDH", "usg-infant-hip", "Both hips (infant)", 1200, ["DDH scan", "Graf hip ultrasound", "Baby hip ultrasound"]),
     us("usg-eye", "USG B-Scan (Eye / Orbit)", "USG B-SCAN", "usg-eye", "Eye / orbit", 1000, ["B scan", "Ocular ultrasound", "Eye ultrasound", "Orbit ultrasound"]),
-    us("usg-msk-shoulder", "USG Shoulder (Musculoskeletal)", "USG SHOULDER", "usg-msk", "Shoulder", 1200, ["Shoulder ultrasound", "Rotator cuff ultrasound", "Shoulder sonography"]),
-    us("usg-msk-knee", "USG Knee (Musculoskeletal)", "USG KNEE", "usg-msk", "Knee", 1200, ["Knee ultrasound", "Knee sonography", "Baker's cyst scan"]),
+    us("usg-msk-shoulder", "USG Shoulder (Musculoskeletal)", "USG SHOULDER", "usg-msk-shoulder", "Shoulder", 1200, ["Shoulder ultrasound", "Rotator cuff ultrasound", "Shoulder sonography"]),
+    us("usg-msk-knee", "USG Knee (Musculoskeletal)", "USG KNEE", "usg-msk-knee", "Knee", 1200, ["Knee ultrasound", "Knee sonography", "Baker's cyst scan"]),
     us("usg-msk-other", "USG Musculoskeletal (Other Joint / Tendon)", "USG MSK", "usg-msk", "", 1200, ["Tendon ultrasound", "Joint ultrasound", "Achilles tendon scan", "Plantar fascia scan", "Muscle ultrasound"]),
     us("usg-guided-fnac", "USG Guided FNAC / Biopsy", "USG GUIDED FNAC", "usg-guided", "", 2000, ["Ultrasound guided FNAC", "USG guided biopsy", "Guided FNAC"]),
     us("usg-guided-aspiration", "USG Guided Aspiration / Drainage", "USG GUIDED TAP", "usg-guided", "", 2500, ["Pleural tap", "Ascitic tap", "Abscess drainage", "Pigtail insertion", "Guided aspiration"]),
@@ -1017,87 +1030,87 @@ export const STARTER_STUDIES = [
     us("usg-doppler-arterial-ul", "Arterial Doppler Upper Limb (Single Limb)", "DOPPLER ARTERIAL UL", "usg-doppler-arterial-ul", "Upper limb arteries", 2500, ["Arm artery Doppler"]),
     us("usg-doppler-renal", "Renal Artery Doppler", "DOPPLER RENAL", "usg-doppler-renal", "Renal arteries", 3000, ["Renal Doppler", "Kidney Doppler", "Renal artery stenosis Doppler"]),
     us("usg-doppler-portal", "Splenoportal / Portal Venous Doppler", "DOPPLER PORTAL", "usg-doppler-portal", "Portal venous system", 3000, ["Portal vein Doppler", "Liver Doppler", "Splenoportal axis Doppler"]),
-    us("usg-doppler-avf", "AV Fistula Doppler", "DOPPLER AVF", "usg-doppler-generic", "AV fistula", 2500, ["AVF Doppler", "Dialysis fistula Doppler"]),
-    us("usg-doppler-tcd", "Transcranial Doppler (TCD)", "TCD", "usg-doppler-generic", "Intracranial arteries", 3000, ["Brain Doppler"]),
+    us("usg-doppler-avf", "AV Fistula Doppler", "DOPPLER AVF", "usg-doppler-avf", "AV fistula", 2500, ["AVF Doppler", "Dialysis fistula Doppler"]),
+    us("usg-doppler-tcd", "Transcranial Doppler (TCD)", "TCD", "usg-doppler-tcd", "Intracranial arteries", 3000, ["Brain Doppler"]),
     us("usg-doppler-other", "Doppler Study (Other)", "DOPPLER OTHER", "usg-doppler-generic", "", 2500, ["Colour Doppler", "Duplex scan"]),
     us("usg-echo", "2D Echo with Colour Doppler", "2D ECHO", "usg-echo", "Heart", 1800, ["Echocardiography", "Echo test", "Heart echo", "Cardiac echo"]),
     us("usg-other", "USG (Other Part)", "USG OTHER", "usg-generic", "", 900, ["Ultrasound any part", "Sonography other"]),
 
     /* --------------------------------------------------------------- CT */
     ct("ct-brain-plain", "CT Brain (Head) Plain", "NCCT HEAD", "ct-brain", PLAIN, "Brain", 2000, ["NCCT Head", "NCCT Brain", "Plain CT head", "CT Head", "CT scan brain"]),
-    ct("ct-brain-contrast", "CT Brain Plain & Contrast", "CECT HEAD", "ct-brain", PLAIN_CONTRAST, "Brain", 3000, ["CECT Head", "CECT Brain", "CT head with contrast"]),
-    ct("ct-brain-angio", "CT Angiography Brain (CTA)", "CTA BRAIN", "ct-angio", ["Arterial phase"], "Intracranial arteries", 6000, ["CT cerebral angiography", "CTA head", "Circle of Willis CT", "Brain angiography CT"]),
-    ct("ct-venography", "CT Venography Brain (CTV)", "CTV BRAIN", "ct-angio", ["Venous phase"], "Dural venous sinuses", 6000, ["CTV brain", "Cerebral venography CT"]),
+    ct("ct-brain-contrast", "CT Brain Plain & Contrast", "CECT HEAD", "ct-brain-contrast", PLAIN_CONTRAST, "Brain", 3000, ["CECT Head", "CECT Brain", "CT head with contrast"]),
+    ct("ct-brain-angio", "CT Angiography Brain (CTA)", "CTA BRAIN", "ct-angio-brain", ["Arterial phase"], "Intracranial arteries", 6000, ["CT cerebral angiography", "CTA head", "Circle of Willis CT", "Brain angiography CT"]),
+    ct("ct-venography", "CT Venography Brain (CTV)", "CTV BRAIN", "ct-venography", ["Venous phase"], "Dural venous sinuses", 6000, ["CTV brain", "Cerebral venography CT"]),
     ct("ct-pns", "CT PNS (Paranasal Sinuses)", "CT PNS", "ct-pns", ["Plain (coronal + axial)"], "Paranasal sinuses", 2500, ["CT sinus", "Sinus CT scan", "CT PNS coronal"]),
     ct("ct-temporal", "HRCT Temporal Bones", "HRCT TEMPORAL", "ct-temporal", PLAIN, "Temporal bones", 3500, ["CT mastoid", "CT ear", "HRCT mastoid", "Temporal bone CT"]),
-    ct("ct-orbit", "CT Orbits", "CT ORBIT", "ct-generic", PLAIN, "Orbits", 3000, ["CT eye", "Orbit CT scan"]),
+    ct("ct-orbit", "CT Orbits", "CT ORBIT", "ct-orbit", PLAIN, "Orbits", 3000, ["CT eye", "Orbit CT scan"]),
     ct("ct-face", "CT Face / Facial Bones with 3D", "CT FACE 3D", "ct-face", ["Plain + 3D"], "Facial bones", 3500, ["CT maxillofacial", "3D CT face", "Facial bone CT"]),
     ct("ct-neck", "CT Neck Plain & Contrast", "CECT NECK", "ct-neck", PLAIN_CONTRAST, "Neck", 4000, ["CECT neck", "CT soft tissue neck", "Neck CT scan"]),
     ct("ct-chest-plain", "CT Chest Plain", "NCCT CHEST", "ct-chest", PLAIN, "Chest", 3000, ["NCCT Chest", "CT thorax plain", "Chest CT scan"]),
-    ct("ct-chest-contrast", "CT Chest Plain & Contrast", "CECT CHEST", "ct-chest", PLAIN_CONTRAST, "Chest", 4500, ["CECT Chest", "CECT thorax", "Contrast CT chest"]),
+    ct("ct-chest-contrast", "CT Chest Plain & Contrast", "CECT CHEST", "ct-chest-contrast", PLAIN_CONTRAST, "Chest", 4500, ["CECT Chest", "CECT thorax", "Contrast CT chest"]),
     ct("ct-hrct", "HRCT Chest", "HRCT CHEST", "ct-hrct", ["Plain (inspiratory)"], "Lungs", 3000, ["High resolution CT chest", "HRCT lungs", "HRCT thorax", "CT severity score", "Lung CT"]),
-    ct("ct-ldct", "Low-Dose CT Chest (Lung Screening)", "LDCT CHEST", "ct-hrct", ["Plain (inspiratory)"], "Lungs", 3000, ["LDCT", "Lung cancer screening CT"]),
+    ct("ct-ldct", "Low-Dose CT Chest (Lung Screening)", "LDCT CHEST", "ct-ldct", ["Plain (inspiratory)"], "Lungs", 3000, ["LDCT", "Lung cancer screening CT"]),
     ct("ct-ctpa", "CT Pulmonary Angiography (CTPA)", "CTPA", "ct-ctpa", ["Contrast (pulmonary arterial phase)"], "Pulmonary arteries", 6000, ["Pulmonary embolism CT", "CT PE study", "CTPA chest"]),
-    ct("ct-abdomen-plain", "CT Whole Abdomen Plain", "NCCT ABDOMEN", "ct-abdomen", PLAIN, "Abdomen & pelvis", 4000, ["NCCT Abdomen", "Plain CT abdomen", "CT abdomen pelvis plain"]),
-    ct("ct-abdomen-contrast", "CT Whole Abdomen Plain & Contrast (CECT)", "CECT ABDOMEN", "ct-abdomen", ["Plain + Contrast"], "Abdomen & pelvis", 6000, ["CECT Abdomen", "CECT whole abdomen", "Contrast CT abdomen", "CT abdomen pelvis contrast"]),
-    ct("ct-abdomen-triple", "CT Abdomen Triple Phase (Liver)", "CT TRIPLE PHASE", "ct-abdomen", ["Triple phase"], "Liver / upper abdomen", 7000, ["Triple phase CT", "Liver CT", "Multiphase CT liver"]),
+    ct("ct-abdomen-plain", "CT Whole Abdomen Plain", "NCCT ABDOMEN", "ct-abdomen-plain", PLAIN, "Abdomen & pelvis", 4000, ["NCCT Abdomen", "Plain CT abdomen", "CT abdomen pelvis plain"]),
+    ct("ct-abdomen-contrast", "CT Whole Abdomen Plain & Contrast (CECT)", "CECT ABDOMEN", "ct-abdomen-contrast", ["Plain + Contrast"], "Abdomen & pelvis", 6000, ["CECT Abdomen", "CECT whole abdomen", "Contrast CT abdomen", "CT abdomen pelvis contrast"]),
+    ct("ct-abdomen-triple", "CT Abdomen Triple Phase (Liver)", "CT TRIPLE PHASE", "ct-abdomen-triple", ["Triple phase"], "Liver / upper abdomen", 7000, ["Triple phase CT", "Liver CT", "Multiphase CT liver"]),
     ct("ct-kub", "CT KUB (Plain, Stone Protocol)", "NCCT KUB", "ct-kub", ["Plain (low dose)"], "Kidneys, ureters, bladder", 3000, ["NCCT KUB", "CT stone protocol", "Stone CT", "Pathri CT", "Renal stone CT"]),
     ct("ct-urography", "CT Urography (CTU)", "CT UROGRAPHY", "ct-urography", ["Plain + Nephrographic + Excretory"], "Urinary tract", 7000, ["CTU", "CT IVP", "CT urogram"]),
-    ct("ct-enterography", "CT Enterography", "CT ENTEROGRAPHY", "ct-abdomen", ["Oral + IV contrast"], "Small bowel", 7000, ["CT enteroclysis", "Small bowel CT"]),
-    ct("ct-colonography", "CT Virtual Colonoscopy", "CT COLONOGRAPHY", "ct-abdomen", ["Plain"], "Colon", 8000, ["CT colonography", "Virtual colonoscopy"]),
-    ct("ct-cspine", "CT Cervical Spine", "CT C-SPINE", "ct-spine", PLAIN, "Cervical spine", 3500, ["CT neck spine", "CT C-spine"]),
-    ct("ct-dspine", "CT Dorsal Spine", "CT D-SPINE", "ct-spine", PLAIN, "Dorsal spine", 3500, ["CT thoracic spine"]),
-    ct("ct-lspine", "CT Lumbosacral Spine", "CT LS-SPINE", "ct-spine", PLAIN, "Lumbosacral spine", 3500, ["CT LS spine", "CT lumbar spine"]),
+    ct("ct-enterography", "CT Enterography", "CT ENTEROGRAPHY", "ct-enterography", ["Oral + IV contrast"], "Small bowel", 7000, ["CT enteroclysis", "Small bowel CT"]),
+    ct("ct-colonography", "CT Virtual Colonoscopy", "CT COLONOGRAPHY", "ct-colonography", ["Plain"], "Colon", 8000, ["CT colonography", "Virtual colonoscopy"]),
+    ct("ct-cspine", "CT Cervical Spine", "CT C-SPINE", "ct-cspine", PLAIN, "Cervical spine", 3500, ["CT neck spine", "CT C-spine"]),
+    ct("ct-dspine", "CT Dorsal Spine", "CT D-SPINE", "ct-dspine", PLAIN, "Dorsal spine", 3500, ["CT thoracic spine"]),
+    ct("ct-lspine", "CT Lumbosacral Spine", "CT LS-SPINE", "ct-lspine", PLAIN, "Lumbosacral spine", 3500, ["CT LS spine", "CT lumbar spine"]),
     ct("ct-joint", "CT Bone / Joint with 3D", "CT JOINT 3D", "ct-msk", ["Plain + 3D"], "", 3500, ["CT knee", "CT shoulder", "CT ankle", "CT wrist", "CT hip", "CT 3D reconstruction", "CT bone"]),
-    ct("ct-pelvis", "CT Pelvis (Bony) with 3D", "CT PELVIS", "ct-msk", ["Plain + 3D"], "Pelvis", 3500, ["CT pelvic bones", "CT acetabulum"]),
-    ct("ct-angio-peripheral", "CT Peripheral Angiography (Lower Limbs)", "CTA LL", "ct-angio", ["Arterial phase"], "Lower limb arteries", 9000, ["Lower limb CT angiography", "CT angiography legs", "CT runoff"]),
-    ct("ct-angio-renal", "CT Renal Angiography", "CTA RENAL", "ct-angio", ["Arterial phase"], "Renal arteries", 7000, ["CT renal arteries", "Renal CTA"]),
-    ct("ct-aortogram", "CT Aortogram (Thoracic / Abdominal)", "CT AORTOGRAM", "ct-angio", ["Arterial phase"], "Aorta", 8000, ["CT aorta", "Aortic angiography CT"]),
+    ct("ct-pelvis", "CT Pelvis (Bony) with 3D", "CT PELVIS", "ct-pelvis", ["Plain + 3D"], "Pelvis", 3500, ["CT pelvic bones", "CT acetabulum"]),
+    ct("ct-angio-peripheral", "CT Peripheral Angiography (Lower Limbs)", "CTA LL", "ct-angio-peripheral", ["Arterial phase"], "Lower limb arteries", 9000, ["Lower limb CT angiography", "CT angiography legs", "CT runoff"]),
+    ct("ct-angio-renal", "CT Renal Angiography", "CTA RENAL", "ct-angio-renal", ["Arterial phase"], "Renal arteries", 7000, ["CT renal arteries", "Renal CTA"]),
+    ct("ct-aortogram", "CT Aortogram (Thoracic / Abdominal)", "CT AORTOGRAM", "ct-aortogram", ["Arterial phase"], "Aorta", 8000, ["CT aorta", "Aortic angiography CT"]),
     ct("ct-coronary", "CT Coronary Angiography (CTCA)", "CTCA", "ct-coronary", ["CT coronary angiography"], "Coronary arteries", 9000, ["Coronary CT angiography", "CCTA", "Heart CT angiography", "Cardiac CT"]),
-    ct("ct-calcium", "CT Calcium Score", "CT CAC SCORE", "ct-coronary", ["Calcium score (plain)"], "Coronary arteries", 3000, ["Coronary calcium scoring", "Agatston score", "CAC score"]),
-    ct("ct-dental", "CBCT Dental", "CBCT", "ct-generic", PLAIN, "Jaws / teeth", 2500, ["Cone beam CT", "Dental CT", "Implant CT"]),
+    ct("ct-calcium", "CT Calcium Score", "CT CAC SCORE", "ct-calcium", ["Calcium score (plain)"], "Coronary arteries", 3000, ["Coronary calcium scoring", "Agatston score", "CAC score"]),
+    ct("ct-dental", "CBCT Dental", "CBCT", "ct-dental", PLAIN, "Jaws / teeth", 2500, ["Cone beam CT", "Dental CT", "Implant CT"]),
     ct("ct-guided-biopsy", "CT Guided Biopsy / FNAC", "CT GUIDED BIOPSY", "ct-guided", [], "", 6000, ["CT guided FNAC", "CT guided biopsy"]),
-    ct("ct-whole-body", "CT Whole Body (Trauma / Staging)", "CT WHOLE BODY", "ct-generic", PLAIN_CONTRAST, "Whole body", 9000, ["Pan CT", "Trauma CT", "Staging CT"]),
+    ct("ct-whole-body", "CT Whole Body (Trauma / Staging)", "CT WHOLE BODY", "ct-whole-body", PLAIN_CONTRAST, "Whole body", 9000, ["Pan CT", "Trauma CT", "Staging CT"]),
     ct("ct-other", "CT Scan (Other Part)", "CT OTHER", "ct-generic", PLAIN, "", 3000, ["CT any part"]),
 
     /* -------------------------------------------------------------- MRI */
     mr("mri-brain-plain", "MRI Brain Plain", "MRI BRAIN", "mri-brain", PLAIN, "Brain", 5000, ["MRI Head", "MR Brain", "Brain MRI"]),
-    mr("mri-brain-contrast", "MRI Brain Plain & Contrast", "CEMRI BRAIN", "mri-brain", ["Plain + Contrast"], "Brain", 7000, ["CEMRI Brain", "MRI brain with contrast", "Contrast MRI brain"]),
-    mr("mri-brain-epilepsy", "MRI Brain Epilepsy Protocol", "MRI BRAIN EPILEPSY", "mri-brain", PLAIN, "Brain", 7000, ["Seizure protocol MRI", "Hippocampus MRI"]),
-    mr("mri-brain-mra", "MRI Brain with MR Angiography (MRA)", "MRI+MRA BRAIN", "mri-angio", ["MRA (TOF)"], "Brain & intracranial arteries", 8000, ["MRA brain", "MR angiography head", "Circle of Willis MRI"]),
-    mr("mri-brain-mrv", "MRI Brain with MR Venography (MRV)", "MRI+MRV BRAIN", "mri-angio", ["MRV"], "Brain & venous sinuses", 8000, ["MRV brain", "Cortical venous thrombosis MRI"]),
+    mr("mri-brain-contrast", "MRI Brain Plain & Contrast", "CEMRI BRAIN", "mri-brain-contrast", ["Plain + Contrast"], "Brain", 7000, ["CEMRI Brain", "MRI brain with contrast", "Contrast MRI brain"]),
+    mr("mri-brain-epilepsy", "MRI Brain Epilepsy Protocol", "MRI BRAIN EPILEPSY", "mri-brain-epilepsy", PLAIN, "Brain", 7000, ["Seizure protocol MRI", "Hippocampus MRI"]),
+    mr("mri-brain-mra", "MRI Brain with MR Angiography (MRA)", "MRI+MRA BRAIN", "mri-mra", ["MRA (TOF)"], "Brain & intracranial arteries", 8000, ["MRA brain", "MR angiography head", "Circle of Willis MRI"]),
+    mr("mri-brain-mrv", "MRI Brain with MR Venography (MRV)", "MRI+MRV BRAIN", "mri-mrv", ["MRV"], "Brain & venous sinuses", 8000, ["MRV brain", "Cortical venous thrombosis MRI"]),
     mr("mri-pituitary", "MRI Pituitary (Sella) with Dynamic Contrast", "MRI PITUITARY", "mri-pituitary", ["Plain + Dynamic contrast"], "Pituitary", 7000, ["MRI sella", "Pituitary MRI"]),
-    mr("mri-orbit", "MRI Orbits", "MRI ORBIT", "mri-generic", PLAIN_CONTRAST, "Orbits", 6000, ["MRI eye", "Optic nerve MRI"]),
-    mr("mri-iam", "MRI IAM / CP Angle", "MRI IAM", "mri-generic", PLAIN_CONTRAST, "Internal auditory canals", 6000, ["MRI internal auditory canal", "Acoustic neuroma MRI", "CP angle MRI"]),
-    mr("mri-neck", "MRI Neck (Soft Tissue)", "MRI NECK", "mri-generic", PLAIN_CONTRAST, "Neck", 7000, ["Neck MRI"]),
-    mr("mri-cspine", "MRI Cervical Spine", "MRI C-SPINE", "mri-spine", PLAIN, "Cervical spine", 5000, ["MRI neck spine", "MR C-spine", "Cervical MRI"]),
-    mr("mri-dspine", "MRI Dorsal Spine", "MRI D-SPINE", "mri-spine", PLAIN, "Dorsal spine", 5000, ["MRI thoracic spine", "D-spine MRI"]),
-    mr("mri-lspine", "MRI Lumbosacral Spine", "MRI LS-SPINE", "mri-spine", PLAIN, "Lumbosacral spine", 5000, ["MRI LS spine", "MRI lumbar spine", "MRI L-spine", "Disc bulge MRI", "Kamar ka MRI"]),
+    mr("mri-orbit", "MRI Orbits", "MRI ORBIT", "mri-orbit", PLAIN_CONTRAST, "Orbits", 6000, ["MRI eye", "Optic nerve MRI"]),
+    mr("mri-iam", "MRI IAM / CP Angle", "MRI IAM", "mri-iam", PLAIN_CONTRAST, "Internal auditory canals", 6000, ["MRI internal auditory canal", "Acoustic neuroma MRI", "CP angle MRI"]),
+    mr("mri-neck", "MRI Neck (Soft Tissue)", "MRI NECK", "mri-neck", PLAIN_CONTRAST, "Neck", 7000, ["Neck MRI"]),
+    mr("mri-cspine", "MRI Cervical Spine", "MRI C-SPINE", "mri-cspine", PLAIN, "Cervical spine", 5000, ["MRI neck spine", "MR C-spine", "Cervical MRI"]),
+    mr("mri-dspine", "MRI Dorsal Spine", "MRI D-SPINE", "mri-dspine", PLAIN, "Dorsal spine", 5000, ["MRI thoracic spine", "D-spine MRI"]),
+    mr("mri-lspine", "MRI Lumbosacral Spine", "MRI LS-SPINE", "mri-lspine", PLAIN, "Lumbosacral spine", 5000, ["MRI LS spine", "MRI lumbar spine", "MRI L-spine", "Disc bulge MRI", "Kamar ka MRI"]),
     mr("mri-whole-spine", "MRI Whole Spine Screening", "MRI WHOLE SPINE", "mri-whole-spine", PLAIN, "Whole spine", 8000, ["Whole spine MRI", "Screening spine MRI"]),
-    mr("mri-si", "MRI SI Joints", "MRI SI JOINTS", "mri-joint", PLAIN_CONTRAST, "Sacroiliac joints", 5000, ["Sacroiliac MRI", "Sacroiliitis MRI"]),
+    mr("mri-si", "MRI SI Joints", "MRI SI JOINTS", "mri-si", PLAIN_CONTRAST, "Sacroiliac joints", 5000, ["Sacroiliac MRI", "Sacroiliitis MRI"]),
     mr("mri-knee", "MRI Knee", "MRI KNEE", "mri-knee", PLAIN, "Knee", 5000, ["Knee MRI", "ACL MRI", "Meniscus MRI", "Ghutne ka MRI"]),
     mr("mri-shoulder", "MRI Shoulder", "MRI SHOULDER", "mri-shoulder", PLAIN, "Shoulder", 5000, ["Shoulder MRI", "Rotator cuff MRI"]),
-    mr("mri-hips", "MRI Both Hips", "MRI HIPS", "mri-joint", PLAIN, "Both hips", 5500, ["MRI hip", "AVN hip MRI", "Hip joint MRI"]),
-    mr("mri-ankle", "MRI Ankle / Foot", "MRI ANKLE", "mri-joint", PLAIN, "Ankle / foot", 5000, ["Ankle MRI", "Foot MRI"]),
-    mr("mri-wrist", "MRI Wrist / Hand", "MRI WRIST", "mri-joint", PLAIN, "Wrist / hand", 5000, ["Wrist MRI", "Hand MRI"]),
-    mr("mri-elbow", "MRI Elbow", "MRI ELBOW", "mri-joint", PLAIN, "Elbow", 5000, ["Elbow MRI"]),
-    mr("mri-limb", "MRI Thigh / Leg / Arm (Soft Tissue)", "MRI LIMB", "mri-joint", PLAIN_CONTRAST, "", 5500, ["MRI thigh", "MRI leg", "MRI arm", "Soft tissue MRI", "Muscle MRI"]),
+    mr("mri-hips", "MRI Both Hips", "MRI HIPS", "mri-hips", PLAIN, "Both hips", 5500, ["MRI hip", "AVN hip MRI", "Hip joint MRI"]),
+    mr("mri-ankle", "MRI Ankle / Foot", "MRI ANKLE", "mri-ankle", PLAIN, "Ankle / foot", 5000, ["Ankle MRI", "Foot MRI"]),
+    mr("mri-wrist", "MRI Wrist / Hand", "MRI WRIST", "mri-wrist", PLAIN, "Wrist / hand", 5000, ["Wrist MRI", "Hand MRI"]),
+    mr("mri-elbow", "MRI Elbow", "MRI ELBOW", "mri-elbow", PLAIN, "Elbow", 5000, ["Elbow MRI"]),
+    mr("mri-limb", "MRI Thigh / Leg / Arm (Soft Tissue)", "MRI LIMB", "mri-limb", PLAIN_CONTRAST, "", 5500, ["MRI thigh", "MRI leg", "MRI arm", "Soft tissue MRI", "Muscle MRI"]),
     mr("mri-pelvis", "MRI Pelvis (Female)", "MRI PELVIS", "mri-pelvis", PLAIN_CONTRAST, "Pelvis", 7000, ["MRI uterus ovaries", "Female pelvis MRI", "Uterus MRI"]),
     mr("mri-prostate", "MRI Prostate (Multiparametric)", "MRI PROSTATE", "mri-prostate", ["Multiparametric (with contrast)"], "Prostate", 9000, ["mpMRI prostate", "PI-RADS MRI", "Prostate MRI"]),
     mr("mri-abdomen", "MRI Abdomen Plain & Contrast", "MRI ABDOMEN", "mri-abdomen", ["Plain + Contrast"], "Upper abdomen", 8000, ["MRI liver", "Abdomen MRI"]),
     mr("mri-mrcp", "MRCP", "MRCP", "mri-mrcp", PLAIN, "Biliary tree & pancreatic duct", 6000, ["MR cholangiopancreatography", "Bile duct MRI", "MRCP scan"]),
-    mr("mri-mru", "MR Urography", "MRU", "mri-generic", PLAIN_CONTRAST, "Urinary tract", 7000, ["MRI urography"]),
-    mr("mri-enterography", "MR Enterography", "MR ENTEROGRAPHY", "mri-generic", ["Plain + Contrast"], "Small bowel", 9000, ["MRI small bowel", "MRE"]),
+    mr("mri-mru", "MR Urography", "MRU", "mri-mru", PLAIN_CONTRAST, "Urinary tract", 7000, ["MRI urography"]),
+    mr("mri-enterography", "MR Enterography", "MR ENTEROGRAPHY", "mri-enterography", ["Plain + Contrast"], "Small bowel", 9000, ["MRI small bowel", "MRE"]),
     mr("mri-fistula", "MRI Fistulogram (Perianal)", "MRI FISTULOGRAM", "mri-fistula", PLAIN_CONTRAST, "Perianal region", 7000, ["Fistula in ano MRI", "Perianal MRI", "MRI fistula"]),
     mr("mri-breast", "MRI Breasts (Bilateral, Contrast)", "MRI BREAST", "mri-breast", ["Plain + Dynamic contrast"], "Both breasts", 9000, ["Breast MRI"]),
-    mr("mri-cardiac", "Cardiac MRI", "CARDIAC MRI", "mri-generic", ["Plain + Contrast"], "Heart", 12000, ["CMR", "Heart MRI"]),
-    mr("mri-whole-body", "MRI Whole Body (Screening)", "MRI WHOLE BODY", "mri-generic", PLAIN, "Whole body", 15000, ["Whole body MRI", "Full body MRI"]),
+    mr("mri-cardiac", "Cardiac MRI", "CARDIAC MRI", "mri-cardiac", ["Plain + Contrast"], "Heart", 12000, ["CMR", "Heart MRI"]),
+    mr("mri-whole-body", "MRI Whole Body (Screening)", "MRI WHOLE BODY", "mri-whole-body", PLAIN, "Whole body", 15000, ["Whole body MRI", "Full body MRI"]),
     mr("mri-other", "MRI (Other Part)", "MRI OTHER", "mri-generic", PLAIN, "", 5000, ["MRI any part"]),
 
     /* ------------------------------------------------------ Mammography */
     mg("mammo-bilateral", "Mammography Both Breasts (Screening)", "MAMMO B/L", ["CC + MLO (bilateral)"], 1500, ["Mammogram", "Screening mammogram", "Breast X-Ray", "Bilateral mammography"]),
     mg("mammo-diagnostic", "Mammography Both Breasts (Diagnostic with Spot Views)", "MAMMO DIAG", ["CC + MLO (bilateral)", "Spot compression"], 2000, ["Diagnostic mammogram", "Mammography with spot view"]),
-    mg("mammo-unilateral", "Mammography Single Breast", "MAMMO UNI", ["CC + MLO (single side)"], 1000, ["Unilateral mammogram", "One side mammography"]),
+    mg("mammo-unilateral", "Mammography Single Breast", "MAMMO UNI", ["CC + MLO (single side)"], 1000, ["Unilateral mammogram", "One side mammography"], "mammo-single"),
     mg("mammo-3d", "Digital Breast Tomosynthesis (3D Mammography)", "MAMMO 3D", ["Tomosynthesis (3D)"], 3000, ["3D mammogram", "DBT", "Tomosynthesis"]),
 
     /* ------------------------------------------------------------- DEXA */

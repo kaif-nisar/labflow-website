@@ -4,7 +4,8 @@
    The editor sends section HTML as encodeURIComponent(html) because the
    global xss-clean middleware rewrites "<" to "&lt;" in every request body
    string. Here the text is decoded and then reduced to a small whitelist of
-   formatting tags (bold, italic, underline, lists, tables, headings), so what
+   formatting tags (bold, italic, underline, lists, tables, headings) and four
+   fixed text colours, so what
    is stored is exactly what prints - and nothing executable.
    ========================================================================== */
 import * as cheerio from "cheerio";
@@ -33,6 +34,14 @@ const ALLOWED_ATTRS = {
 };
 
 const ALLOWED_STYLE_PROPS = new Set(["text-align", "font-weight", "font-style", "text-decoration", "text-decoration-line", "vertical-align", "width"]);
+// Text colours are a fixed set (the editor's Abnormal / Highlight / Blue
+// buttons), so pasted Word colours never reach a report.
+export const ABNORMAL_COLOR = "#b91c1c";
+const ALLOWED_COLORS = { color: new Set([ABNORMAL_COLOR, "#1d4ed8"]), "background-color": new Set(["#fee2e2", "#fef08a"]) };
+const toHex = (value) => {
+    const m = /^rgb\(\s*(\d{1,3})[\s,]+(\d{1,3})[\s,]+(\d{1,3})\s*\)$/i.exec(value);
+    return m ? `#${m.slice(1).map((n) => Math.min(255, Number(n)).toString(16).padStart(2, "0")).join("")}` : value.toLowerCase();
+};
 const SAFE_STYLE_VALUE = /^[#%.,\-\w\s()]*$/;
 
 export const MAX_SECTION_HTML = 100 * 1024;
@@ -44,6 +53,11 @@ const sanitizeStyle = (styleValue = "") => {
         if (idx <= 0) continue;
         const prop = decl.slice(0, idx).trim().toLowerCase();
         const value = decl.slice(idx + 1).trim();
+        if (ALLOWED_COLORS[prop]) {
+            const color = toHex(value);
+            if (ALLOWED_COLORS[prop].has(color)) kept.push(`${prop}: ${color}`);
+            continue;
+        }
         if (!ALLOWED_STYLE_PROPS.has(prop)) continue;
         if (!value || value.length > 40 || !SAFE_STYLE_VALUE.test(value)) continue;
         if (/url|expression|javascript/i.test(value)) continue;
