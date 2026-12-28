@@ -26,6 +26,21 @@ function lfRadiologyDecorate(items, cellIndex) {
   document.head.appendChild(script);
 }
 
+// "Smart Report" button of each listed booking (public/js/smartReport.js, loaded on first use).
+function lfSmartReportDecorate(rows) {
+  const run = function () {
+    rows.forEach(function (item) {
+      item.row.lastElementChild.insertAdjacentHTML('beforeend', '<div>' + window.LabFlowSmartReport.button(item.bookingId) + '</div>');
+    });
+  };
+  if (window.LabFlowSmartReport) return run();
+  const script = document.createElement('script');
+  script.src = '/js/smartReport.js?v=1';
+  script.async = true;
+  script.onload = run;
+  document.head.appendChild(script);
+}
+
 (function hort() {
     let bookings = [];
     let allRows = [];
@@ -106,6 +121,7 @@ function lfRadiologyDecorate(items, cellIndex) {
             tableBody.appendChild(fragment);
             allRows = Array.from(tableBody.querySelectorAll('tr'));
             lfRadiologyDecorate(radiologyItems, 5);
+            lfSmartReportDecorate(radiologyItems);
             document.getElementById('search-input').value = '';
 
         } catch (error) {

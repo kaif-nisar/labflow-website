@@ -1,0 +1,31 @@
+<style>
+    .srn { padding: 20px; max-width: 1000px; margin: 0 auto; color: #0f172a; }
+    .srn h1 { font-size: 22px; font-weight: 700; margin: 0 0 4px; }
+    .srn-intro { color: #475569; font-size: 14px; margin: 0 0 16px; }
+    .srn-bar { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+    .srn input, .srn textarea { width: 100%; padding: 9px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font: inherit; font-size: 14px; background: #fff; }
+    .srn-bar input { flex: 1; min-width: 200px; }
+    .srn button { padding: 9px 14px; border-radius: 6px; border: 1px solid #cbd5e1; background: #fff; font-size: 13px; font-weight: 600; cursor: pointer; }
+    .srn button.primary { background: #065f46; border-color: #065f46; color: #fff; }
+    .srn button:disabled { opacity: .6; cursor: default; }
+    .srn details { border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 8px; background: #fff; }
+    .srn summary { padding: 12px 14px; cursor: pointer; font-weight: 600; }
+    .srn-tag { margin-left: 8px; border-radius: 99px; padding: 2px 8px; font-size: 11px; background: #fef3c7; color: #92400e; }
+    .srn-tag.ok { background: #dcfce7; color: #166534; }
+    .srn form { padding: 0 14px 14px; display: grid; gap: 10px; }
+    .srn label { font-size: 13px; font-weight: 600; display: grid; gap: 4px; }
+    .srn-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
+    .srn-actions label { flex: 1; min-width: 200px; }
+    .srn-msg { font-size: 13px; color: #b91c1c; min-height: 1em; }
+    .srn-msg.ok { color: #166534; }
+</style>
+<div class="srn">
+    <h1>Smart Report Notes</h1>
+    <p class="srn-intro">Plain-language explanations for the Smart Report PDF. A note is printed only after a doctor of your lab has approved it.</p>
+    <div class="srn-bar">
+        <input type="search" id="srnSearch" placeholder="Search a test" aria-label="Search a test">
+        <button type="button" class="primary" id="srnAdd">Add note</button>
+    </div>
+    <div class="srn-msg" id="srnStatus" role="status">Loading…</div>
+    <div id="srnList"></div>
+</div>

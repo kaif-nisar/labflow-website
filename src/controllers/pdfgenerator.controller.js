@@ -2323,5 +2323,7 @@ export {
     launchPdfBrowser,
     resolveUsableBackgroundImageUrl,
     generateInternalReportPdfBuffer,
+    // shared with the Smart Report (smartReport.controller.js)
+    resolveFormatAwarePreferences,
 
 };

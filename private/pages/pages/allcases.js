@@ -537,6 +537,20 @@ async function allcases() {
     // Pre-warm module asynchronously so clicks & row drag-drops react instantaneously
     ensureExternalReportsController().catch(() => {});
 
+    // Smart Report dialog (public/js/smartReport.js), loaded on first use.
+    async function openSmartReport(bookingId, trigger) {
+        if (!window.LabFlowSmartReport) {
+            await new Promise((resolve, reject) => {
+                const script = document.createElement("script");
+                script.src = "/js/smartReport.js?v=1";
+                script.onload = resolve;
+                script.onerror = () => { script.remove(); reject(new Error("Could not open the Smart Report. Please try again.")); };
+                document.head.appendChild(script);
+            });
+        }
+        window.LabFlowSmartReport.open(bookingId, trigger);
+    }
+
     function getReportFilename(patientName, bookingId) {
         let cleanName = String(patientName || '')
             .normalize('NFKC')
@@ -2072,7 +2086,12 @@ async function allcases() {
                 <i class="fa-solid fa-file-arrow-down"></i>
                 <span>${extCount > 0 ? "Download (Default Combination)" : "Download Report"}</span>
                 <span class="pdf-badge">PDF</span>
-            </button>${downloadWithoutExtAction}`
+            </button>${downloadWithoutExtAction}
+            <button type="button" class="action-btn is-pdf-action" data-action="smart-report" title="Easy-to-read report for the patient">
+                <i class="fa-solid fa-chart-column" style="color:#059669;"></i>
+                <span>Smart Report</span>
+                <span class="pdf-badge">PDF</span>
+            </button>`
             : "";
 
         const externalReportsAction = `
@@ -2143,6 +2162,9 @@ async function allcases() {
                 if (badge) {
                     await downloadSingleReport(badge);
                 }
+            } else if (action === "smart-report") {
+                await openSmartReport(bookingId, triggerBtn)
+                    .catch((err) => showAppToast(err?.message || "Could not open the Smart Report.", "error"));
             } else if (action === "external-reports") {
                 try {
                     const extCtrl = await ensureExternalReportsController();
