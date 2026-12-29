@@ -2565,6 +2565,11 @@
 
     paginateAndRenderSheets();
     bindUiActions();
+    loadReportActionHelpers()
+      .then((api) => api.addSmartReportButton?.({
+        beforeId: "sendreport", bookingId: state.bookingId, className: "rf0-action-btn rf0-btn-smart",
+      }))
+      .catch((err) => console.warn("[reportFormat] Smart Report button:", err?.message));
 
     // Mount Select Tests Filter Drawer in top action strip
     if (typeof h.mountReportFilterDrawer === "function") {

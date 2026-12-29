@@ -1,6 +1,6 @@
 /**
  * Smart Report: the dialog that downloads the patient-friendly PDF, shared by all portals.
- *   LabFlowSmartReport.open(bookingId)   -> used by All Cases (admin portal)
+ *   LabFlowSmartReport.open(bookingId, trigger, { note }) -> All Cases and the report format pages (admin portal)
  *   LabFlowSmartReport.button(bookingId) -> button HTML for a franchise report list row
  * Loaded by the pages that use it, on first use.
  */
@@ -77,7 +77,7 @@
         return (body && body.message) || 'Something went wrong. Please try again.';
     }
 
-    function renderForm(data) {
+    function renderForm(data, note) {
         var history = data.history || [];
         var preselected = 0;
         var rows = history.map(function (item) {
@@ -90,6 +90,7 @@
 
         root.querySelector('.sr-content').innerHTML =
             '<p>' + esc(data.patientName) + ' &middot; ' + esc([data.age, data.gender].filter(Boolean).join(', ')) + ' &middot; ' + esc(data.bookingId) + '</p>' +
+            (note ? '<p>' + esc(note) + '</p>' : '') +
             '<fieldset><legend>Compare with earlier reports</legend>' +
             (history.length
                 ? '<p>These bookings have the same name and gender. Tick only those you are sure belong to this patient (up to ' + data.maxHistory + ').</p><div class="sr-list">' + rows + '</div>'
@@ -101,7 +102,7 @@
         root.querySelector('.sr-go').disabled = false;
     }
 
-    async function open(bookingId, trigger) {
+    async function open(bookingId, trigger, options) {
         close();
         addStyles();
         opener = trigger || null;
@@ -129,7 +130,7 @@
                 showError(message);
                 return;
             }
-            renderForm(body.data);
+            renderForm(body.data, options && options.note);
         } catch (error) {
             if (token === openToken) showError('Could not reach the server. Please try again.');
         }
