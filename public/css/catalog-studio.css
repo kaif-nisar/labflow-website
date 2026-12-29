@@ -1140,6 +1140,9 @@ html[data-theme="dark"] {
 }
 
 .cs-param-card {
+  /* The fields inside follow the width of the card, not of the window: the
+     sidebar and the summary rail take a large part of a laptop screen. */
+  container: cs-param / inline-size;
   background: var(--cs-surface);
   border: 1px solid var(--cs-border);
   border-radius: var(--cs-radius-lg);
@@ -1188,9 +1191,12 @@ html[data-theme="dark"] {
   font-size: 13px;
   font-weight: 600;
   color: var(--cs-text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cs-param-head-left > :not(.cs-param-head-title) {
+  flex-shrink: 0;
 }
 
 .cs-param-head-right {
@@ -1227,6 +1233,7 @@ html[data-theme="dark"] {
 
 .cs-ranges-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -1242,7 +1249,10 @@ html[data-theme="dark"] {
 
 .cs-range-row {
   display: grid;
-  grid-template-columns: 125px 80px 92px 80px 92px 1fr 1fr 32px;
+  grid-template-columns: repeat(10, minmax(0, 1fr)) 30px;
+  grid-template-areas:
+    "gender gender min-age min-age min-unit min-unit max-age max-age max-unit max-unit remove"
+    "lower lower lower lower lower upper upper upper upper upper upper";
   gap: 8px;
   align-items: end;
   background: var(--cs-surface);
@@ -1250,6 +1260,16 @@ html[data-theme="dark"] {
   border-radius: var(--cs-radius-sm);
   padding: 9px 10px;
 }
+
+.cs-range-cell { min-width: 0; }
+.cs-range-cell--gender { grid-area: gender; }
+.cs-range-cell--min-age { grid-area: min-age; }
+.cs-range-cell--min-unit { grid-area: min-unit; }
+.cs-range-cell--max-age { grid-area: max-age; }
+.cs-range-cell--max-unit { grid-area: max-unit; }
+.cs-range-cell--lower { grid-area: lower; }
+.cs-range-cell--upper { grid-area: upper; }
+.cs-range-cell--remove { grid-area: remove; }
 
 .cs-range-cell-label {
   font-size: 10.5px;
@@ -1264,6 +1284,50 @@ html[data-theme="dark"] {
   min-height: 31px;
   padding: 4px 8px;
   font-size: 12px;
+}
+
+/* Wide card: a numeric range fits on one line. */
+@container cs-param (min-width: 760px) {
+  .cs-range-row:not(.cs-range-row--text) {
+    grid-template-columns: 110px 64px 88px 64px 88px minmax(0, 1fr) minmax(0, 1fr) 30px;
+    grid-template-areas: "gender min-age min-unit max-age max-unit lower upper remove";
+  }
+}
+
+/* Laptop with sidebar and summary rail, tablet. */
+@container cs-param (max-width: 699px) {
+  .cs-param-body .cs-form-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cs-param-body .cs-form-grid-4 > .cs-col-span-2 {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Phone. */
+@container cs-param (max-width: 459px) {
+  .cs-param-body {
+    padding: 12px;
+  }
+  .cs-param-body .cs-form-grid-4 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cs-range-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 30px;
+    grid-template-areas:
+      "gender gender remove"
+      "min-age min-unit min-unit"
+      "max-age max-unit max-unit"
+      "lower upper upper";
+  }
+  .cs-range-row--text {
+    grid-template-areas:
+      "gender gender remove"
+      "min-age min-unit min-unit"
+      "max-age max-unit max-unit"
+      "lower lower lower"
+      "upper upper upper";
+  }
 }
 
 /* ---------- Dual Picker (Panel & Package Studio) ---------- */
@@ -1608,9 +1672,6 @@ html[data-theme="dark"] .cs-editor-frame .ck.ck-editor__main > .ck-editor__edita
   }
   .cs-picker-pane {
     height: 330px;
-  }
-  .cs-range-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

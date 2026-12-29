@@ -1603,6 +1603,7 @@
           const upDis = idx === 0 ? "disabled" : "";
           const downDis = idx === parameters.length - 1 ? "disabled" : "";
           const isFormula = p.ValueType === "formula";
+          const hasTextRanges = p.ValueType === "text" || p.ValueType === "categorical";
           const typeBadgeLabel =
             p.ValueType === "categorical"
               ? "Categorical"
@@ -1754,42 +1755,42 @@
                   </div>
                   <div style="display:flex; flex-direction:column; gap:8px;">
                     ${p.NormalValue.map((rv, rIdx) => `
-                      <div class="cs-range-row" data-r-idx="${rIdx}">
-                        <div>
+                      <div class="cs-range-row${hasTextRanges ? " cs-range-row--text" : ""}" data-r-idx="${rIdx}">
+                        <div class="cs-range-cell cs-range-cell--gender">
                           <label class="cs-range-cell-label">Gender</label>
                           <select class="cs-select" data-r-field="gender" data-p-key="${escapeHtml(k)}" data-r-idx="${rIdx}">
                             ${buildOptionsHtml(GENDER_OPTIONS, rv.gender)}
                           </select>
                         </div>
-                        <div>
+                        <div class="cs-range-cell cs-range-cell--min-age">
                           <label class="cs-range-cell-label">Min Age</label>
                           <input type="text" class="cs-input" data-r-field="minAge" data-p-key="${escapeHtml(k)}" data-r-idx="${rIdx}" value="${escapeHtml(rv.minAge)}" placeholder="0" />
                         </div>
-                        <div>
+                        <div class="cs-range-cell cs-range-cell--min-unit">
                           <label class="cs-range-cell-label">Min Unit</label>
                           <select class="cs-select" data-r-field="minAgeUnit" data-p-key="${escapeHtml(k)}" data-r-idx="${rIdx}">
                             ${buildOptionsHtml(AGE_UNIT_OPTIONS, rv.minAgeUnit)}
                           </select>
                         </div>
-                        <div>
+                        <div class="cs-range-cell cs-range-cell--max-age">
                           <label class="cs-range-cell-label">Max Age</label>
                           <input type="text" class="cs-input" data-r-field="maxAge" data-p-key="${escapeHtml(k)}" data-r-idx="${rIdx}" value="${escapeHtml(rv.maxAge)}" placeholder="120" />
                         </div>
-                        <div>
+                        <div class="cs-range-cell cs-range-cell--max-unit">
                           <label class="cs-range-cell-label">Max Unit</label>
                           <select class="cs-select" data-r-field="maxAgeUnit" data-p-key="${escapeHtml(k)}" data-r-idx="${rIdx}">
                             ${buildOptionsHtml(AGE_UNIT_OPTIONS, rv.maxAgeUnit)}
                           </select>
                         </div>
-                        <div>
+                        <div class="cs-range-cell cs-range-cell--lower">
                           <label class="cs-range-cell-label">Lower Value</label>
                           <input type="text" class="cs-input" data-r-field="lowerValue" data-p-key="${escapeHtml(k)}" data-r-idx="${rIdx}" value="${escapeHtml(rv.lowerValue)}" placeholder="Low" />
                         </div>
-                        <div>
+                        <div class="cs-range-cell cs-range-cell--upper">
                           <label class="cs-range-cell-label">Upper Value</label>
                           <input type="text" class="cs-input" data-r-field="upperValue" data-p-key="${escapeHtml(k)}" data-r-idx="${rIdx}" value="${escapeHtml(rv.upperValue)}" placeholder="High" />
                         </div>
-                        <div>
+                        <div class="cs-range-cell cs-range-cell--remove">
                           <button
                             type="button"
                             class="cs-icon-btn cs-icon-btn--danger"
