@@ -542,7 +542,7 @@ async function allcases() {
         if (!window.LabFlowSmartReport) {
             await new Promise((resolve, reject) => {
                 const script = document.createElement("script");
-                script.src = "/js/smartReport.js?v=1";
+                script.src = "/js/smartReport.js?v=2";
                 script.onload = resolve;
                 script.onerror = () => { script.remove(); reject(new Error("Could not open the Smart Report. Please try again.")); };
                 document.head.appendChild(script);

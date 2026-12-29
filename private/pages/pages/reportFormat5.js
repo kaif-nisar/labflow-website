@@ -2685,6 +2685,9 @@
       applyLayerOneRules();
       updateSignOffUI(Boolean(reportData.signOff));
       bindEventHandlers();
+      global.ReportActionHelpers?.addSmartReportButton?.({
+        beforeId: "sendReport", bookingId: reportData.bookingId, labelClass: "oh5-btn-label",
+      });
 
       if (global.ReportActionHelpers?.mountReportFilterDrawer) {
         const drawerBarcodeMeta = state.barcodeMetaEntries.length ? state.barcodeMetaEntries : selectiveCtx?.barcodeMeta;

@@ -171,6 +171,9 @@
         let qrTask                 = Promise.resolve();
         let barcodeTask            = Promise.resolve();
         const reportActionHelpers  = window.ReportActionHelpers || {};
+        window.ReportActionHelpers?.addSmartReportButton?.({
+            beforeId: 'sendReport', bookingId: report.bookingId, className: 'sign click',
+        });
         const viewPdfButton        = document.getElementById('viewPDF');
         const downloadPdfButton    = document.getElementById('downloadPDF');
         const emailReportButton    = document.getElementById('sendReport');

@@ -416,6 +416,9 @@
             if (event.key !== "Enter") return;
             if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
 
+            // Enter inside the open Smart Report dialog must not press a page button.
+            if (document.querySelector(".sr-overlay")) return;
+
             const target = event.target instanceof HTMLElement ? event.target : null;
             if (!target || isEditableKeyboardTarget(target) || target.closest("button, a, [role='button']")) {
                 return;
@@ -2899,6 +2902,13 @@
                 line-height: 17px;
                 box-shadow: 0 0 0 2px #ffffff;
             }
+            #lfReportActionDock #smartReport {
+                background-color: #d1fae5;
+                color: #065f46;
+            }
+            #lfReportActionDock #smartReport i {
+                color: #059669;
+            }
             #lfReportActionDock[data-mode="tile"] #signOff {
                 background-color: #e0f2fe;
                 color: #075985;
@@ -2930,6 +2940,11 @@
             html[data-theme="dark"] #lfReportActionDock[data-mode="tile"] .downloadDiv button .button-count-badge,
             html[data-theme="dark"] #lfReportActionDock[data-mode="tile"] .lf-filter-trigger-btn .lf-filter-badge {
                 box-shadow: 0 0 0 2px #0f172a;
+            }
+            html[data-theme="dark"] #lfReportActionDock[data-mode="tile"] #smartReport,
+            html[data-theme="dark"] #lfReportActionDock[data-mode="tile"] #smartReport i {
+                background-color: transparent;
+                color: #6ee7b7;
             }
             html[data-theme="dark"] #lfReportActionDock[data-mode="tile"] #signOff {
                 background-color: rgba(14, 165, 233, 0.18);
@@ -3126,6 +3141,59 @@
         api.open(options).catch((error) => console.error("Send Report dialog:", error));
     }
 
+    /* ── Smart Report (patient-friendly PDF) ────────────────────────────
+       The dialog of All Cases (/js/smartReport.js), opened from the report
+       pages. The server makes the PDF from the saved report and checks
+       sign-off (franchise) and wallet hold itself. */
+    let smartReportPromise = null;
+    function loadSmartReport() {
+        if (window.LabFlowSmartReport?.open) return Promise.resolve(window.LabFlowSmartReport);
+        if (!smartReportPromise) {
+            smartReportPromise = new Promise((resolve, reject) => {
+                const script = document.createElement("script");
+                script.src = `${window.location.origin}/js/smartReport.js?v=2`;
+                script.async = true;
+                script.onload = () => resolve(window.LabFlowSmartReport);
+                script.onerror = () => {
+                    smartReportPromise = null;
+                    script.remove();
+                    reject(new Error("Could not open the Smart Report. Please try again."));
+                };
+                document.head.appendChild(script);
+            });
+        }
+        return smartReportPromise;
+    }
+
+    /**
+     * Adds the "Smart Report" button to a report page, before the button
+     * `beforeId`. className / labelClass: the page's own button classes, so
+     * that it looks and is gated (sign-off) like the buttons next to it.
+     */
+    function addSmartReportButton({ beforeId, bookingId, className = "", labelClass = "" } = {}) {
+        const neighbour = document.getElementById(beforeId)?.closest(".downloadDiv");
+        if (!neighbour || !bookingId) return null;
+        neighbour.parentElement.querySelector("#smartReport")?.closest(".downloadDiv")?.remove();
+
+        const wrap = document.createElement("div");
+        wrap.className = "downloadDiv";
+        wrap.innerHTML = `<button type="button" id="smartReport" title="Easy-to-read report for the patient">` +
+            `<i class="fa-solid fa-chart-column" aria-hidden="true"></i><span>Smart Report</span></button>`;
+        const button = wrap.firstElementChild;
+        button.className = className;
+        if (labelClass) button.querySelector("span").className = labelClass;
+        button.addEventListener("click", async () => {
+            try {
+                const api = await loadSmartReport();
+                api.open(bookingId, button, { note: "Made from the saved results, with all tests of this booking." });
+            } catch (error) {
+                alert(error.message);
+            }
+        });
+        neighbour.before(wrap);
+        return button;
+    }
+
     /**
      * Public report page link (QR code / WhatsApp message). The page reads
      * ?value=<report id or booking id>&id=<tenant id>.
@@ -3143,6 +3211,7 @@
     window.ReportActionHelpers = {
         openSendReportDialog,
         loadShareDialog,
+        addSmartReportButton,
         buildPublicReportUrl,
         mountReportActionDock,
         normalizeCounters,

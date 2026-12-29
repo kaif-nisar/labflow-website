@@ -8,7 +8,7 @@ function lfSmartReportDecorate(rows) {
   };
   if (window.LabFlowSmartReport) return run();
   const script = document.createElement('script');
-  script.src = '/js/smartReport.js?v=1';
+  script.src = '/js/smartReport.js?v=2';
   script.async = true;
   script.onload = run;
   document.head.appendChild(script);

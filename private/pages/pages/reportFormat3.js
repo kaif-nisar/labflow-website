@@ -84,6 +84,9 @@
     const { labinchargeinfo, sign } = await fetchLabSignAndSetInputs();
     let activeSendPdfBlobUrl = null;
     const reportActionHelpers = window.ReportActionHelpers || {};
+    window.ReportActionHelpers?.addSmartReportButton?.({
+        beforeId: 'sendReport', bookingId: report.bookingId, className: 'sign click',
+    });
     const downloadPdfButton = document.getElementById('downloadPDF');
     const emailReportButton = document.getElementById('sendReport');
     const printReportButton = document.getElementById('BrowserPrint');

@@ -20,7 +20,7 @@
   // "Save" (edited values) and "Sign off" stay usable: they keep nothing out.
   var REPORT_ACTIONS = [
     "#viewWithoutLhBtn", "#viewWithLhBtn", "#sendreport", "#printbtn", "#rf0SendWhatsappBtn", "#rf0SendEmailBtn",
-    "#viewPDF", "#viewPDFLetterhead", "#downloadPDF", "#sendReport", "#BrowserPrint",
+    "#viewPDF", "#viewPDFLetterhead", "#downloadPDF", "#smartReport", "#sendReport", "#BrowserPrint",
     "#whatsappButton", "#emailButton", "#smsButton", "#openPdfButton", "#sendButton",
   ].join(",");
 
