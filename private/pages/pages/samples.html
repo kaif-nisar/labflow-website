@@ -55,8 +55,16 @@
         flex-wrap: wrap;
     }
 
-    .smp-app .smp-search input {
+    /* Keeps the camera button beside the input when Search wraps below. */
+    .smp-app .smp-input-row {
+        display: flex;
         flex: 1 1 260px;
+        gap: 8px;
+        min-width: 0;
+    }
+
+    .smp-app .smp-search input {
+        flex: 1 1 auto;
         min-width: 0;
         padding: 10px 14px;
         border: 1px solid #cbd5e1;
@@ -68,6 +76,30 @@
     .smp-app .smp-search input:focus {
         border-color: var(--smp-blue);
         box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+    }
+
+    .smp-app .smp-scan {
+        flex: 0 0 auto;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 44px;
+        min-width: 44px;
+        height: 44px;
+        padding: 0;
+        border: 1px solid #cbd5e1;
+        border-radius: 8px;
+        background: #eff6ff;
+        color: var(--smp-blue);
+        font-size: 1.15rem;
+        cursor: pointer;
+    }
+
+    .smp-app .smp-scan:hover { filter: brightness(0.96); }
+
+    .smp-app .smp-scan:focus-visible {
+        outline: 3px solid rgba(37, 99, 235, 0.45);
+        outline-offset: 2px;
     }
 
     .smp-app .smp-btn {
@@ -239,8 +271,14 @@
             <h2 class="smp-title"><i class="fa-solid fa-barcode"></i>Sample Reception</h2>
             <p class="smp-hint">Scan or type the barcode on the tube, then Accept, mark it Lost, or Reject the booking.</p>
             <div class="smp-search">
-                <input id="search" type="text" placeholder="Scan or enter barcode..." autocomplete="off" autofocus
-                    onkeydown="samplesSearchKey(event)" />
+                <div class="smp-input-row">
+                    <input id="search" type="text" placeholder="Scan or enter barcode..." autocomplete="off" autofocus
+                        onkeydown="samplesSearchKey(event)" />
+                    <button type="button" class="smp-scan" id="smpScanBtn" onclick="samplesOpenCamera()"
+                        aria-label="कैमरे से बारकोड स्कैन करें" title="कैमरे से बारकोड स्कैन करें">
+                        <i class="fa-solid fa-camera" aria-hidden="true"></i>
+                    </button>
+                </div>
                 <button type="button" class="smp-btn" id="smpSearchBtn" onclick="searchBooking()">
                     <i class="fas fa-search"></i>Search
                 </button>

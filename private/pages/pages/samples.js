@@ -250,3 +250,53 @@ function samplesSearchKey(event) {
 function samplesOverlayClick(event, overlay) {
     if (event && event.target === overlay && !samplesState.busy) closePopup();
 }
+
+/* Camera scan: fills the same input and runs the same search as typing + Enter.
+   It only looks the tube up; Accept / Lose / Reject stay a person's click. */
+function samplesLoadScanner() {
+    if (window.LFBarcodeScanner) return Promise.resolve(window.LFBarcodeScanner);
+    return new Promise(function (resolve, reject) {
+        var script = document.createElement("script");
+        script.src = "/js/barcodeCameraScanner.js";
+        script.onload = function () { resolve(window.LFBarcodeScanner); };
+        script.onerror = function () {
+            script.remove();
+            reject(new Error("barcodeCameraScanner.js did not load"));
+        };
+        document.head.appendChild(script);
+    });
+}
+
+function samplesUseScannedCode(code) {
+    var input = document.getElementById("search");
+    if (!input) return;
+    input.value = code;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    searchBooking();
+    // searchBooking() focuses the input: keep the phone keyboard off the result.
+    input.blur();
+}
+
+function samplesOpenCamera() {
+    var options = { onResult: samplesUseScannedCode };
+    // Already loaded in the normal case: the camera request stays inside the tap.
+    if (window.LFBarcodeScanner) {
+        window.LFBarcodeScanner.open(options);
+        return;
+    }
+    samplesLoadScanner().then(function (scanner) {
+        if (document.getElementById("smpScanBtn")) scanner.open(options);
+    }).catch(function (error) {
+        console.error("Camera scanner failed to load:", error);
+        alert("स्कैनर लोड नहीं हुआ। इंटरनेट देखें और दोबारा कोशिश करें।");
+    });
+}
+
+samplesLoadScanner().then(function (scanner) { scanner.preload(); }).catch(function () {
+    /* tried again, with a message, when the camera button is tapped */
+});
+
+window.cleanupCurrentPage = function () {
+    if (window.LFBarcodeScanner) window.LFBarcodeScanner.close();
+};

@@ -2146,7 +2146,9 @@ const getBookingLabelsDataController = async (req, res) => {
                   }));
 
             for (const row of sourceRows) {
-                const code = normalizeBarcodeString(row?.barcodeId || row?.confirmBarcodeId || row?.barcode);
+                // Print exactly the saved value: the Samples search and Accept compare it as is,
+                // so removing an inner space here would print a tube nobody can look up.
+                const code = String(row?.barcodeId || row?.confirmBarcodeId || row?.barcode || "").trim();
                 if (!code) continue;
 
                 const sampleType = String(row?.typeOfSample || row?.sampleType || "Sample").trim();
