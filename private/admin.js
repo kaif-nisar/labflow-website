@@ -75,7 +75,7 @@ const ROUTE_META_MAP = {
   formulaBuilder: { title: "Formula Builder", section: "Test Database", parent: "formulaBuilder" },
   resultValues: { title: "Result Values", section: "Test Database", parent: "resultValues" },
   smartReportNotes: { title: "Smart Report Notes", section: "Test Database", parent: "smartReportNotes" },
-  machineConnector: { title: "Machine Connector", section: "Settings", parent: "machineConnector" },
+  machineConnector: { title: "Machine Connector", section: "Operations", parent: "machineConnector" },
   generatebill: { title: "Generate Bill", section: "Billing", parent: "generatebill" },
   fullLedger: { title: "Track Ledger", section: "Finance", parent: "fullLedger" },
   expense: { title: "Expenses", section: "Finance", parent: "expense" },
@@ -3154,7 +3154,9 @@ function initSidebarFilter() {
         }
 
         if (!isGroupToggle) {
-          const text = child.textContent?.toLowerCase() || "";
+          // data-search: other words users type for this item (e.g. "interfacing")
+          const extraWords = child.querySelector("[data-search]")?.dataset.search || "";
+          const text = `${child.textContent || ""} ${extraWords}`.toLowerCase();
           const match = text.includes(query);
           child.style.display = match ? "" : "none";
           if (match) visibleCount += 1;
@@ -5187,7 +5189,10 @@ document.addEventListener("DOMContentLoaded", async function () {
 
   // "New" highlights on recently added menu items (after permissions, so
   // users who cannot open a feature are never shown it).
-  window.LFFeatureHighlights?.init({ userKey: user?._id });
+  window.LFFeatureHighlights?.init({
+    userKey: user?._id,
+    can: (permission) => userRole !== "staff" || Boolean(user?.permissions?.[permission])
+  });
 
   // Load initial page from URL (preserving any existing deep-link params like _id / Name / value1)
   loadPage(

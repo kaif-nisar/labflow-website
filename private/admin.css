@@ -792,6 +792,46 @@ img[src=""] {
     border-color: #818cf8;
 }
 
+/* Sidebar premium item (Machine Connector): gold icon and PRO badge */
+.left-navbar .sidebar-premium-item {
+    margin: 3px 0;
+}
+
+.left-navbar .sidebar-premium-link {
+    background: linear-gradient(90deg, rgba(245, 158, 11, 0.16) 0%, rgba(245, 158, 11, 0.04) 100%);
+    border-color: rgba(251, 191, 36, 0.28);
+    color: #fef3c7 !important;
+    gap: 7px; /* room for the full name plus the badge */
+}
+
+.left-navbar .sidebar-premium-link .dash_icon,
+.left-navbar .nav-item.sidebar-premium-link.lf-nf-fresh .dash_icon,
+.left-navbar .sidebar-premium-link:hover .dash_icon,
+.left-navbar a.m_dash.nav-item.sidebar-premium-link.active .dash_icon {
+    background: linear-gradient(135deg, #fbbf24 0%, #d97706 100%);
+    color: #ffffff !important;
+    box-shadow: 0 2px 6px rgba(217, 119, 6, 0.32);
+}
+
+.left-navbar .sidebar-premium-link:hover {
+    background: linear-gradient(90deg, rgba(245, 158, 11, 0.26) 0%, rgba(245, 158, 11, 0.1) 100%);
+    border-color: rgba(251, 191, 36, 0.45);
+}
+
+.left-navbar .sidebar-premium-badge {
+    flex: 0 0 auto;
+    margin-left: auto;
+    padding: 2px 5px;
+    border-radius: 5px;
+    border: 1px solid rgba(252, 211, 77, 0.4);
+    background: rgba(245, 158, 11, 0.2);
+    color: #fcd34d;
+    font-size: 9.5px;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    line-height: 1.1;
+}
+
 /* New-feature highlights (public/js/featureHighlights.js): only present
    while a feature is new; afterwards none of these classes are on the page. */
 .left-navbar .lf-nf-pill,
@@ -827,6 +867,30 @@ img[src=""] {
     0% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.55); }
     70% { box-shadow: 0 0 0 9px rgba(52, 211, 153, 0); }
     100% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0); }
+}
+
+/* Same highlights in gold for a premium feature */
+.left-navbar .nav-item.sidebar-premium-link.lf-nf-fresh .dash_icon {
+    animation: lf-nf-pulse-premium 2.2s ease-out infinite;
+}
+
+.left-navbar .nav-item.sidebar-premium-link.lf-nf-fresh .dash_text {
+    color: #fffbeb !important;
+}
+
+.lf-nf-tip.lf-nf-tip--premium .lf-nf-pill {
+    background: linear-gradient(135deg, #d97706 0%, #b45309 100%);
+    box-shadow: 0 0 0 1px rgba(217, 119, 6, 0.35);
+}
+
+.lf-nf-tip.lf-nf-tip--premium::before {
+    background: linear-gradient(90deg, #fbbf24, #d97706);
+}
+
+@keyframes lf-nf-pulse-premium {
+    0% { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.55); }
+    70% { box-shadow: 0 0 0 9px rgba(251, 191, 36, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0); }
 }
 
 /* Dot on the sidebar button while the sidebar is closed (desktop collapsed or mobile drawer shut) */
@@ -1026,6 +1090,7 @@ html[data-theme="dark"] .lf-nf-tip {
 
 @media (prefers-reduced-motion: reduce) {
     .left-navbar .nav-item.lf-nf-fresh .dash_icon,
+    .left-navbar .nav-item.sidebar-premium-link.lf-nf-fresh .dash_icon,
     .left-navbar .m_dash.lf-nf-parent .dash_icon,
     body.lf-nf-unopened .toggle-div::after {
         animation: none;

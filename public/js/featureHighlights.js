@@ -12,6 +12,8 @@
  * that device, and never after `lastDay`. After that nothing is added to the
  * page and the saved state is removed: the sidebar is exactly as before.
  * Users who cannot open the menu item (permissions) never see anything.
+ * `premium: true` uses the gold premium look and adds no "New" pill.
+ * `permission` names the staff permission the feature needs.
  *
  * To announce another feature, add an entry to FEATURES.
  */
@@ -29,6 +31,23 @@
                 title: "X-Ray & USG reporting is here",
                 text: "Ready templates with one-click normal text, automatic pregnancy calculations, PCPNDT Form F and WhatsApp sending, all in one place.",
                 action: "Open Radiology",
+            },
+        },
+        {
+            // Not a new feature but an overlooked one: its menu item carries a
+            // permanent PRO badge, so no "New" pill is added next to it.
+            id: "machine-connector-2026-12",
+            page: "machineConnector",
+            premium: true,
+            permission: "canManageTest", // the page's API needs it for staff
+            days: 14,
+            lastDay: "2027-02-15",
+            tip: {
+                badge: "PRO",
+                eyebrow: "LabFlow Premium",
+                title: "Connect your lab machines",
+                text: "Analyzer results come straight into LabFlow by barcode and fill the report in one click. No typing, no copying mistakes.",
+                action: "Open Machine Connector",
             },
         },
     ];
@@ -69,7 +88,7 @@
 
     const opensFeature = (feature, page) => page === feature.page || (feature.openedOn || []).includes(page);
 
-    function init({ userKey } = {}) {
+    function init({ userKey, can = () => true } = {}) {
         if (started) return;
         started = true;
 
@@ -92,6 +111,7 @@
         for (const feature of live) {
             const link = document.querySelector(`#left-navbar .nav-item[data-page="${feature.page}"]`);
             if (!link || !isPermitted(link)) continue;
+            if (feature.permission && !can(feature.permission)) continue;
             const rec = mine[feature.id] || (mine[feature.id] = { first: now });
             if (now > rec.first + feature.days * DAY_MS) continue;
             active.push({ feature, link, rec });
@@ -110,8 +130,8 @@
     }
 
     function decorate(entry) {
-        const { link, rec } = entry;
-        if (!link.querySelector(".lf-nf-pill")) {
+        const { feature, link, rec } = entry;
+        if (!feature.premium && !link.querySelector(".lf-nf-pill")) {
             const pill = document.createElement("span");
             pill.className = "lf-nf-pill";
             pill.textContent = "New";
@@ -178,20 +198,22 @@
         link.scrollIntoView({ block: "nearest" });
 
         const el = document.createElement("div");
-        el.className = "lf-nf-tip";
+        el.className = feature.premium ? "lf-nf-tip lf-nf-tip--premium" : "lf-nf-tip";
         el.setAttribute("role", "dialog");
         el.setAttribute("aria-labelledby", "lfNfTipTitle");
         el.setAttribute("aria-describedby", "lfNfTipText");
         el.innerHTML = `
             <span class="lf-nf-tip__arrow" aria-hidden="true"></span>
             <button type="button" class="lf-nf-tip__close" data-nf="close" aria-label="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
-            <div class="lf-nf-tip__eyebrow"><span class="lf-nf-pill">New</span><span>Just added to LabFlow</span></div>
+            <div class="lf-nf-tip__eyebrow"><span class="lf-nf-pill"></span><span class="lf-nf-tip__kicker"></span></div>
             <h3 class="lf-nf-tip__title" id="lfNfTipTitle"></h3>
             <p class="lf-nf-tip__text" id="lfNfTipText"></p>
             <div class="lf-nf-tip__actions">
                 <button type="button" class="lf-nf-tip__primary" data-nf="open"></button>
                 <button type="button" class="lf-nf-tip__later" data-nf="close">Later</button>
             </div>`;
+        el.querySelector(".lf-nf-pill").textContent = feature.tip.badge || "New";
+        el.querySelector(".lf-nf-tip__kicker").textContent = feature.tip.eyebrow || "Just added to LabFlow";
         el.querySelector(".lf-nf-tip__title").textContent = feature.tip.title;
         el.querySelector(".lf-nf-tip__text").textContent = feature.tip.text;
         el.querySelector('[data-nf="open"]').textContent = feature.tip.action || "Take a look";
