@@ -66,6 +66,7 @@
         settings: null,
         formfMonth: todayIso().slice(0, 7),
         studyFilter: { modality: "", q: "" },
+        templateFilter: { modality: "", q: "" },
         phraseFilter: "",
     };
 
@@ -509,24 +510,50 @@
     /* ============================================================ templates */
 
     async function renderTemplates() {
-        await ensureTemplates(true);
-        const groups = {};
-        for (const t of state.templates) (groups[t.modality] = groups[t.modality] || []).push(t);
+        const [, studies] = await Promise.all([ensureTemplates(true), api("/studies").then((o) => o.data).catch(() => state.studies || [])]);
+        state.studies = studies;
+        const f = state.templateFilter;
         $("panel").innerHTML = `
-            <div class="rlh-bar"><div class="rlh-grow"><p class="rlh-note" style="margin:0">A template gives a study its sections, normal text and measurements. Reports keep the copy they were started with, so editing a template never changes old reports.</p></div>
-                <button type="button" class="rlh-btn is-primary" data-act="new-template"><i class="fa-solid fa-plus"></i> New template</button></div>
-            ${Object.keys(groups).length ? Object.entries(groups).map(([m, list]) => `
+            <div class="rlh-bar">
+                <label class="rlh-field"><span>Modality</span><select data-tf="modality"><option value="">All</option>${Object.entries(MODALITIES).map(([k, v]) => `<option value="${k}" ${f.modality === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+                <label class="rlh-field rlh-grow"><span>Search</span><input type="search" data-tf="q" value="${esc(f.q)}" placeholder="Template or study name, e.g. usg abdomen" autocomplete="off"></label>
+                <button type="button" class="rlh-btn is-primary" data-act="new-template"><i class="fa-solid fa-plus"></i> New template</button>
+            </div>
+            <p class="rlh-note" style="margin:0 0 10px">A template gives a study its sections, normal text and measurements. New reports use the edited template. A draft already started keeps its text until "Load new template" is pressed in it; signed reports never change.</p>
+            <div data-tpl-list></div>`;
+        drawTemplateList();
+    }
+
+    /** Only the list, so the search box keeps its focus while typing. */
+    function drawTemplateList() {
+        const host = $("panel").querySelector("[data-tpl-list]");
+        if (!host) return;
+        const f = state.templateFilter;
+        const filtered = Boolean(f.q.trim());
+        const studiesOf = new Map();
+        for (const s of state.studies || []) {
+            const id = String(s.templateId || "");
+            if (id) studiesOf.set(id, [...(studiesOf.get(id) || []), s]);
+        }
+        const groups = {};
+        for (const t of state.templates || []) {
+            if (f.modality && t.modality !== f.modality) continue;
+            const used = studiesOf.get(String(t._id)) || [];
+            const hay = [t.name, t.code, t.description, MODALITIES[t.modality], ...used.flatMap((s) => [s.name, s.shortName, ...(s.aliases || [])])].join(" ");
+            if (matchesWords(hay, f.q)) (groups[t.modality] = groups[t.modality] || []).push({ t, used: used.map((s) => s.name).filter((n) => n !== t.name) });
+        }
+        host.innerHTML = Object.keys(groups).length ? Object.entries(groups).map(([m, list]) => `
                 <div class="rlh-group-title">${esc(MODALITIES[m] || m)} (${list.length})</div>
-                <div class="rlh-list">${list.map((t, i) => `<div class="rlh-item ${t.isActive ? "" : "is-off"}">
-                    <div class="rlh-item-main"><b>${esc(t.name)}</b><small>${t.sectionCount} sections${t.pcpndt ? " · PC&amp;PNDT" : ""}${t.formFRequired ? " · Form F" : ""}${t.laterality ? " · side" : ""}${t.catalogKey ? " · starter" : ""}${t.isActive ? "" : " · switched off"}</small></div>
+                <div class="rlh-list">${list.map(({ t, used }, i) => `<div class="rlh-item ${t.isActive ? "" : "is-off"}">
+                    <div class="rlh-item-main"><b>${esc(t.name)}</b><small>${t.sectionCount} sections${t.pcpndt ? " · PC&amp;PNDT" : ""}${t.formFRequired ? " · Form F" : ""}${t.laterality ? " · side" : ""}${t.catalogKey ? " · starter" : ""}${t.isActive ? "" : " · switched off"}${used.length ? ` · used for ${esc(used.slice(0, 3).join(", "))}${used.length > 3 ? ` +${used.length - 3}` : ""}` : ""}</small></div>
                     <div class="rlh-item-acts">
-                        <button type="button" class="rlh-btn is-sm is-ghost" data-tpl-move="-1" data-tpl="${esc(t._id)}" data-mod="${m}" ${i === 0 ? "disabled" : ""} title="Move up" aria-label="Move up">&uarr;</button>
-                        <button type="button" class="rlh-btn is-sm is-ghost" data-tpl-move="1" data-tpl="${esc(t._id)}" data-mod="${m}" ${i === list.length - 1 ? "disabled" : ""} title="Move down" aria-label="Move down">&darr;</button>
+                        ${filtered ? "" : `<button type="button" class="rlh-btn is-sm is-ghost" data-tpl-move="-1" data-tpl="${esc(t._id)}" data-mod="${m}" ${i === 0 ? "disabled" : ""} title="Move up" aria-label="Move up">&uarr;</button>
+                        <button type="button" class="rlh-btn is-sm is-ghost" data-tpl-move="1" data-tpl="${esc(t._id)}" data-mod="${m}" ${i === list.length - 1 ? "disabled" : ""} title="Move down" aria-label="Move down">&darr;</button>`}
                         <button type="button" class="rlh-btn is-sm" data-tpl-edit="${esc(t._id)}">Edit</button>
                         <button type="button" class="rlh-btn is-sm" data-tpl-clone="${esc(t._id)}">Clone</button>
                         <button type="button" class="rlh-btn is-sm is-danger" data-tpl-delete="${esc(t._id)}" title="Delete"><i class="fa-regular fa-trash-can"></i></button>
                     </div></div>`).join("")}</div>`).join("")
-            : `<div class="rlh-empty">No templates yet. Add the starter studies (they bring templates) or create one.</div>`}`;
+            : `<div class="rlh-empty">${state.templates?.length ? "No template matches." : "No templates yet. Add the starter studies (they bring templates) or create one."}</div>`;
     }
 
     async function openTemplateEditor(templateId = null, { modality = "XRAY" } = {}) {
@@ -941,6 +968,11 @@
             renderWorklist();
             return;
         }
+        if (t.dataset.tf === "modality") {
+            state.templateFilter.modality = t.value;
+            drawTemplateList();
+            return;
+        }
         if (t.dataset.sf === "modality") {
             state.studyFilter.modality = t.value;
             drawStudies();
@@ -985,6 +1017,10 @@
                 input?.focus();
                 input?.setSelectionRange(input.value.length, input.value.length);
             }, 250);
+        }
+        if (t.dataset.tf === "q") {
+            state.templateFilter.q = t.value;
+            drawTemplateList();
         }
         if (t.matches("[data-pf]")) {
             state.phraseFilter = t.value;
