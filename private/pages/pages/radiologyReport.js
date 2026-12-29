@@ -262,6 +262,7 @@
         if (!c.canEdit) out.push(`<div class="rre-banner is-info"><i class="fa-solid fa-circle-info"></i><div>View only. The lab writes and signs radiology reports.</div></div>`);
         if (canEdit() && !(c.radiologists || []).length) out.push(`<div class="rre-banner is-warn"><i class="fa-solid fa-user-doctor"></i><div>No radiologist is set up yet, so the report cannot be signed. Add one in Radiology &rarr; Radiologists.</div></div>`);
         if (canEdit() && state.prefilled) out.push(`<div class="rre-banner is-warn"><i class="fa-solid fa-pen"></i><div><b>Normal findings are already filled in.</b> Change whatever is abnormal, enter the measurements, then write the impression. Read every line before signing.</div></div>`);
+        if (canEdit() && c.templateChanged) out.push(`<div class="rre-banner is-info"><i class="fa-solid fa-file-medical"></i><div><b>The template was changed after this draft was started.</b> The draft still has the old text.</div><button type="button" class="rre-btn is-sm" data-act="template-reload">Load new template</button></div>`);
         if (extra) out.push(extra);
         $("banners").innerHTML = out.join("");
     }
@@ -273,6 +274,9 @@
         const c = ctx();
         const ro = !canEdit();
         const tplOptions = (c.templates || []).map((t) => `<option value="${esc(t._id)}" ${String(t._id) === String(rep.templateId || "") ? "selected" : ""}>${esc(t.name)}</option>`).join("");
+        // switched off or moved to another modality: still the one this report uses
+        const listed = (c.templates || []).some((t) => String(t._id) === String(rep.templateId || ""));
+        const currentOption = tplOptions && !listed ? `<option value="" selected>${esc(rep.templateName || "Basic report")}</option>` : "";
         const viewOptions = [...new Set([...(c.viewOptions || []), ...(rep.views || [])])];
         const views = viewOptions.map((v) => `<button type="button" class="rre-tag ${rep.views?.includes(v) ? "is-on" : ""}" data-view="${esc(v)}" ${ro ? "disabled" : ""} aria-pressed="${rep.views?.includes(v) ? "true" : "false"}">${esc(v)}</button>`).join("");
         const rads = (c.radiologists || []).map((d) => `<option value="${esc(d._id)}" ${String(d._id) === String(rep.radiologistId || "") ? "selected" : ""}>${esc(d.name)}${d.qualification ? ` (${esc(d.qualification)})` : ""}</option>`).join("");
@@ -284,8 +288,9 @@
         $("meta").innerHTML = `
             <h2><i class="fa-solid fa-sliders"></i> Report details</h2>
             <div class="rre-grid">
-                <label class="rre-field"><span>Template</span>
-                    <select data-meta="template" ${ro ? "disabled" : ""}>${tplOptions || `<option value="">${esc(rep.templateName || "Basic report")}</option>`}</select></label>
+                <div class="rre-field"><span id="rre-tpl-label">Template</span>
+                    <div style="display:flex;gap:6px"><select data-meta="template" aria-labelledby="rre-tpl-label" style="flex:1;min-width:0" ${ro ? "disabled" : ""}>${currentOption}${tplOptions || `<option value="">${esc(rep.templateName || "Basic report")}</option>`}</select>
+                    ${ro || !rep.templateId ? "" : `<button type="button" class="rre-btn is-sm" data-act="template-reload" title="Load the saved template again" aria-label="Load the saved template again"><i class="fa-solid fa-rotate"></i></button>`}</div></div>
                 <label class="rre-field"><span>Reporting radiologist</span>
                     <select data-meta="radiologist" ${ro ? "disabled" : ""}><option value="">- choose -</option>${rads}</select></label>
                 <label class="rre-field"><span>Referred by</span>
@@ -1060,6 +1065,7 @@
                 kind: s.kind,
                 html: enc(s.html),
                 normalText: enc(s.normalText),
+                defaultText: s.defaultText === undefined ? undefined : enc(s.defaultText),
                 printTitle: s.printTitle !== false,
                 hideIfEmpty: s.hideIfEmpty !== false,
                 required: Boolean(s.required),
@@ -1384,45 +1390,100 @@
         }
     }
 
-    async function switchTemplate(templateId) {
+    /** Section text exactly as the template put it there: nobody has typed in it. */
+    function isTemplateText(section) {
+        const RT = window.LabFlowRichText;
+        const same = (html) => {
+            const box = document.createElement("div");
+            box.innerHTML = RT.sanitize(html || "");
+            return RT.sanitize(box.innerHTML).trim();
+        };
+        const now = same(section.html);
+        return [section.normalText, section.defaultText].some((t) => t && same(t) === now);
+    }
+
+    const hasValues = (section) => Object.keys(section.values || {}).length > 0;
+
+    /**
+     * Loads the saved template into the report: another template, or the current
+     * one again after it was edited. Text that came from the old template is
+     * replaced; text the user typed is only replaced when they say so.
+     */
+    async function applyTemplate(templateId) {
         const rep = r();
-        if (!templateId || String(templateId) === String(rep.templateId || "")) return;
-        const tpl = (ctx().templates || []).find((t) => String(t._id) === String(templateId));
-        if (!window.confirm(`Switch to "${tpl?.name || "this template"}"? Sections with the same name keep their text; other sections are replaced.`)) {
-            renderMeta();
-            return;
-        }
+        if (!templateId || !canEdit()) return;
+        const reload = String(templateId) === String(rep.templateId || "");
+        renderMeta(); // the list shows the current template until the new one is in
         try {
+            const d = (await api(`/templates/${encodeURIComponent(templateId)}/sections?gender=${encodeURIComponent(rep.patient?.gender || "")}`)).data;
             readEditors();
-            const out = await api(`/templates/${encodeURIComponent(templateId)}/sections?gender=${encodeURIComponent(rep.patient?.gender || "")}`);
-            const d = out.data;
-            const old = new Map((rep.sections || []).map((s) => [s.key, s]));
-            rep.sections = d.sections.map((s) => {
-                const prev = old.get(s.key);
-                if (!prev) return s;
-                const values = {};
-                for (const m of s.measurements || []) if (prev.values?.[m.key] !== undefined) values[m.key] = prev.values[m.key];
-                return { ...s, html: prev.html || s.html, values, scoringState: prev.scoring === s.scoring ? prev.scoringState : s.scoringState };
-            });
-            rep.templateId = d.templateId;
-            rep.templateName = d.templateName;
-            rep.pcpndt = rep.pcpndt || {};
-            if (d.pcpndt || d.formFRequired) rep.pcpndt.applicable = true;
-            if (d.formFRequired || d.hasObstetric) {
-                rep.pcpndt.formFRequired = true;
-                if (!rep.pcpndt.formF) rep.pcpndt.formF = defaultFormF();
+            const next = new Map(d.sections.map((s) => [s.key, s]));
+            const typed = [];
+            const dropped = [];
+            for (const s of rep.sections || []) {
+                const own = Boolean(s.html) && !isTemplateText(s);
+                if (!next.has(s.key)) {
+                    if (own || hasValues(s)) dropped.push(s);
+                } else if (own && s.role !== "history") typed.push(s); // the history is the patient's, always kept
             }
-            if (d.hasObstetric) obState();
-            state.context.viewOptions = d.viewOptions || [];
-            state.context.laterality = d.laterality;
-            renderMeta();
-            renderSections();
-            renderFormF();
-            markDirty();
+            if (!typed.length && !dropped.length) return finishTemplate(d, reload, false);
+
+            const names = (list) => list.map((s) => `<b>${esc(s.title)}</b>`).join(", ");
+            const dlg = openModal(`<h2>Load "${esc(d.templateName)}"</h2>
+                ${typed.length ? `<p>These sections have text that differs from the old template: ${names(typed)}.</p><p>Keep that text, or replace it with the text of the template?</p>` : ""}
+                ${dropped.length ? `<p>Not in this template, will be removed from the report: ${names(dropped)}.</p>` : ""}
+                <div class="rre-dialog-foot">
+                    <button type="button" class="rre-btn" data-modal="close">Cancel</button>
+                    ${typed.length ? `<button type="button" class="rre-btn" data-tpl-load="replace">Replace with template text</button>` : ""}
+                    <button type="button" class="rre-btn is-primary" data-tpl-load="keep" autofocus>${typed.length ? "Keep my text" : "Load template"}</button>
+                </div>`);
+            dlg.addEventListener("click", (e) => {
+                const how = e.target.closest("[data-tpl-load]")?.dataset.tplLoad;
+                if (!how) return;
+                closeModal();
+                readEditors();
+                finishTemplate(d, reload, how === "replace");
+            });
         } catch (error) {
             handleError(error, "The template could not be loaded.");
-            renderMeta();
         }
+    }
+
+    function finishTemplate(d, reload, replaceTyped) {
+        const rep = r();
+        const old = new Map((rep.sections || []).map((s) => [s.key, s]));
+        rep.sections = d.sections.map((s) => {
+            const prev = old.get(s.key);
+            if (!prev) return s;
+            const values = {};
+            for (const m of s.measurements || []) if (prev.values?.[m.key] !== undefined) values[m.key] = prev.values[m.key];
+            let html = s.html;
+            if (prev.html) {
+                if (!isTemplateText(prev)) html = s.role !== "history" && replaceTyped ? s.html : prev.html;
+                // Normal was pressed in a section that starts empty: the edited normal text
+                else if (reload && !s.html) html = s.normalText;
+            }
+            return { ...s, html, values, scoringState: prev.scoring === s.scoring ? prev.scoringState : s.scoringState };
+        });
+        rep.templateId = d.templateId;
+        rep.templateName = d.templateName;
+        rep.pcpndt = rep.pcpndt || {};
+        if (d.pcpndt || d.formFRequired) rep.pcpndt.applicable = true;
+        if (d.formFRequired || d.hasObstetric) {
+            rep.pcpndt.formFRequired = true;
+            if (!rep.pcpndt.formF) rep.pcpndt.formF = defaultFormF();
+        }
+        if (d.hasObstetric) obState();
+        state.context.viewOptions = d.viewOptions || [];
+        state.context.laterality = d.laterality;
+        state.context.templateChanged = false;
+        renderBanners();
+        renderMeta();
+        renderSections();
+        recomputeMeasurements();
+        renderFormF();
+        markDirty();
+        toast(`"${d.templateName}" loaded. Read the report before signing.`);
     }
 
     /* ------------------------------------------------------------ events */
@@ -1431,6 +1492,7 @@
         const act = e.target.closest("[data-act]")?.dataset.act;
         if (act === "back") return go("radiology");
         if (act === "save") return void save().catch(() => {});
+        if (act === "template-reload") return void applyTemplate(r()?.templateId);
         if (act === "normal-all") return void fillAllNormal();
         if (act === "preview") return void preview();
         if (act === "finalize") return openFinalize();
@@ -1533,7 +1595,7 @@
         const meta = t.dataset.meta;
         if (meta && canEdit()) {
             const rep = r();
-            if (meta === "template") return void switchTemplate(t.value);
+            if (meta === "template") return void applyTemplate(t.value);
             if (meta === "radiologist") {
                 rep.radiologistId = t.value || null;
                 const d = (ctx().radiologists || []).find((x) => String(x._id) === t.value);

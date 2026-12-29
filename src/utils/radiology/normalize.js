@@ -129,6 +129,7 @@ export function normalizeSections(list, { mode = "template" } = {}) {
             section.defaultText = cleanClientHtml(raw?.defaultText);
         } else {
             section.html = cleanClientHtml(raw?.html);
+            if (typeof raw?.defaultText === "string") section.defaultText = cleanClientHtml(raw.defaultText);
             section.values = normalizeValues(raw?.values, section.measurements);
             section.scoringState = section.scoring ? normalizeScoringState(section.scoring, raw?.scoringState) : {};
         }

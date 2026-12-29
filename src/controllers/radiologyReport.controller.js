@@ -193,6 +193,7 @@ function sectionsFromTemplate(tpl, { sex, clinicalHistory = "", prefill = false 
             hideIfEmpty: s.hideIfEmpty !== false,
             required: Boolean(s.required),
             normalText: s.normalText || "",
+            defaultText: s.defaultText || "",
             measurements: s.measurements || [],
             values: {},
             scoring: s.scoring || "",
@@ -200,6 +201,27 @@ function sectionsFromTemplate(tpl, { sex, clinicalHistory = "", prefill = false 
             gender: s.gender || "",
             obGroups: s.obGroups || [],
         }));
+}
+
+/**
+ * True when the template was edited after this draft took its copy: the draft
+ * keeps its own text, the editor offers to load the new one.
+ */
+function templateChanged(report, tpl) {
+    if (!report._id || !tpl || report.status !== "draft" || report.version > 0) return false;
+    const stored = new Map((report.sections || []).map((s) => [s.key, s]));
+    // both sides through the same clean-up, so only a real edit counts
+    const shape = (sections) =>
+        JSON.stringify(normalizeSections(sections, { mode: "report" }).map((s) => [
+            s.key, s.title, s.role, s.kind, s.normalText,
+            stored.get(s.key)?.defaultText === undefined ? "" : s.defaultText || "",
+            s.printTitle, s.hideIfEmpty, s.required, s.scoring, s.obGroups, s.measurements,
+        ]));
+    try {
+        return shape(sectionsFromTemplate(tpl, { sex: patientSex(report.patient?.gender) })) !== shape(report.sections || []);
+    } catch {
+        return false;
+    }
 }
 
 async function defaultRadiologist(tenantId, settings) {
@@ -348,7 +370,7 @@ async function editorContext(req, { tenantId, booking, report, studies, settings
         : [];
     const byTest = new Map(reports.map((r) => [String(r.testId), r]));
     const phone = resolvePatientPhone(booking || {}, { patientPhone: report.patient?.phone });
-    const currentTemplate = report.templateId ? await RadiologyTemplate.findOne({ _id: report.templateId, tenantId }).select("viewOptions laterality").lean() : null;
+    const currentTemplate = report.templateId ? await RadiologyTemplate.findOne({ _id: report.templateId, tenantId }).lean() : null;
     return {
         booking: booking
             ? {
@@ -369,6 +391,7 @@ async function editorContext(req, { tenantId, booking, report, studies, settings
             return { testId: s.testId, name: s.name, modality: s.modality, reportId: r?._id || null, status: displayStatus(r) };
         }),
         templates,
+        templateChanged: templateChanged(report, currentTemplate),
         viewOptions: currentTemplate?.viewOptions || [],
         laterality: Boolean(currentTemplate?.laterality),
         phrases,

@@ -303,6 +303,38 @@ await check("X-Ray: script / event-handler HTML is stripped on save", async () =
   assert.doesNotMatch(html, /script|onclick|onerror|<img/i);
 });
 
+await check("edited template: new reports and a reload get it, an open draft is told, another lab is untouched", async () => {
+  const user = actors.admin();
+  const id = String(study["usg-abdomen"].templateId);
+  const body = bookingBody([study["usg-abdomen"]]);
+  assert.equal((await call(bookingApi.NewBookingcontroller, { user, body })).status, 201);
+  const where = { bookingId: body.barcodeId, testId: String(study["usg-abdomen"].id) };
+  const open = async () => dataOf(await call(rad.openStudyReport, { user, query: where }));
+  const save = await call(rad.saveReport, { user, body: { ...where, data: payloadOf((await open()).report) } });
+  assert.equal(save.status, 201, JSON.stringify(save.body));
+  assert.equal((await open()).context.templateChanged, false, "same template: no notice");
+
+  const tpl = dataOf(await call(setup.getTemplate, { user, params: { id } }));
+  const other = await RadiologyTemplate.create({ ...tpl, _id: new ObjectId(), tenantId: new ObjectId() });
+  const target = tpl.sections.find((x) => x.role === "findings" && x.normalText);
+  const put = await call(setup.updateTemplate, {
+    user,
+    params: { id },
+    body: { ...tpl, sections: tpl.sections.map((x) => ({ ...x, normalText: enc(x === target ? "<p>EDITED BY LAB</p>" : x.normalText), defaultText: enc(x.defaultText) })) },
+  });
+  assert.equal(put.status, 200, JSON.stringify(put.body));
+
+  const after = await open();
+  assert.equal(after.context.templateChanged, true);
+  assert.doesNotMatch(after.report.sections.find((x) => x.key === target.key).html, /EDITED BY LAB/, "the draft is not rewritten by itself");
+  const fresh = dataOf(await call(rad.previewTemplateSwitch, { user, params: { templateId: id }, query: {} }));
+  assert.match(fresh.sections.find((x) => x.key === target.key).html, /EDITED BY LAB/);
+  await RadiologyReport.deleteOne({ _id: after.report._id });
+  assert.match((await open()).report.sections.find((x) => x.key === target.key).html, /EDITED BY LAB/, "a new report has the edit");
+  assert.doesNotMatch(JSON.stringify((await RadiologyTemplate.findById(other._id).lean()).sections), /EDITED BY LAB/);
+  await RadiologyTemplate.deleteOne({ _id: other._id });
+});
+
 await check("X-Ray: staff without Manage tests (and no radiologist link) cannot sign", async () => {
   const r = await call(rad.finalizeReport, { user: actors.staffView(), params: { id: String(xr._id) }, body: { revision: xr.revision, confirm: true } });
   assert.equal(r.status, 403);

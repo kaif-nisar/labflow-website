@@ -224,6 +224,8 @@ const reportSectionSchema = new Schema(
         hideIfEmpty: { type: Boolean, default: true },
         required: { type: Boolean, default: false },
         normalText: { type: String, default: "" },
+        // template text the section started with; missing on reports made before it was stored
+        defaultText: { type: String, default: undefined },
         // measurement definitions are snapshotted so old reports print as signed
         measurements: { type: [measurementDefSchema], default: [] },
         values: { type: Schema.Types.Mixed, default: () => ({}) },
