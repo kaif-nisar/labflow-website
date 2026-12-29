@@ -439,7 +439,7 @@ export function buildReportBodyHtml(report, { settings, fontStack, draft = false
         })
         .join("");
 
-    const amendedNote = report.status === "amended" || amendedFrom
+    const amendedNote = settings.showAmendedNote !== false && (report.status === "amended" || amendedFrom)
         ? `<div class="rr-amended">AMENDED REPORT (version ${esc(report.version)})${report.amendReason ? ` - ${esc(report.amendReason)}` : ""}. This report supersedes the earlier version.</div>`
         : "";
 

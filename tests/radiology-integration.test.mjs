@@ -373,6 +373,30 @@ await check("Amend: sign again -> amended v2; v1 snapshot unchanged; history lis
   assert.ok(dataOf(list).audit.some((a) => a.action === "amend-started"));
 });
 
+await check("Amended line: shown by default, hidden by the lab setting, history kept", async () => {
+  const line = /AMENDED REPORT \(version 2\)/;
+  const html = async () => buildReportBodyHtml(await RadiologyReport.findById(xr._id).lean(), { settings: await access.loadRadiologySettings(T), fontStack: "Arial" });
+  const saved = await RadiologyReport.findById(xr._id).select("+shareToken").lean();
+  const meta = async () => dataOf(await call(rad.getPublicReportMeta, { params: { id: String(xr._id) }, query: { id: String(T), k: saved.shareToken } }));
+  assert.match(await html(), line);
+  assert.equal((await meta()).amended, true);
+
+  let r = await call(setup.updateSettings, { user: actors.admin(), body: { showAmendedNote: false } });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(dataOf(r).showAmendedNote, false);
+  assert.doesNotMatch(await html(), /AMENDED REPORT/);
+  assert.equal((await meta()).amended, false);
+  assert.equal((await RadiologyReport.findById(xr._id).lean()).status, "amended");
+  const list = await call(rad.listVersions, { user: actors.admin(), params: { id: String(xr._id) } });
+  assert.deepEqual(dataOf(list).versions.map((v) => v.version), [2, 1]);
+
+  // saving other settings leaves the choice alone
+  await call(setup.updateSettings, { user: actors.admin(), body: { fontSize: 12 } });
+  assert.doesNotMatch(await html(), /AMENDED REPORT/);
+  r = await call(setup.updateSettings, { user: actors.admin(), body: { showAmendedNote: true } });
+  assert.match(await html(), line);
+});
+
 await check("Amend can be discarded: back to the signed version", async () => {
   let r = await call(rad.startAmendment, { user: actors.admin(), params: { id: String(xr._id) }, body: { reason: "Second look" } });
   xr = dataOf(r).report;

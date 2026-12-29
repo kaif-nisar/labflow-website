@@ -179,6 +179,8 @@ export const DEFAULT_RADIOLOGY_SETTINGS = Object.freeze({
     imagesPerPage: 4,
     imagesOnNewPage: false,
     showMeasurementReference: true,
+    // the "AMENDED REPORT" line; hiding it never touches versions or history
+    showAmendedNote: true,
     // a new report opens with the normal findings filled in (never the impression)
     prefillNormal: true,
     reportTheme: "blue",
@@ -200,6 +202,7 @@ const radiologySettingsSchema = new Schema(
         imagesPerPage: { type: Number, enum: [1, 2, 4, 6], default: 4 },
         imagesOnNewPage: { type: Boolean, default: false },
         showMeasurementReference: { type: Boolean, default: true },
+        showAmendedNote: { type: Boolean, default: true },
         prefillNormal: { type: Boolean, default: true },
         // colours of the printed report; "gray" for black-and-white printers
         reportTheme: { type: String, enum: ["blue", "teal", "green", "maroon", "gray"], default: "blue" },
