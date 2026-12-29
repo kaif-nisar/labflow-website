@@ -1202,6 +1202,7 @@ export const getPublicReportMeta = handler(async (req, res) => {
     if (!access) return;
     const { content } = await printableReport(report, { lab: false });
     const labContact = await resolveDueContact({ tenantId, booking: access.booking || null, report }).catch(() => null);
+    const settings = await loadRadiologySettings(tenantId);
     res.setHeader("Cache-Control", "private, no-store");
     res.json({
         success: true,
@@ -1215,7 +1216,8 @@ export const getPublicReportMeta = handler(async (req, res) => {
             modality: content.modality,
             signedAt: content.finalizedAt,
             version: content.version,
-            amended: content.status === "amended",
+            // the page adds "(amended)" to the name: follows the same lab setting as the PDF
+            amended: content.status === "amended" && settings.showAmendedNote !== false,
         },
     });
 });

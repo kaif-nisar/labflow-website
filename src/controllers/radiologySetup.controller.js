@@ -630,7 +630,7 @@ export const updateSettings = handler(async (req, res) => {
         if (![1, 2, 4, 6].includes(n)) throw fail(400, "Images per page must be 1, 2, 4 or 6.");
         set.imagesPerPage = n;
     }
-    for (const key of ["showImagesInPrint", "imagesOnNewPage", "showMeasurementReference", "prefillNormal"]) {
+    for (const key of ["showImagesInPrint", "imagesOnNewPage", "showMeasurementReference", "showAmendedNote", "prefillNormal"]) {
         if (b[key] !== undefined) set[key] = bool(b[key]);
     }
     if (b.reportTheme !== undefined) {

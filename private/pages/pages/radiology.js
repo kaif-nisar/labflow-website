@@ -809,6 +809,7 @@
                 ${check("showImagesInPrint", "Print images")}
                 ${check("imagesOnNewPage", "Images on a new page")}
                 ${check("showMeasurementReference", "Print reference ranges of measurements")}
+                ${check("showAmendedNote", "Print the &quot;Amended report&quot; line on reports changed after signing")}
                 ${check("prefillNormal", "Open new reports with the normal findings filled in")}
             </div>
             <label class="rlh-field" style="margin-top:12px"><span>Disclaimer (printed at the foot of every report)</span><textarea data-set="disclaimer" maxlength="600" rows="3">${esc(s.disclaimer)}</textarea></label>
